@@ -1,8 +1,10 @@
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .body { position: relative; height: 550px; background: var(--bg); }
-.svg { width: 100%; height: 100%; display: block; }
+.svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
+.dragging, .dragging .area { cursor: grabbing; }
 .msg { padding: 24px; color: var(--muted); margin: 0; }
-.area { stroke: var(--surface); stroke-width: 1.2; cursor: pointer; transition: fill var(--t-fast) ease; }
+/* 선 굵기는 확대해도 화면에서 같게(non-scaling-stroke) */
+.area { stroke: var(--surface); stroke-width: 1.2; vector-effect: non-scaling-stroke; cursor: pointer; transition: fill var(--t-fast) ease; }
 .areaHover { stroke: var(--fg); stroke-width: 2; }
 .areaOn { stroke: var(--fg); stroke-width: 2.6; }
 .label {
@@ -16,6 +18,8 @@
 }
 .ctl { width: 36px; height: 36px; border: 0; border-radius: var(--r-sm); background: transparent; display: grid; place-items: center; }
 .ctl:hover { background: var(--active); }
+.ctl:disabled { opacity: 0.35; cursor: default; background: transparent; }
+.ctlSep { height: 1px; margin: 2px 4px; background: var(--line); }
 .ctlOn { background: var(--fg); color: var(--bg); }
 .ctlOn:hover { background: var(--fg); }
 .tooltip {
@@ -28,3 +32,30 @@
 }
 .legendRow { display: flex; align-items: center; gap: 6px; }
 .swatch { width: 14px; height: 10px; border-radius: 2px; border: 1px solid var(--line); }
+
+/* 경로 보기(플랜 화면): 시도 이름은 물러나고, 약속 번호 · 이동선 · 날짜가 앞에 선다. */
+.labelQuiet { fill: var(--muted); font-weight: 600; }
+.seg {
+  stroke: var(--accent); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke;
+  pointer-events: none; transition: opacity var(--t-fast) ease;
+}
+.stop { cursor: pointer; transition: opacity var(--t-fast) ease; }
+.stopDot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.stopNum { fill: var(--surface); font: 700 11px/1 var(--font-body); text-anchor: middle; pointer-events: none; }
+.stopLabel {
+  fill: var(--fg); font: 600 11.5px/1 var(--font-body); paint-order: stroke;
+  stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round;
+}
+.stopOn .stopDot { stroke: var(--fg); stroke-width: 2.5; }
+.stopOn .stopLabel { font-weight: 700; }
+/* 다른 일정 · 날짜를 강조할 때 나머지는 흐리게 */
+.dim { opacity: 0.25; }
+/* 날짜 글을 점에서 비켜 놓았을 때 잇는 가는 선 */
+.leader { stroke: var(--muted); stroke-width: 1; }
+/* 재생: 지난 약속 · 지나온 선은 옅은 붉은색, 지금 약속과 거기로 온 선은 진한 붉은색(--alert) */
+.seg.played { stroke: color-mix(in srgb, var(--alert) 55%, var(--surface)); }
+.seg.now { stroke: var(--alert); stroke-width: 4.5; }
+.stop.played .stopDot { fill: color-mix(in srgb, var(--alert) 55%, var(--surface)); }
+.stop.now .stopDot { fill: var(--alert); stroke: var(--surface); stroke-width: 3; }
+.stop.now circle { r: 13px; }
+.stop.now .stopLabel { font-weight: 800; }

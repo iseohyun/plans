@@ -1,0 +1,219 @@
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
+import { lookupRegion, type RegionInfo } from '../services/regionLookup';
+import { regionLabel } from '../constants/regions';
+import type { LatLng } from './PlanMap';
+import page from './Page.module.css';
+import styles from './PlanPage.module.css';
+
+/** 입력 중인 일정 */
+export interface Draft {
+  name: string;
+  date: string;
+  time: string;
+  /** 장소 이름(예: 광화문역). 타임라인에 「이름(장소 이름)」으로 보인다 */
+  place: string;
+  /** 자세한 주소나 검색할 글자. 「찾기」로 검색하고, 일정에도 그대로 남긴다 */
+  address: string;
+  point: LatLng | null;
+  /** 검색 결과에서 고른 경우의 나라 */
+  countryCode?: string;
+  country?: string;
+  /** 검색 결과에서 고른 경우 그 주소를 이루는 이름들(시도 · 자치구). 핀을 옮기면 지운다 */
+  adminNames?: string[];
+  /** 고치는 일정에 저장해 둔 지역. 핀을 옮기지 않으면 그대로 쓴다 */
+  region?: RegionInfo;
+}
+
+export const emptyDraft = (date = ''): Draft => ({ name: '', date, time: '', place: '', address: '', point: null });
+
+/** 위치를 지운 양식 */
+export const withoutPoint = (d: Draft): Draft => ({
+  ...d, point: null, countryCode: undefined, country: undefined, adminNames: undefined, region: undefined,
+});
+
+/** 고른 위치의 지역: 저장해 둔 값이 있으면 그것, 없으면 좌표와 검색 결과로 정한다. */
+export function resolveRegion(d: Pick<Draft, 'point' | 'countryCode' | 'adminNames' | 'region'>): Promise<RegionInfo | null> {
+  if (!d.point) return Promise.resolve(null);
+  if (d.region) return Promise.resolve(d.region);
+  return lookupRegion(d.point.lat, d.point.lng, { countryCode: d.countryCode, adminNames: d.adminNames });
+}
+
+interface Props {
+  draft: Draft;
+  onChange: (d: Draft) => void;
+  /** 검색 결과를 골랐을 때. 지도를 그 자리로 옮긴다 */
+  onChooseResult: (r: GeoResult) => void;
+  editing: boolean;
+  busy: boolean;
+  error: string | null;
+  onSubmit: () => void;
+  /** 상자 닫기(고치던 것은 버림) */
+  onClose: () => void;
+}
+
+/** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose }: Props) {
+  const [results, setResults] = useState<GeoResult[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [where, setWhere] = useState('');
+
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => onChange({ ...draft, [k]: v });
+
+  // 고른 위치가 어느 지역인지 미리 보여 준다. 저장할 때도 같은 방법(resolveRegion)으로 정한다.
+  const { point, countryCode, country, adminNames, region } = draft;
+  useEffect(() => {
+    if (!point) return setWhere('');
+    let alive = true;
+    resolveRegion({ point, countryCode, adminNames, region })
+      .then((info) => {
+        if (!alive || !info) return;
+        setWhere(info.scope === 'overseas' ? country || '국외' : regionLabel(info));
+      })
+      .catch((err) => {
+        console.warn('[plans] 지역 판정 실패', err);
+        if (alive) setWhere('');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [point, countryCode, country, adminNames, region]);
+
+  // 다른 일정을 고치기 시작하면 앞의 검색 결과를 치운다.
+  useEffect(() => {
+    setResults(null);
+    setSearchError(null);
+  }, [editing]);
+
+  /** 「찾기」를 눌렀을 때만 검색한다(자동완성 금지). */
+  const search = async () => {
+    if (!draft.address.trim() || searching) return;
+    setSearching(true);
+    setSearchError(null);
+    try {
+      setResults(await searchPlace(draft.address));
+    } catch (err) {
+      console.error('[plans] 주소 검색 실패', err);
+      setSearchError((err as Error).message);
+      setResults(null);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const onAddressKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void search();
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onSubmit();
+  };
+
+  return (
+    <form className={page.card} onSubmit={submit} aria-label={editing ? '일정 고치기' : '새 일정'}>
+      <div className={styles.formHead}>
+        <h3 className={styles.formTitle}>{editing ? '일정 고치기' : '새 일정'}</h3>
+        <button type="button" className={styles.iconBtn} onClick={onClose} title="닫기" aria-label="일정 상자 닫기">
+          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-x" /></svg>
+        </button>
+      </div>
+      <div className={styles.form}>
+        <label>
+          <span>날짜 <span className={styles.req}>(꼭)</span></span>
+          <input type="date" value={draft.date} onChange={(e) => set('date', e.target.value)} required />
+        </label>
+        <label>
+          시간
+          <input type="time" value={draft.time} onChange={(e) => set('time', e.target.value)} />
+        </label>
+        <label className={styles.wide}>
+          <span>이름 <span className={styles.req}>(꼭)</span></span>
+          <input value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="예: 친구 만남, KTX 출발" required />
+        </label>
+        <label className={styles.wide}>
+          장소 이름
+          <input value={draft.place} onChange={(e) => set('place', e.target.value)} placeholder="예: 광화문역, 숙소" maxLength={100} />
+        </label>
+        <div className={`${styles.wide} ${styles.locField}`}>
+          <label htmlFor="entry-address">주소 · 위치 찾기</label>
+          <div className={styles.searchRow}>
+            <input
+              id="entry-address"
+              value={draft.address}
+              onChange={(e) => set('address', e.target.value)}
+              onKeyDown={onAddressKey}
+              placeholder="주소나 장소. 예: 서울특별시 중구 세종대로 110"
+            />
+            <button type="button" className={page.btn} onClick={search} disabled={searching || !draft.address.trim()}>
+              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-search" /></svg> {searching ? '찾는 중…' : '찾기'}
+            </button>
+          </div>
+          <p className={styles.note}>
+            「찾기」를 누르면 적은 글자를 OpenStreetMap 검색 서버로 보냅니다. 집 주소처럼 개인적인 곳은 찾지 말고 지도에서 직접 눌러 주세요.
+          </p>
+          {searchError && <p className={page.error}>{searchError}</p>}
+          {results && (
+            <div className={styles.results}>
+              {results.length === 0 ? (
+                <p className={styles.note}>
+                  찾지 못했습니다. 번지를 빼고 도로 이름까지만 적거나, 장소 이름으로 찾거나, 지도에서 직접 눌러 주세요.
+                </p>
+              ) : (
+                <ul>
+                  {results.map((r, i) => (
+                    <li key={`${r.lat},${r.lng},${i}`}>
+                      <button
+                        type="button"
+                        className={styles.result}
+                        onClick={() => {
+                          onChooseResult(r);
+                          setResults(null);
+                        }}
+                      >
+                        {r.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <a className={styles.credit} href={GEOCODER_CREDIT.href} target="_blank" rel="noreferrer">
+                {GEOCODER_CREDIT.text}
+              </a>
+            </div>
+          )}
+          <div className={styles.picked}>
+            {draft.point ? (
+              <>
+                <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
+                <span>
+                  {where && <strong>{where}</strong>} {draft.point.lat.toFixed(5)}, {draft.point.lng.toFixed(5)}
+                </span>
+                <button type="button" className={styles.linkBtn} onClick={() => onChange(withoutPoint(draft))}>
+                  위치 지우기
+                </button>
+              </>
+            ) : (
+              <span className={styles.note}>위치를 고르지 않았습니다. 찾은 결과를 고르거나 지도를 눌러 정합니다. 핀은 끌어서 옮길 수 있습니다.</span>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className={page.row}>
+        <button className={page.btnPrimary} disabled={busy}>
+          {busy ? '저장 중…' : editing ? '고친 내용 저장' : '일정 넣기'}
+        </button>
+        {editing && (
+          <button type="button" className={page.btn} onClick={onClose} disabled={busy}>
+            그만 고치기
+          </button>
+        )}
+        {error && <span className={page.error}>{error}</span>}
+      </div>
+    </form>
+  );
+}

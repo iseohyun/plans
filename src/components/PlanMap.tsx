@@ -1,0 +1,201 @@
+import { useEffect, useRef } from 'react';
+import L from 'leaflet';
+import { createBaseMap, disposeMap, textTooltip, watchSize } from './leafletBase';
+import { hasPoint, type PlanEntry } from '../types/plan';
+import { entryTitle, inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
+import styles from './MapMarks.module.css';
+
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+interface Props {
+  /** 날짜 · 시간 순으로 정렬된 일정. 번호는 이 순서 */
+  entries: PlanEntry[];
+  /** 지금 고르는 위치 */
+  pick: LatLng | null;
+  /** 값이 바뀔 때마다 지도를 pick으로 옮긴다(검색 결과를 골랐을 때, 일정을 고치기 시작할 때) */
+  focusKey: number;
+  /** 있으면 지도를 눌러 위치를 고른다(일정 상자가 열려 있을 때만 준다) */
+  onPick?: (p: LatLng) => void;
+  /** 진하게 보일 일정 · 날짜. 나머지 일정과 경로는 흐리게 */
+  focus: Focus;
+  /** 고른 일정 · 날짜. 바뀌면 그 자리가 보이게 옮긴다 */
+  selected: Focus;
+  onHover: (f: Focus) => void;
+  onSelect: (f: Focus) => void;
+  /** 크게 보기 */
+  large?: boolean;
+  /** 감싼 상자를 꽉 채운다(재생 화면) */
+  fill?: boolean;
+  /** 재생 중인 약속(첫 일정 id). 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색 */
+  playId?: string | null;
+}
+
+const numberIcon = (n: number) =>
+  L.divIcon({ className: styles.num, html: `<span>${n}</span>`, iconSize: [24, 24], iconAnchor: [12, 12] });
+const pickIcon = L.divIcon({ className: styles.pick, html: '<span></span>', iconSize: [22, 22], iconAnchor: [11, 11] });
+
+/** 번호는 약속(이어진 일정은 앞 일정과 한 약속) 단위. 경로 b의 차례 = 위치 있는 약속 중 b의 차례 */
+type Drawn = { markers: { s: Stop; m: L.Marker; k: number }[]; segs: { a: Stop; b: Stop; line: L.Polyline; k: number }[] };
+
+/** 플랜 한 개의 지도: 일정 번호와 이동 경로, 그리고 일정의 위치를 고르는 핀. */
+export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, fill, playId }: Props) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerRef = useRef<L.LayerGroup | null>(null);
+  const pickRef = useRef<L.Marker | null>(null);
+  const drawnRef = useRef<Drawn>({ markers: [], segs: [] });
+  const cb = useRef({ onPick, onHover, onSelect });
+  cb.current = { onPick, onHover, onSelect };
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const map = createBaseMap(el);
+    layerRef.current = L.layerGroup().addTo(map);
+    map.on('click', (e: L.LeafletMouseEvent) => cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
+    mapRef.current = map;
+    const unwatch = watchSize(map, el);
+    return () => {
+      unwatch();
+      disposeMap(map);
+      mapRef.current = null;
+      layerRef.current = null;
+      pickRef.current = null;
+    };
+  }, []);
+
+  // 일정 번호와 이동 경로. 강조는 아래에서 클래스만 바꾼다(다시 만들면 올려 둔 마우스가 떨어져 깜빡인다).
+  useEffect(() => {
+    const layer = layerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    const drawn: Drawn = { markers: [], segs: [] };
+    const placed = stopsOf(entries)
+      .map((s, i) => ({ s, n: i + 1 }))
+      .filter(({ s }) => hasPoint(s.root));
+    placed.slice(1).forEach(({ s: b }, i) => {
+      const a = placed[i].s;
+      const line = L.polyline(
+        [
+          [a.root.lat!, a.root.lng!],
+          [b.root.lat!, b.root.lng!],
+        ],
+        { className: styles.route, weight: 3, opacity: 1, interactive: false },
+      ).addTo(layer);
+      drawn.segs.push({ a, b, line, k: i + 1 });
+    });
+    placed.forEach(({ s, n }, k) => {
+      const e = s.root;
+      const when = s.members.map((m) => `${m.date}${m.time ? ` ${m.time}` : ''}`).join(', ');
+      const m = L.marker([e.lat!, e.lng!], { icon: numberIcon(n), keyboard: false })
+        .bindTooltip(textTooltip(`${n}. ${entryTitle(e)} · ${when}`), {
+          direction: 'top',
+          offset: [0, -12],
+        })
+        .on('mouseover', () => cb.current.onHover({ kind: 'entry', id: e.id }))
+        .on('mouseout', () => cb.current.onHover(null))
+        .on('click', () => cb.current.onSelect({ kind: 'entry', id: e.id }))
+        .addTo(layer);
+      drawn.markers.push({ s, m, k });
+    });
+    drawnRef.current = drawn;
+  }, [entries]);
+
+  // 강조: 진하게 할 일정 · 경로에만 on 클래스. 재생 중이면 지난 것(played) · 지금 것(now)을 붉게.
+  useEffect(() => {
+    const { markers, segs } = drawnRef.current;
+    const cur = playId ? (markers.find((x) => x.s.root.id === playId)?.k ?? -1) : -1;
+    for (const { s, m, k } of markers) {
+      const on = stopInFocus(s, focus);
+      const el = m.getElement();
+      el?.classList.toggle(styles.on, on);
+      el?.classList.toggle(styles.played, cur >= 0 && k < cur);
+      el?.classList.toggle(styles.now, k === cur);
+      m.setZIndexOffset(k === cur ? 1000 : on ? 500 : 0);
+    }
+    for (const { a, b, line, k } of segs) {
+      const on = focus?.kind === 'entry' ? stopInFocus(a, focus) || stopInFocus(b, focus) : stopInFocus(a, focus) && stopInFocus(b, focus);
+      const el = line.getElement();
+      el?.classList.toggle(styles.on, on);
+      el?.classList.toggle(styles.played, cur >= 0 && k < cur);
+      el?.classList.toggle(styles.now, k === cur);
+      if (on || k === cur) line.bringToFront();
+    }
+  }, [focus, entries, playId]);
+
+  // 일정의 위치가 바뀌었을 때만 전체가 들어오게 맞춘다(이름만 고쳤을 때는 그대로).
+  const pointsKey = entries
+    .filter(hasPoint)
+    .map((e) => `${e.lat},${e.lng}`)
+    .join('|');
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !pointsKey) return;
+    const pts = pointsKey.split('|').map((s) => s.split(',').map(Number) as L.LatLngTuple);
+    map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 15 });
+  }, [pointsKey]);
+
+  // 타임라인에서 일정 · 날짜를 고르면 그 자리가 보이게 옮긴다.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !selected) return;
+    const pts = entriesRef.current.filter((e) => hasPoint(e) && inFocus(e, selected)).map((e) => [e.lat!, e.lng!] as L.LatLngTuple);
+    if (pts.length === 1) {
+      // 확대 단계가 바뀌면 그 단계의 지도 조각을 새로 그려야 해서 빈칸이 생긴다. 그래서 지금 단계 그대로이고
+      // 가까운 곳(지금 화면을 사방 반 폭씩 넓힌 범위 안)이면 옆으로 밀기만 하고, 먼 곳만 날아간다.
+      // 재생 중에는 옮겨 가는 길이 보이게 천천히.
+      const target = L.latLng(pts[0]);
+      const zoom = Math.max(map.getZoom(), 13);
+      if (zoom === map.getZoom() && map.getBounds().pad(0.5).contains(target)) {
+        map.panTo(target, { animate: true, duration: playId ? 0.9 : 0.4 });
+      } else {
+        map.flyTo(target, zoom, { duration: playId ? 1.2 : 0.5 });
+      }
+    }
+    else if (pts.length > 1) map.flyToBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 14, duration: 0.5 });
+  }, [selected]);
+
+  // 고르는 위치의 핀
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!pick) {
+      pickRef.current?.remove();
+      pickRef.current = null;
+      return;
+    }
+    if (pickRef.current) {
+      pickRef.current.setLatLng([pick.lat, pick.lng]);
+      return;
+    }
+    const marker = L.marker([pick.lat, pick.lng], { icon: pickIcon, draggable: true, autoPan: true, zIndexOffset: 1000 });
+    marker.on('dragend', () => {
+      const ll = marker.getLatLng();
+      cb.current.onPick?.({ lat: ll.lat, lng: ll.lng });
+    });
+    marker.bindTooltip(textTooltip('고른 위치 · 끌어서 옮길 수 있습니다'), { direction: 'top', offset: [0, -12] });
+    marker.addTo(map);
+    pickRef.current = marker;
+  }, [pick]);
+
+  // 검색 결과를 고르면 핀이 잘 보이게 확대해서 옮긴다.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusKey || !pick) return;
+    map.flyTo([pick.lat, pick.lng], Math.max(map.getZoom(), 16), { duration: 0.6 });
+  }, [focusKey]);
+
+  return (
+    <div
+      ref={boxRef}
+      className={`${fill ? styles.boxFill : large ? styles.boxLarge : styles.box} ${onPick ? styles.picking : ''}`}
+      role="application"
+      aria-label={onPick ? '플랜 지도. 누르면 그 자리를 위치로 고릅니다.' : '플랜 지도'}
+    />
+  );
+}

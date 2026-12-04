@@ -84,3 +84,7 @@
 :root[data-skin="dark"], :root[data-skin="navy"] { --accent: #5fc496; }
 @media (prefers-color-scheme: dark) { :root:not([data-skin]) { --accent: #5fc496; } }
 :root[data-skin="gray"] { --accent: #2b2b2b; }
+
+/* plans 앱: 거리 지도(OSM 조각) 바탕. 조각은 테마와 상관없이 밝으므로 한 값만 둔다.
+   지도가 옮겨 가는 동안 아직 그리지 못한 조각 자리에 이 색이 비친다(어두운 배경이면 검은 상자로 보임). */
+:root { --map-bg: #ece9e2; }

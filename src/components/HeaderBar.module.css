@@ -54,4 +54,6 @@
 }
 
 @media (max-width: 560px) { .title { display: none; } }
+/* 오른쪽 아이콘이 넷(+ · 공유 · 설정 · 메뉴)이라 좁은 폰에서 탭 세 개가 다 보이도록 탭 좌우 여백을 줄인다 */
+@media (max-width: 420px) { .tab { padding-left: 12px; padding-right: 12px; } }
 @media (max-width: 960px) { .tabs { justify-content: flex-start; } }

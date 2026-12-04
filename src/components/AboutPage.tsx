@@ -11,7 +11,12 @@ export function AboutPage() {
           <dt>정식 버전</dt><dd>v{SEMVER}</dd>
           <dt>빌드 표시</dt><dd>{BUILD_TAG}</dd>
           <dt>화면 틀</dt><dd>WebApp Common GUI v0.5.9</dd>
-          <dt>지도</dt><dd>행정경계 자료(Korea Events와 같은 자료), OpenStreetMap</dd>
+          <dt>지도</dt><dd>행정경계 자료(Korea Events와 같은 자료), © OpenStreetMap 기여자</dd>
+          <dt>주소 검색</dt>
+          <dd>
+            Nominatim(OpenStreetMap). 「찾기」를 눌렀을 때만 검색어를 보냅니다.{' '}
+            <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noreferrer">이용 규칙</a>
+          </dd>
         </dl>
       </div>
       <div className={page.card}>

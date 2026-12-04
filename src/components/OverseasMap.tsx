@@ -1,27 +1,28 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import type { Trip } from '../types/trip';
-import styles from './RegionMap.module.css';
+import { createBaseMap, disposeMap, textTooltip, watchSize } from './leafletBase';
+import { compareEntries, hasPoint, type EntryRow } from '../types/plan';
+import card from './RegionMap.module.css';
+import styles from './MapMarks.module.css';
 
-/** 지도 API 보기(Leaflet + OpenStreetMap). 좌표가 있는 국외 일정만 찍는다. */
-export function OverseasMap({ trips }: { trips: Trip[] }) {
+/** 국외 보기: 좌표가 있는 일정을 점으로 찍고, 같은 플랜의 일정은 날짜 · 시간 순으로 이어 이동 경로를 그린다. */
+export function OverseasMap({ rows }: { rows: EntryRow[] }) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
 
   useEffect(() => {
-    if (!boxRef.current) return;
-    const map = L.map(boxRef.current, { worldCopyJump: true }).setView([30, 127], 2);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(map);
+    const el = boxRef.current;
+    if (!el) return;
+    const map = createBaseMap(el, [30, 127], 2);
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+    const unwatch = watchSize(map, el);
     return () => {
-      map.remove();
+      unwatch();
+      disposeMap(map);
       mapRef.current = null;
+      layerRef.current = null;
     };
   }, []);
 
@@ -30,20 +31,28 @@ export function OverseasMap({ trips }: { trips: Trip[] }) {
     const layer = layerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
-    const pts: L.LatLngExpression[] = [];
-    for (const t of trips) {
-      if (typeof t.lat !== 'number' || typeof t.lng !== 'number') continue;
-      pts.push([t.lat, t.lng]);
-      L.circleMarker([t.lat, t.lng], { radius: 8, weight: 2, color: '#ffffff', fillColor: '#2f7d5b', fillOpacity: 0.9 })
-        .bindTooltip(`${t.title} · ${t.place ?? t.country ?? ''}`, { direction: 'top' })
-        .addTo(layer);
+    const all: L.LatLngTuple[] = [];
+    const byPlan = new Map<string, EntryRow[]>();
+    for (const r of rows) {
+      if (!hasPoint(r)) continue;
+      byPlan.set(r.planId, [...(byPlan.get(r.planId) ?? []), r]);
     }
-    if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [20, 20], maxZoom: 8 });
-  }, [trips]);
+    for (const list of byPlan.values()) {
+      const pts = list.sort(compareEntries).map((r) => [r.lat!, r.lng!] as L.LatLngTuple);
+      if (pts.length > 1) L.polyline(pts, { className: styles.route, weight: 3, opacity: 0.7, interactive: false }).addTo(layer);
+      list.forEach((r, i) => {
+        L.circleMarker(pts[i], { radius: 7, weight: 2, className: styles.dot })
+          .bindTooltip(textTooltip(`${r.planTitle} · ${r.name} (${r.date})`), { direction: 'top' })
+          .addTo(layer);
+      });
+      all.push(...pts);
+    }
+    if (all.length) map.fitBounds(L.latLngBounds(all), { padding: [20, 20], maxZoom: 8 });
+  }, [rows]);
 
   return (
-    <div className={styles.card}>
-      <div className={styles.body} ref={boxRef} />
+    <div className={card.card}>
+      <div ref={boxRef} className={styles.boxTall} />
     </div>
   );
 }

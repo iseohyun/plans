@@ -1,0 +1,13 @@
+/* 세모 기둥 글: 면 셋을 120°씩 세워 두고 기둥째 위로 굴린다. */
+.prism { position: relative; perspective: 360px; overflow: hidden; }
+.rot {
+  position: relative; height: 100%; transform-style: preserve-3d;
+  transition: transform 0.65s cubic-bezier(0.45, 0.05, 0.25, 1);
+}
+.face {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-start;
+  padding: 0 12px; backface-visibility: hidden; background: var(--surface); color: var(--fg);
+  font-weight: 700; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line);
+}
+@media (prefers-reduced-motion: reduce) { .rot { transition: none; } }

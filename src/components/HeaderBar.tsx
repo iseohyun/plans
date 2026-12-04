@@ -25,9 +25,12 @@ interface Props {
   onMenu: () => void;
   theme: Theme;
   onTheme: (t: Theme) => void;
+  /** 새 플랜 만들기(+). 어느 화면에서나 늘 보인다 */
+  onNewPlan: () => void;
+  newPlanActive: boolean;
 }
 
-export function HeaderBar({ title, tab, onTab, onMenu, theme, onTheme }: Props) {
+export function HeaderBar({ title, tab, onTab, onMenu, theme, onTheme, onNewPlan, newPlanActive }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -67,6 +70,15 @@ export function HeaderBar({ title, tab, onTab, onMenu, theme, onTheme }: Props) 
         ))}
       </nav>
       <div className={styles.right}>
+        <button
+          className={`${styles.iconBtn} ${newPlanActive ? styles.iconOn : ''}`}
+          title="새 플랜 만들기"
+          aria-label="새 플랜 만들기"
+          aria-current={newPlanActive ? 'page' : undefined}
+          onClick={onNewPlan}
+        >
+          <Icon name="plus" />
+        </button>
         <button className={styles.iconBtn} title="페이지 공유" aria-label="페이지 공유" onClick={share}>
           <Icon name="share" />
         </button>

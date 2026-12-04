@@ -1,0 +1,95 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  runTransaction,
+  serverTimestamp,
+  updateDoc,
+} from 'firebase/firestore';
+import { db } from './firebase';
+import { compareEntries, type EntryInput, type Plan, type PlanEntry } from '../types/plan';
+
+/**
+ * 플랜 저장소. 화면은 이 파일의 함수만 부른다.
+ * 경로가 사용자 uid로 나뉘어 있고(plans/{uid}/plans/{planId}), 보안 규칙이 본인 uid만 허용한다.
+ */
+const plansCol = (uid: string) => collection(db, 'plans', uid, 'plans');
+const planDoc = (uid: string, planId: string) => doc(db, 'plans', uid, 'plans', planId);
+
+export function subscribePlans(uid: string, onData: (plans: Plan[]) => void, onError: (err: Error) => void) {
+  return onSnapshot(
+    plansCol(uid),
+    (snap) =>
+      onData(
+        snap.docs.map((d) => {
+          const data = d.data() as { title?: string; entries?: PlanEntry[] };
+          return { id: d.id, title: data.title ?? '(제목 없음)', entries: [...(data.entries ?? [])].sort(compareEntries) };
+        }),
+      ),
+    onError,
+  );
+}
+
+export async function createPlan(uid: string, title: string): Promise<string> {
+  const ref = await addDoc(plansCol(uid), {
+    title,
+    entries: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export function renamePlan(uid: string, planId: string, title: string) {
+  return updateDoc(planDoc(uid, planId), { title, updatedAt: serverTimestamp() });
+}
+
+export function deletePlan(uid: string, planId: string) {
+  return deleteDoc(planDoc(uid, planId));
+}
+
+/** 일정 배열은 최신 값을 읽어서 고친 뒤 쓴다(두 기기에서 동시에 고쳐도 서로 덮어쓰지 않게). */
+async function mutateEntries(uid: string, planId: string, change: (entries: PlanEntry[]) => PlanEntry[]) {
+  const ref = planDoc(uid, planId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
+    const entries = ((snap.data().entries as PlanEntry[] | undefined) ?? []).slice();
+    tx.update(ref, { entries: change(entries).sort(compareEntries), updatedAt: serverTimestamp() });
+  });
+}
+
+function newId() {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** entryId가 있으면 그 일정을 바꾸고, 없으면 새로 넣는다. */
+export function saveEntry(uid: string, planId: string, input: EntryInput, entryId?: string) {
+  return mutateEntries(uid, planId, (entries) => {
+    if (!entryId) return [...entries, { ...input, id: newId() }];
+    const i = entries.findIndex((e) => e.id === entryId);
+    if (i < 0) throw new Error('고칠 일정을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
+    entries[i] = { ...input, id: entryId };
+    return entries;
+  });
+}
+
+export function removeEntry(uid: string, planId: string, entryId: string) {
+  return mutateEntries(uid, planId, (entries) => entries.filter((e) => e.id !== entryId));
+}
+
+/** 저장 · 읽기 오류를 사람이 읽을 말로. 보안 규칙에 막혔을 때 까닭을 짐작할 수 있게 한다. */
+export function describeError(err: unknown): string {
+  const code = (err as { code?: string }).code ?? '';
+  if (code === 'permission-denied' || code === 'firestore/permission-denied') {
+    return '권한이 없습니다. 보안 규칙(firestore/plans.rules)이 배포되었는지, 이 계정이 관리자 명부(admins)에 있는지 확인해 주세요.';
+  }
+  if (code === 'unavailable' || code === 'firestore/unavailable') {
+    return '서버에 닿지 않습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+  }
+  return (err as Error)?.message || String(err);
+}

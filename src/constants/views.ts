@@ -1,4 +1,4 @@
-import type { Trip } from '../types/trip';
+import type { PlanEntry } from '../types/plan';
 
 /** 오른쪽 사이드바에서 고르는 보기. 같은 데이터를 위치 또는 날짜로 자른다. */
 export type LocKey = 'domestic' | 'seoul' | 'overseas';
@@ -53,14 +53,11 @@ export function selLabel(sel: ViewSel): string {
   return { domestic: '국내', seoul: '국내 › 서울', overseas: '국외' }[sel.key];
 }
 
-export function matchesSel(trip: Trip, sel: ViewSel): boolean {
+/** 보기에 들어가는 일정인지. 위치가 없는 일정은 「전체」와 해마다의 보기에만 들어간다. */
+export function matchesSel(entry: PlanEntry, sel: ViewSel): boolean {
   if (sel.kind === 'all') return true;
-  if (sel.kind === 'year') {
-    const from = `${sel.year}-01-01`;
-    const to = `${sel.year}-12-31`;
-    return trip.startDate <= to && trip.endDate >= from;
-  }
-  if (sel.key === 'domestic') return trip.scope === 'domestic';
-  if (sel.key === 'seoul') return trip.scope === 'domestic' && trip.regionCode === SEOUL_CODE;
-  return trip.scope === 'overseas';
+  if (sel.kind === 'year') return entry.date.startsWith(`${sel.year}-`);
+  if (sel.key === 'domestic') return entry.scope === 'domestic';
+  if (sel.key === 'seoul') return entry.scope === 'domestic' && entry.regionCode === SEOUL_CODE;
+  return entry.scope === 'overseas';
 }

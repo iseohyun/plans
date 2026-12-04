@@ -12,3 +12,18 @@ export const SEOUL_GU: [code: string, name: string][] = [
   ['11160', '강서구'], ['11170', '구로구'], ['11180', '금천구'], ['11190', '영등포구'], ['11200', '동작구'],
   ['11210', '관악구'], ['11220', '서초구'], ['11230', '강남구'], ['11240', '송파구'], ['11250', '강동구'],
 ];
+
+const PROVINCE_NAME: Record<string, string> = Object.fromEntries(PROVINCES);
+
+/** 시도 짧은 이름(예: 11 → 서울). 모르는 코드면 빈 글자 */
+export const provinceShort = (code?: string) => PROVINCE_NAME[code ?? ''] ?? '';
+const GU_NAME: Record<string, string> = Object.fromEntries(SEOUL_GU);
+
+/** 일정의 지역을 짧게: 「서울 강남구」, 「부산」, 「일본」, 「국외」. 위치가 없으면 빈 글자 */
+export function regionLabel(e: { scope?: string; regionCode?: string; sigunguCode?: string; country?: string }) {
+  if (e.scope === 'overseas') return e.country || '국외';
+  if (e.scope === 'domestic') {
+    return [PROVINCE_NAME[e.regionCode ?? ''], GU_NAME[e.sigunguCode ?? '']].filter(Boolean).join(' ') || '국내';
+  }
+  return '';
+}

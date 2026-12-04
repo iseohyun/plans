@@ -1,0 +1,40 @@
+/* Leaflet 위에 그리는 표시. 색은 역할 토큰만 쓴다(Leaflet이 넣는 색 속성보다 CSS가 앞선다). */
+.box { height: 380px; background: var(--map-bg); }
+.boxTall { height: 550px; background: var(--map-bg); }
+.boxLarge { height: min(72vh, 760px); min-height: 360px; background: var(--map-bg); }
+.boxFill { height: 100%; background: var(--map-bg); }
+/* 일정 상자가 열려 지도를 눌러 위치를 고를 때 */
+.picking:global(.leaflet-grab) { cursor: crosshair; }
+
+/* 일정 번호 표시 */
+.num span {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-pill);
+  background: var(--accent); color: var(--surface); border: 2px solid var(--surface);
+  font: 700 11px/1 var(--font-body); box-shadow: 0 1px 3px var(--scrim);
+  opacity: 0.45; transition: opacity var(--t-fast) ease, transform var(--t-fast) ease;
+}
+/* 플랜 지도: 일정과 경로는 늘 흐리게, 강조한 것(.on)만 진하게 */
+.num.on span { opacity: 1; transform: scale(1.2); }
+
+/* 지금 고르는 위치(끌어서 옮김) */
+.pick span {
+  display: block; width: 22px; height: 22px; border-radius: var(--r-pill);
+  background: var(--fg); border: 4px solid var(--surface); box-shadow: 0 0 0 2px var(--fg), 0 2px 6px var(--scrim);
+  cursor: grab;
+}
+
+/* 개요 지도의 점 */
+.dot { fill: var(--accent); fill-opacity: 0.9; stroke: var(--surface); }
+
+/* 이동 경로 */
+.route { stroke: var(--accent); fill: none; opacity: 0.3; transition: opacity var(--t-fast) ease; }
+.route.on { opacity: 1; stroke-width: 5; }
+
+/* 재생: 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색(--alert) */
+.num.played span { background: var(--alert); opacity: 0.55; }
+.num.now span {
+  background: var(--alert); opacity: 1; transform: scale(1.45);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--alert) 30%, transparent), 0 1px 3px var(--scrim);
+}
+.route.played { stroke: var(--alert); opacity: 0.45; }
+.route.now { stroke: var(--alert); opacity: 1; stroke-width: 6; }

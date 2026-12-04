@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { subscribeTrips, watchAuth, type User } from './firebase';
-import type { Trip } from '../types/trip';
+import { watchAuth, type User } from './firebase';
+import { describeError, subscribePlans } from './planStore';
+import type { Plan } from '../types/plan';
 
 export function useAuthUser() {
   const [user, setUser] = useState<User | null>(null);
@@ -16,28 +17,29 @@ export function useAuthUser() {
   return { user, ready };
 }
 
-/** 로그인하기 전에는 아무것도 읽지 않는다. */
-export function useTrips(uid: string | null) {
-  const [trips, setTrips] = useState<Trip[]>([]);
+/** 로그인하기 전에는 아무것도 읽지 않는다. loaded는 첫 응답(또는 오류)을 받았는지. */
+export function usePlans(uid: string | null) {
+  const [plans, setPlans] = useState<Plan[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    setTrips([]);
+    setPlans([]);
     setError(null);
+    setLoaded(false);
     if (!uid) return;
-    setLoading(true);
-    return subscribeTrips(
+    return subscribePlans(
       uid,
-      (t) => {
-        setTrips(t);
-        setLoading(false);
+      (p) => {
+        setPlans(p);
+        setError(null);
+        setLoaded(true);
       },
       (err) => {
-        console.error('[plans] 일정 읽기 실패', err);
-        setError(err.message);
-        setLoading(false);
+        console.error('[plans] 플랜 읽기 실패', err);
+        setError(describeError(err));
+        setLoaded(true);
       },
     );
   }, [uid]);
-  return { trips, error, loading };
+  return { plans, error, loaded };
 }

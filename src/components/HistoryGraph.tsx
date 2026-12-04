@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { Trip } from '../types/trip';
+import type { EntryRow } from '../types/plan';
 import { LEVEL_FILL, levelOf } from './levels';
 import styles from './HistoryGraph.module.css';
 
@@ -10,12 +10,14 @@ function ymd(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** 한 해를 GitHub 기여 그래프처럼 주(열) × 요일(행) 칸으로 그린다. 칸의 진하기 = 그날 걸친 일정 수. */
-function YearGrid({ year, trips }: { year: number; trips: Trip[] }) {
+/** 한 해를 GitHub 기여 그래프처럼 주(열) × 요일(행) 칸으로 그린다. 칸의 진하기 = 그날의 일정 수. */
+function YearGrid({ year, rows }: { year: number; rows: EntryRow[] }) {
   const { weeks, max, total, months } = useMemo(() => {
+    const byDate = new Map<string, EntryRow[]>();
+    for (const r of rows) byDate.set(r.date, [...(byDate.get(r.date) ?? []), r]);
     const first = new Date(year, 0, 1);
     const start = new Date(first.getTime() - first.getDay() * DAY);
-    const days: { date: string; inYear: boolean; items: Trip[] }[] = [];
+    const days: { date: string; inYear: boolean; items: EntryRow[] }[] = [];
     for (let t = start.getTime(); ; t += DAY) {
       const d = new Date(t);
       if (d.getFullYear() > year && d.getDay() === 0) break;
@@ -23,7 +25,7 @@ function YearGrid({ year, trips }: { year: number; trips: Trip[] }) {
       days.push({
         date,
         inYear: d.getFullYear() === year,
-        items: trips.filter((tr) => tr.startDate <= date && tr.endDate >= date),
+        items: byDate.get(date) ?? [],
       });
     }
     const weeks: (typeof days)[] = [];
@@ -39,12 +41,12 @@ function YearGrid({ year, trips }: { year: number; trips: Trip[] }) {
       max: Math.max(0, ...inYear.map((d) => d.items.length)),
       total: inYear.filter((d) => d.items.length > 0).length,
     };
-  }, [year, trips]);
+  }, [year, rows]);
 
   return (
     <section className={styles.year}>
       <h3 className={styles.title}>
-        {year} <span className={styles.sub}>밖에 있던 날 {total}일</span>
+        {year} <span className={styles.sub}>일정 있는 날 {total}일</span>
       </h3>
       <div className={styles.scroll}>
         <div className={styles.grid} style={{ gridTemplateColumns: `28px repeat(${weeks.length}, 12px)` }}>
@@ -65,7 +67,7 @@ function YearGrid({ year, trips }: { year: number; trips: Trip[] }) {
                     key={c}
                     className={styles.cell}
                     style={{ background: LEVEL_FILL[levelOf(n, max)] }}
-                    title={n ? `${d.date} · ${d.items.map((t) => t.title).join(', ')}` : d.date}
+                    title={n ? `${d.date} · ${d.items.map((t) => `${t.time ? `${t.time} ` : ''}${t.name}`).join(', ')}` : d.date}
                   />
                 );
               })}
@@ -77,10 +79,10 @@ function YearGrid({ year, trips }: { year: number; trips: Trip[] }) {
   );
 }
 
-export function HistoryGraph({ years, trips }: { years: number[]; trips: Trip[] }) {
+export function HistoryGraph({ years, rows }: { years: number[]; rows: EntryRow[] }) {
   return (
     <div className={styles.card}>
-      {years.map((y) => <YearGrid key={y} year={y} trips={trips} />)}
+      {years.map((y) => <YearGrid key={y} year={y} rows={rows} />)}
       <div className={styles.legend}>
         적음 {LEVEL_FILL.map((f, i) => <span key={i} className={styles.cell} style={{ background: f }} />)} 많음
       </div>

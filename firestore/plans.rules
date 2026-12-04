@@ -1,20 +1,22 @@
 // plans.iseohyun.com 의 Firestore 보안 규칙 조각.
 // 이 앱은 iseohyun Firebase 프로젝트를 함께 쓰므로, 실제 규칙은 그 프로젝트의 firestore.rules 한 파일에 있다.
 // 아래 match 블록을 그 파일의 `match /databases/{database}/documents { ... }` 안에 넣고 배포한다.
+// 예전 조각(match /plans/{uid}/trips/{tripId})을 넣었다면 그 블록은 이것으로 바꾼다. 앱은 더 이상 trips를 쓰지 않는다.
 // (isAdmin() 함수는 그 파일에 이미 있다: admins/{uid} 문서가 있는 사용자)
 //
-// - 경로가 사용자 uid로 나뉜다: plans/{uid}/trips/{tripId}
+// - 플랜 하나가 문서 하나다: plans/{uid}/plans/{planId} = { title, entries: [일정…], createdAt, updatedAt }
+//   일정(entries의 원소) = { id, name, date, time?, address?, lat?, lng?, scope?, regionCode?, sigunguCode?, country? }
 // - 본인 uid의 경로만 읽고 쓸 수 있다(request.auth.uid == uid).
 // - 그중에서도 관리자 명부(admins)에 있는 계정만 허용한다. Google 계정만 있으면 누구나 로그인할 수 있으므로,
 //   다른 사람이 이 프로젝트에 자기 데이터를 쌓지 못하게 막는다.
-// - 이 규칙이 배포되기 전에는 이 경로에 맞는 규칙이 없으므로 읽기·쓰기가 모두 거절된다(기본 거부).
+// - 규칙은 배열 원소 하나하나를 검사하지 못하므로, 문서의 필드 이름 · 제목 길이 · 일정 수만 제한한다.
+// - 이 규칙이 배포되기 전에는 이 경로에 맞는 규칙이 없으므로 읽기 · 쓰기가 모두 거절된다(기본 거부).
 
-    match /plans/{uid}/trips/{tripId} {
+    match /plans/{uid}/plans/{planId} {
       allow read, delete: if request.auth != null && request.auth.uid == uid && isAdmin();
       allow create, update: if request.auth != null && request.auth.uid == uid && isAdmin()
-        && request.resource.data.keys().hasOnly(['title', 'startDate', 'endDate', 'scope', 'regionCode',
-             'sigunguCode', 'country', 'place', 'lat', 'lng', 'memo', 'createdAt'])
-        && request.resource.data.title is string && request.resource.data.title.size() <= 200
-        && request.resource.data.startDate is string && request.resource.data.endDate is string
-        && request.resource.data.scope in ['domestic', 'overseas'];
+        && request.resource.data.keys().hasOnly(['title', 'entries', 'createdAt', 'updatedAt'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
+        && request.resource.data.entries is list && request.resource.data.entries.size() <= 500;
     }

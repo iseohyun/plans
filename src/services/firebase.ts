@@ -8,18 +8,7 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getFirestore,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-} from 'firebase/firestore';
-import type { Trip, TripInput } from '../types/trip';
+import { initializeFirestore } from 'firebase/firestore';
 
 // iseohyun.com과 같은 Firebase 프로젝트. 웹용 설정값이라 공개되어도 된다.
 // 데이터 보호는 Firestore 보안 규칙(firestore/plans.rules)이 맡는다. 서비스 계정 키는 이 저장소에 두지 않는다.
@@ -33,7 +22,8 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-const db = getFirestore(app);
+// 일정의 빈 칸(undefined)은 저장하지 않고 넘어간다.
+export const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
 
 export type { User };
 
@@ -58,28 +48,4 @@ export async function signInWithGoogle(): Promise<void> {
 
 export function signOutUser() {
   return signOut(auth);
-}
-
-/** 로그인한 사용자 본인의 일정만 구독한다. 경로가 uid로 나뉘어 있고, 보안 규칙이 본인 uid만 허용한다. */
-export function subscribeTrips(
-  uid: string,
-  onData: (trips: Trip[]) => void,
-  onError: (err: Error) => void,
-) {
-  const q = query(collection(db, 'plans', uid, 'trips'), orderBy('startDate'));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as TripInput) }))),
-    onError,
-  );
-}
-
-export function addTrip(uid: string, trip: TripInput) {
-  // Firestore는 undefined 필드를 받지 않으므로 뺀다.
-  const clean = Object.fromEntries(Object.entries(trip).filter(([, v]) => v !== undefined && v !== ''));
-  return addDoc(collection(db, 'plans', uid, 'trips'), { ...clean, createdAt: serverTimestamp() });
-}
-
-export function deleteTrip(uid: string, id: string) {
-  return deleteDoc(doc(db, 'plans', uid, 'trips', id));
 }

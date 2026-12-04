@@ -5,37 +5,52 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { RegionMap } from './components/RegionMap';
 import { OverseasMap } from './components/OverseasMap';
 import { HistoryGraph } from './components/HistoryGraph';
-import { TripList } from './components/TripList';
+import { PlanList } from './components/PlanList';
+import { PlanPage } from './components/PlanPage';
 import { LoginPage } from './components/LoginPage';
 import { AboutPage } from './components/AboutPage';
-import { useAuthUser, useTrips } from './services/hooks';
+import { useAuthUser, usePlans } from './services/hooks';
 import { applyTheme, loadSettings, saveSettings, type Settings } from './services/settings';
+import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
+import { compareEntries, type EntryRow } from './types/plan';
 import {
   DATE_MENU, LOCATION_MENU, SEOUL_CODE, YEARS, matchesSel, parseSel, selId, selLabel, type MenuNode, type ViewSel,
 } from './constants/views';
 import page from './components/Page.module.css';
 import styles from './App.module.css';
 
-type PageId = TabId | SidePage;
-const PAGES: PageId[] = ['map', 'history', 'list', 'login', 'about'];
+type PageId = TabId | SidePage | 'plan';
+const PAGES: PageId[] = ['map', 'history', 'list', 'login', 'about', 'plan'];
 
-/** 주소: #화면/보기 (예: #map/seoul, #history/2026) */
-function readHash(): { page: PageId; sel: ViewSel } {
+interface Route {
+  page: PageId;
+  sel: ViewSel;
+  /** page가 'plan'일 때: 'new' 또는 플랜 id */
+  planId: string;
+}
+
+/**
+ * 주소: #화면/보기 (예: #map/seoul, #history/2026), 플랜은 #plan/new · #plan/플랜id.
+ * 플랜 화면의 주소에는 보기가 없으므로 앞에서 고른 보기를 그대로 둔다.
+ */
+function readHash(prevSel: ViewSel): Route {
   const [p, s] = location.hash.replace(/^#/, '').split('/');
-  return { page: (PAGES.includes(p as PageId) ? p : 'map') as PageId, sel: parseSel(s) };
+  const pageId = (PAGES.includes(p as PageId) ? p : 'map') as PageId;
+  if (pageId === 'plan') return { page: 'plan', sel: prevSel, planId: s || 'new' };
+  return { page: pageId, sel: parseSel(s), planId: '' };
 }
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const [route, setRoute] = useState(readHash);
+  const [route, setRoute] = useState<Route>(() => readHash({ kind: 'all' }));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { user, ready } = useAuthUser();
-  const { trips, error, loading } = useTrips(user?.uid ?? null);
+  const { plans, error, loaded } = usePlans(user?.uid ?? null);
 
   useEffect(() => applyTheme(settings.theme), [settings.theme]);
   useEffect(() => saveSettings(settings), [settings]);
   useEffect(() => {
-    const onHash = () => setRoute(readHash());
+    const onHash = () => setRoute((prev) => readHash(prev.sel));
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -45,27 +60,43 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const go = (p: PageId, sel: ViewSel = route.sel) => {
+  const go = (p: TabId | SidePage, sel: ViewSel = route.sel) => {
     const hash = `#${p}${sel.kind === 'all' ? '' : `/${selId(sel)}`}`;
     if (location.hash !== hash) location.hash = hash;
-    else setRoute({ page: p, sel });
+    else setRoute({ page: p, sel, planId: '' });
   };
 
-  const visible = useMemo(() => trips.filter((t) => matchesSel(t, route.sel)), [trips, route.sel]);
+  /** replace: 방금 만든 플랜으로 갈 때처럼 「새 플랜」 화면을 방문 기록에 남기지 않을 때 */
+  const openPlan = (id: string, replace = false) => {
+    const hash = `#plan/${id}`;
+    if (location.hash === hash) return;
+    if (replace) location.replace(hash);
+    else location.hash = hash;
+  };
+
+  // 모든 플랜의 일정을 한 줄로. 지도 · 히스토리 · 사이드바의 수는 이것으로 센다.
+  const rows = useMemo<EntryRow[]>(
+    () =>
+      plans
+        .flatMap((p) => p.entries.map((e) => ({ ...e, planId: p.id, planTitle: p.title })))
+        .sort(compareEntries),
+    [plans],
+  );
+  const visible = useMemo(() => rows.filter((r) => matchesSel(r, route.sel)), [rows, route.sel]);
 
   // 사이드바 메뉴마다 일정 수 (로그인 전에는 숨김)
   const counts = useMemo(() => {
     if (!user) return null;
-    const out: Record<string, number> = { all: trips.length };
+    const out: Record<string, number> = { all: rows.length };
     const walk = (nodes: MenuNode[]) =>
       nodes.forEach((n) => {
-        out[n.id] = trips.filter((t) => matchesSel(t, n.sel)).length;
+        out[n.id] = rows.filter((r) => matchesSel(r, n.sel)).length;
         if (n.children) walk(n.children);
       });
     walk(LOCATION_MENU);
     walk(DATE_MENU);
     return out;
-  }, [user, trips]);
+  }, [user, rows]);
 
   const isTab = route.page === 'map' || route.page === 'history' || route.page === 'list';
 
@@ -75,6 +106,51 @@ export default function App() {
   const toggleMenu = () => {
     if (window.matchMedia('(max-width: 960px)').matches) setDrawerOpen((v) => !v);
     else setSettings((s) => ({ ...s, panelOpen: !s.panelOpen }));
+  };
+
+  const body = () => {
+    if (route.page === 'login') return <LoginPage user={user} onDone={() => go('map')} />;
+    if (route.page === 'about') return <AboutPage />;
+    if (!ready) return <p className={page.muted}>불러오는 중…</p>;
+    if (!user) {
+      return (
+        <div className={page.gate}>
+          <h2>로그인이 필요합니다</h2>
+          <p>일정과 위치는 로그인한 본인에게만 보입니다.</p>
+          <button className={page.btnPrimary} onClick={() => go('login')}>로그인</button>
+        </div>
+      );
+    }
+    const readError = error && <p className={page.error}>일정을 읽지 못했습니다: {error}</p>;
+    if (route.page === 'plan') {
+      return (
+        <>
+          {readError}
+          <PlanPage
+            uid={user.uid}
+            plans={plans}
+            planId={route.planId}
+            loaded={loaded}
+            onOpen={openPlan}
+            onBack={() => go('list')}
+          />
+        </>
+      );
+    }
+    return (
+      <>
+        <div className={styles.viewHead}>
+          <h2>{selLabel(route.sel)}</h2>
+          <span className={page.muted}>{loaded ? `일정 ${visible.length}개` : '불러오는 중…'}</span>
+        </div>
+        {readError}
+        {route.page === 'map' && <MapTab sel={route.sel} rows={visible} onSel={(s) => go('map', s)} />}
+        {route.page === 'history' && (
+          <HistoryGraph years={route.sel.kind === 'year' ? [route.sel.year] : [...YEARS]} rows={visible} />
+        )}
+        {route.page === 'list' && <PlanList plans={plans} sel={route.sel} onOpen={(id) => openPlan(id)} />}
+      </>
+    );
   };
 
   return (
@@ -88,37 +164,15 @@ export default function App() {
             onMenu={toggleMenu}
             theme={settings.theme}
             onTheme={(theme) => setSettings((s) => ({ ...s, theme }))}
+            onNewPlan={() => {
+              setDrawerOpen(false);
+              openPlan('new');
+            }}
+            newPlanActive={route.page === 'plan' && route.planId === 'new'}
           />
           <main className={styles.main}>
             <div className={styles.content}>
-              <ErrorBoundary>
-                {route.page === 'login' ? (
-                  <LoginPage user={user} onDone={() => go('map')} />
-                ) : route.page === 'about' ? (
-                  <AboutPage />
-                ) : !ready ? (
-                  <p className={page.muted}>불러오는 중…</p>
-                ) : !user ? (
-                  <div className={page.gate}>
-                    <h2>로그인이 필요합니다</h2>
-                    <p>일정과 위치는 로그인한 본인에게만 보입니다.</p>
-                    <button className={page.btnPrimary} onClick={() => go('login')}>로그인</button>
-                  </div>
-                ) : (
-                  <>
-                    <div className={styles.viewHead}>
-                      <h2>{selLabel(route.sel)}</h2>
-                      <span className={page.muted}>{loading ? '불러오는 중…' : `일정 ${visible.length}건`}</span>
-                    </div>
-                    {error && <p className={page.error}>일정을 읽지 못했습니다: {error}</p>}
-                    {route.page === 'map' && <MapTab sel={route.sel} trips={visible} onSel={(s) => go('map', s)} />}
-                    {route.page === 'history' && (
-                      <HistoryGraph years={route.sel.kind === 'year' ? [route.sel.year] : [...YEARS]} trips={visible} />
-                    )}
-                    {route.page === 'list' && <TripList uid={user.uid} trips={visible} />}
-                  </>
-                )}
-              </ErrorBoundary>
+              <ErrorBoundary>{body()}</ErrorBoundary>
             </div>
           </main>
         </div>
@@ -129,13 +183,13 @@ export default function App() {
           sel={route.sel}
           counts={counts}
           userInitial={user ? (user.displayName || user.email || '?').slice(0, 1).toUpperCase() : null}
-          page={isTab ? null : (route.page as SidePage)}
+          page={route.page === 'login' || route.page === 'about' ? route.page : null}
           onPanel={openPanel}
           onClosePanel={() => setSettings((s) => ({ ...s, panelOpen: false }))}
           onCloseDrawer={() => setDrawerOpen(false)}
           onSelect={(sel) => {
             setDrawerOpen(false);
-            go(isTab ? route.page : 'map', sel);
+            go(isTab ? (route.page as TabId) : 'map', sel);
           }}
           onPage={(p) => {
             setDrawerOpen(false);
@@ -147,28 +201,34 @@ export default function App() {
   );
 }
 
-function MapTab({ sel, trips, onSel }: { sel: ViewSel; trips: import('./types/trip').Trip[]; onSel: (s: ViewSel) => void }) {
-  if (sel.kind === 'loc' && sel.key === 'overseas') return <OverseasMap trips={trips} />;
+/** 지도 탭: 국외는 실제 지도 위에 점과 이동 경로, 서울은 자치구, 나머지는 시도별 일정 수. */
+function MapTab({ sel, rows, onSel }: { sel: ViewSel; rows: EntryRow[]; onSel: (s: ViewSel) => void }) {
+  const noPoint = rows.filter((r) => !r.scope).length;
+  const noPointNote = noPoint > 0 && <p className={page.muted}>위치가 없는 일정 {noPoint}개는 지도에 나오지 않습니다.</p>;
+
+  if (sel.kind === 'loc' && sel.key === 'overseas') return <OverseasMap rows={rows} />;
   if (sel.kind === 'loc' && sel.key === 'seoul') {
     const counts: Record<string, number> = {};
-    for (const t of trips) if (t.sigunguCode) counts[t.sigunguCode] = (counts[t.sigunguCode] ?? 0) + 1;
-    return <RegionMap geoUrl="/geo/seoul-gu-geo.json" counts={counts} />;
+    for (const r of rows) if (r.sigunguCode) counts[r.sigunguCode] = (counts[r.sigunguCode] ?? 0) + 1;
+    return <RegionMap geoUrl={SEOUL_GU_GEO} counts={counts} />;
   }
   const counts: Record<string, number> = {};
-  for (const t of trips) if (t.scope === 'domestic' && t.regionCode) counts[t.regionCode] = (counts[t.regionCode] ?? 0) + 1;
-  const overseas = trips.filter((t) => t.scope === 'overseas').length;
+  for (const r of rows) if (r.scope === 'domestic' && r.regionCode) counts[r.regionCode] = (counts[r.regionCode] ?? 0) + 1;
+  const overseas = rows.filter((r) => r.scope === 'overseas').length;
   return (
     <>
       <RegionMap
-        geoUrl="/geo/skorea-provinces-geo.json"
+        geoUrl={PROVINCES_GEO}
         counts={counts}
         onPick={(code) => code === SEOUL_CODE && onSel({ kind: 'loc', key: 'seoul' })}
       />
       {overseas > 0 && (
         <p className={page.muted}>
-          국외 일정 {overseas}건은 <button className={page.btn} onClick={() => onSel({ kind: 'loc', key: 'overseas' })}>국외</button> 보기에서 지도로 봅니다.
+          국외 일정 {overseas}개는{' '}
+          <button className={page.btn} onClick={() => onSel({ kind: 'loc', key: 'overseas' })}>국외</button> 보기에서 지도로 봅니다.
         </p>
       )}
+      {noPointNote}
     </>
   );
 }
