@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.log
+firebase-debug.log
+.firebase/
+# 서비스 계정 키 등 비밀 파일
+*serviceAccount*.json
+*-adminsdk-*.json
+.claude/settings.local.json

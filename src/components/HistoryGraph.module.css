@@ -1,0 +1,12 @@
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 20px; }
+.year + .year { margin-top: 20px; }
+.title { margin: 0 0 8px; font-size: 1rem; }
+.sub { font-weight: 400; color: var(--muted); font-size: 0.85rem; margin-left: 6px; }
+.scroll { overflow-x: auto; padding-bottom: 4px; }
+.grid { display: grid; gap: 3px; width: max-content; }
+.rowWrap { display: contents; }
+.month { font-size: 0.7rem; color: var(--muted); white-space: nowrap; overflow: visible; height: 14px; }
+.wd { font-size: 0.7rem; color: var(--muted); line-height: 12px; }
+.cell { width: 12px; height: 12px; border-radius: 2px; display: inline-block; outline: 1px solid color-mix(in srgb, var(--line) 60%, transparent); outline-offset: -1px; }
+.blank { width: 12px; height: 12px; }
+.legend { display: flex; align-items: center; gap: 3px; justify-content: flex-end; font-size: 0.75rem; color: var(--muted); margin-top: 12px; }

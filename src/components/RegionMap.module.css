@@ -1,0 +1,30 @@
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.body { position: relative; height: 550px; background: var(--bg); }
+.svg { width: 100%; height: 100%; display: block; }
+.msg { padding: 24px; color: var(--muted); margin: 0; }
+.area { stroke: var(--surface); stroke-width: 1.2; cursor: pointer; transition: fill var(--t-fast) ease; }
+.areaHover { stroke: var(--fg); stroke-width: 2; }
+.areaOn { stroke: var(--fg); stroke-width: 2.6; }
+.label {
+  font-size: 10.5px; font-weight: 700; text-anchor: middle; fill: var(--fg);
+  paint-order: stroke; stroke: var(--surface); stroke-width: 3px; pointer-events: none;
+}
+.labelCount { font-size: 9px; }
+.controls {
+  position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 4px;
+}
+.ctl { width: 36px; height: 36px; border: 0; border-radius: var(--r-sm); background: transparent; display: grid; place-items: center; }
+.ctl:hover { background: var(--active); }
+.ctlOn { background: var(--fg); color: var(--bg); }
+.ctlOn:hover { background: var(--fg); }
+.tooltip {
+  position: absolute; left: 12px; bottom: 12px; background: var(--fg); color: var(--bg);
+  padding: 4px 10px; border-radius: var(--r-md); font-size: 0.85rem;
+}
+.legend {
+  position: absolute; right: 12px; bottom: 12px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); padding: 8px 10px; font-size: 0.75rem; display: grid; gap: 3px;
+}
+.legendRow { display: flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 10px; border-radius: 2px; border: 1px solid var(--line); }

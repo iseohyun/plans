@@ -1,0 +1,18 @@
+.page { max-width: 52rem; margin: 0 auto; padding: 24px 0; }
+.page h2 { margin: 0 0 12px; font-size: 1.3rem; }
+.muted { color: var(--muted); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.btn {
+  border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-md);
+  padding: 8px 14px; transition: background var(--t-fast) ease;
+}
+.btn:hover { background: var(--active); }
+.btnPrimary { composes: btn; background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.btnPrimary:hover { background: var(--fg); opacity: 0.88; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 20px; margin-bottom: 16px; }
+.error { color: var(--alert); margin-top: 8px; }
+.kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.gate { text-align: center; padding: 64px 16px; }
+.gate p { color: var(--muted); }

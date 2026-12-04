@@ -1,0 +1,56 @@
+.sidebar { display: flex; height: 100%; flex: none; }
+.rail {
+  width: var(--rail-w); background: var(--sunken); border-left: 1px solid var(--line);
+  display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 10px 0;
+}
+.railGroup { display: flex; flex-direction: column; gap: 6px; }
+.railBtn {
+  width: 42px; height: 42px; border-radius: var(--r-pill); border: 0; background: transparent; color: var(--fg);
+  display: grid; place-items: center; transition: background var(--t-fast) ease;
+}
+.railBtn:hover { background: var(--active); }
+.railOn { background: var(--active); }
+.initial { font-weight: 700; font-size: 1rem; }
+
+.panel {
+  width: 0; overflow: hidden; background: var(--sunken); border-left: 1px solid transparent;
+  display: flex; flex-direction: column; transition: width var(--t-base) ease;
+}
+.panelOpen { width: var(--panel-w); border-left-color: var(--line); }
+.panelHead {
+  height: var(--header-h); flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.panelBody { flex: 1; overflow-y: auto; padding: 8px; min-width: var(--panel-w); }
+.panelFoot {
+  flex: none; padding: 10px 16px; font-size: 0.75rem; color: var(--muted);
+  border-top: 1px solid var(--line); white-space: nowrap;
+}
+.iconBtn {
+  width: 32px; height: 32px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--fg);
+  display: grid; place-items: center;
+}
+.iconBtn:hover { background: var(--active); }
+.list { list-style: none; margin: 0; padding: 0; }
+.item {
+  width: 100%; display: flex; justify-content: space-between; align-items: center;
+  border: 0; background: transparent; text-align: left; padding: 8px 12px; border-radius: var(--r-md);
+  transition: background var(--t-fast) ease;
+}
+.item:hover { background: var(--active); }
+.itemOn { background: var(--active); font-weight: 700; }
+.count { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hint { font-size: 0.8rem; color: var(--muted); padding: 8px 12px; margin: 0; }
+.backdrop { display: none; }
+
+/* 좁은 화면: 레일과 패널을 한 덩어리 서랍으로 묶어 오른쪽에서 꺼낸다. */
+@media (max-width: 960px) {
+  .sidebar {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--z-drawer);
+    transform: translateX(100%); transition: transform var(--t-slow) ease;
+  }
+  .drawerOpen { transform: none; }
+  .panel, .panelOpen { width: var(--panel-w); border-left-color: var(--line); }
+  .panelHead .iconBtn { visibility: hidden; }
+  .backdrop { display: block; position: fixed; inset: 0; background: var(--scrim); z-index: var(--z-backdrop); }
+}

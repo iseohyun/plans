@@ -1,0 +1,15 @@
+.form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 12px; }
+.form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; font-weight: 700; }
+.form input, .form select {
+  font-weight: 400; font-size: 0.95rem; padding: 6px 8px;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg);
+}
+.wide { grid-column: 1 / -1; }
+.tableWrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.table th { background: var(--sunken); text-align: left; font-size: 0.8rem; padding: 8px 12px; }
+.table td { padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+.nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.memo { color: var(--muted); }
+.del { border: 0; background: transparent; border-radius: var(--r-sm); width: 26px; height: 26px; display: grid; place-items: center; color: var(--muted); }
+.del:hover { background: var(--active); color: var(--fg); }

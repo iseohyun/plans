@@ -1,0 +1,57 @@
+.header {
+  position: sticky; top: 0; z-index: var(--z-header);
+  height: var(--header-h); display: flex; align-items: center; gap: 12px;
+  padding: 0 12px 0 16px; background: var(--sunken); border-bottom: 1px solid var(--line);
+}
+.left { display: flex; align-items: center; min-width: 0; }
+.title { font-weight: 700; white-space: nowrap; }
+.tabs {
+  flex: 1; align-self: flex-end; display: flex; justify-content: center; gap: 3px;
+  overflow-x: auto; scrollbar-width: none; margin-bottom: -1px;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  border: 0; background: var(--active); color: var(--muted);
+  font-size: 0.8em; font-weight: 700; white-space: nowrap;
+  padding: 7px 20px 6px;
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 100%, 0 100%);
+  transition: background var(--t-fast) ease;
+}
+.tabOn { background: var(--bg); color: var(--fg); padding-top: 10px; }
+.right { display: flex; align-items: center; gap: 4px; }
+.iconBtn {
+  width: 32px; height: 32px; display: grid; place-items: center;
+  border: 0; border-radius: var(--r-md); background: transparent; color: var(--fg);
+  transition: background var(--t-fast) ease;
+}
+.iconBtn:hover { background: var(--active); }
+.iconOn { background: var(--fg); color: var(--bg); }
+.iconOn:hover { background: var(--fg); }
+
+.settings {
+  position: absolute; top: 100%; left: 0; right: 0;
+  max-height: 70vh; overflow-y: auto;
+  background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 16px 12px;
+}
+.setRow {
+  display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: center;
+  padding: 8px 0; border-bottom: 1px dashed var(--line);
+}
+.setRow:last-child { border-bottom: 0; }
+.setName { font-size: 0.8rem; font-weight: 700; }
+.setBtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.chip {
+  border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-pill);
+  padding: 4px 12px; font-size: 0.85rem;
+}
+.chipOn { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  background: var(--fg); color: var(--bg); padding: 8px 16px; border-radius: var(--r-pill);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 560px) { .title { display: none; } }
+@media (max-width: 960px) { .tabs { justify-content: flex-start; } }
