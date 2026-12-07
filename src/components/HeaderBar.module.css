@@ -5,19 +5,7 @@
 }
 .left { display: flex; align-items: center; min-width: 0; }
 .title { font-weight: 700; white-space: nowrap; }
-.tabs {
-  flex: 1; align-self: flex-end; display: flex; justify-content: center; gap: 3px;
-  overflow-x: auto; scrollbar-width: none; margin-bottom: -1px;
-}
-.tabs::-webkit-scrollbar { display: none; }
-.tab {
-  border: 0; background: var(--active); color: var(--muted);
-  font-size: 0.8em; font-weight: 700; white-space: nowrap;
-  padding: 7px 20px 6px;
-  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 100%, 0 100%);
-  transition: background var(--t-fast) ease;
-}
-.tabOn { background: var(--bg); color: var(--fg); padding-top: 10px; }
+.spacer { flex: 1; }
 .right { display: flex; align-items: center; gap: 4px; }
 .iconBtn {
   width: 32px; height: 32px; display: grid; place-items: center;
@@ -55,5 +43,3 @@
 
 @media (max-width: 560px) { .title { display: none; } }
 /* 오른쪽 아이콘이 넷(+ · 공유 · 설정 · 메뉴)이라 좁은 폰에서 탭 세 개가 다 보이도록 탭 좌우 여백을 줄인다 */
-@media (max-width: 420px) { .tab { padding-left: 12px; padding-right: 12px; } }
-@media (max-width: 960px) { .tabs { justify-content: flex-start; } }

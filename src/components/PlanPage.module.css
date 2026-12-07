@@ -52,10 +52,23 @@
 .formTitle { margin: 0; font-size: 1rem; }
 .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; font-weight: 700; }
-.form input {
-  font-weight: 400; font-size: 0.95rem; padding: 6px 8px; min-width: 0;
+.form input, .form select, .form textarea {
+  font: inherit; font-weight: 400; font-size: 0.95rem; padding: 6px 8px; min-width: 0; color: var(--fg);
   border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg);
 }
+.form textarea { resize: vertical; line-height: 1.45; }
+/* 숙박 상자: 묶음 제목 · 체크 · 시각 범위 · 가격 줄 */
+.group { grid-column: 1 / -1; margin: 6px 0 -2px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 0.85rem; }
+.form label.check, .check { flex-direction: row; align-items: center; gap: 6px; font-weight: 600; font-size: 0.85rem; }
+.check input { width: auto; }
+.radios { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.timeRange { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; font-weight: 700; }
+.timeRange > div { display: flex; align-items: center; gap: 4px; font-weight: 400; }
+.timeRange input { flex: 0 1 150px; }
+.priceRow { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.priceRow > input { flex: 1 1 120px; }
+.pinRow { display: flex; align-items: center; gap: 4px; }
+.pinRow input { flex: 1; }
 .wide { grid-column: 1 / -1; }
 .req { font-weight: 400; color: var(--muted); }
 .locField { display: flex; flex-direction: column; gap: 4px; }

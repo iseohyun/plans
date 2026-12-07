@@ -4,19 +4,22 @@
 // 예전 조각(match /plans/{uid}/trips/{tripId})을 넣었다면 그 블록은 이것으로 바꾼다. 앱은 더 이상 trips를 쓰지 않는다.
 // (isAdmin() 함수는 그 파일에 이미 있다: admins/{uid} 문서가 있는 사용자)
 //
-// - 플랜 하나가 문서 하나다: plans/{uid}/plans/{planId} = { title, entries: [일정…], createdAt, updatedAt }
+// - 플랜 하나가 문서 하나다: plans/{uid}/plans/{planId} = { title, entries: [일정…], stays?: [숙박 예약…], createdAt, updatedAt }
+//   숙박(stays의 원소) = { id, name, address?, checkIn, checkOut, 가격 · 예약번호 · 예약자 연락처 … } (src/types/plan.ts의 Stay)
 //   일정(entries의 원소) = { id, name, date, time?, address?, lat?, lng?, scope?, regionCode?, sigunguCode?, country? }
 // - 본인 uid의 경로만 읽고 쓸 수 있다(request.auth.uid == uid).
 // - 그중에서도 관리자 명부(admins)에 있는 계정만 허용한다. Google 계정만 있으면 누구나 로그인할 수 있으므로,
 //   다른 사람이 이 프로젝트에 자기 데이터를 쌓지 못하게 막는다.
-// - 규칙은 배열 원소 하나하나를 검사하지 못하므로, 문서의 필드 이름 · 제목 길이 · 일정 수만 제한한다.
+// - 규칙은 배열 원소 하나하나를 검사하지 못하므로, 문서의 필드 이름 · 제목 길이 · 일정 수 · 숙박 수만 제한한다.
 // - 이 규칙이 배포되기 전에는 이 경로에 맞는 규칙이 없으므로 읽기 · 쓰기가 모두 거절된다(기본 거부).
 
     match /plans/{uid}/plans/{planId} {
       allow read, delete: if request.auth != null && request.auth.uid == uid && isAdmin();
       allow create, update: if request.auth != null && request.auth.uid == uid && isAdmin()
-        && request.resource.data.keys().hasOnly(['title', 'entries', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['title', 'entries', 'stays', 'createdAt', 'updatedAt'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
-        && request.resource.data.entries is list && request.resource.data.entries.size() <= 500;
+        && request.resource.data.entries is list && request.resource.data.entries.size() <= 500
+        && (!('stays' in request.resource.data)
+            || (request.resource.data.stays is list && request.resource.data.stays.size() <= 100));
     }

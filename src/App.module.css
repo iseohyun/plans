@@ -4,3 +4,17 @@
 .content { max-width: var(--content-max); margin: 0 auto; padding: 16px; }
 .viewHead { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
 .viewHead h2 { margin: 0; font-size: 1.2rem; }
+
+/* 한 화면: 지도(왼쪽 위) · 플랜 목록(오른쪽 위, 지도 높이만큼에서 굴림) · 히스토리(아래 길게). 좁으면 차례로 쌓는다. */
+.dash {
+  display: grid; gap: 16px; align-items: start;
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  grid-template-areas: 'map list' 'history history';
+}
+.dashMap { grid-area: map; min-width: 0; }
+.dashList { grid-area: list; min-width: 0; max-height: 600px; overflow-y: auto; }
+.dashHistory { grid-area: history; min-width: 0; }
+@media (max-width: 900px) {
+  .dash { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'map' 'list' 'history'; }
+  .dashList { max-height: none; overflow: visible; }
+}

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { createPlan, deletePlan, describeError, removeEntry, renamePlan, saveEntry } from '../services/planStore';
+import { createPlan, deletePlan, describeError, removeEntry, removeStay, renamePlan, saveEntry, saveStay } from '../services/planStore';
 import type { GeoResult } from '../services/geocode';
-import { hasPoint, type EntryInput, type Plan, type PlanEntry } from '../types/plan';
+import { hasPoint, type EntryInput, type Plan, type PlanEntry, type Stay } from '../types/plan';
 import { PROVINCES_GEO } from '../services/geo';
 import { EntryForm, emptyDraft, resolveRegion, type Draft } from './EntryForm';
 import { PlanMap, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
+import { StayForm, emptyStay, stayDraftFrom, stayInputFrom, type StayDraft } from './StayForm';
 import { PlanTimeline } from './PlanTimeline';
 import { RegionMap, type RouteStop } from './RegionMap';
 import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus } from './planFocus';
@@ -174,6 +175,10 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
   const [play, setPlay] = useState<{ idx: number; paused: boolean; speed: Speed } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 숙박 상자: id가 null이면 새 숙박 */
+  const [stayForm, setStayForm] = useState<{ id: string | null; draft: StayDraft } | null>(null);
+  const [stayBusy, setStayBusy] = useState(false);
+  const [stayError, setStayError] = useState<string | null>(null);
   const playStops = stopsOf(plan.entries).filter((s) => hasPoint(s.root));
   const playStop = play ? playStops[Math.min(play.idx, playStops.length - 1)] : undefined;
   // 재생 중에는 지금 약속만 강조한다(마우스를 올려도 바뀌지 않게).
@@ -239,6 +244,7 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
 
   const openNew = () => {
     if (formOpen && !editingId) return setFormOpen(false);
+    setStayForm(null);
     setFormReveal((n) => n + 1);
     setEditingId(null);
     setDraft(emptyDraft(draft.date || lastDate));
@@ -285,6 +291,7 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
   };
 
   const startEdit = (e: PlanEntry) => {
+    setStayForm(null);
     setEditingId(e.id);
     setFormReveal((n) => n + 1);
     setDraft(draftFrom(e));
@@ -335,6 +342,49 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
     } catch (err) {
       console.error('[plans] 일정 지우기 실패', err);
       setError(`지우지 못했습니다: ${describeError(err)}`);
+    }
+  };
+
+  /** 숙박 상자 열기(일정 상자는 닫는다). 좁은 화면에서는 상자로 굴려 보인다 */
+  const openStay = (id: string | null, draft: StayDraft) => {
+    if (formOpen) closeForm();
+    setStayError(null);
+    setStayForm({ id, draft });
+    setFormReveal((n) => n + 1);
+  };
+
+  const submitStay = async () => {
+    if (!stayForm) return;
+    setStayError(null);
+    let input;
+    try {
+      input = stayInputFrom(stayForm.draft);
+    } catch (err) {
+      return setStayError((err as Error).message);
+    }
+    setStayBusy(true);
+    try {
+      await saveStay(uid, plan.id, input, stayForm.id ?? undefined);
+      setStayForm(null);
+    } catch (err) {
+      console.error('[plans] 숙박 저장 실패', err);
+      setStayError(`저장하지 못했습니다: ${describeError(err)}`);
+    } finally {
+      setStayBusy(false);
+    }
+  };
+
+  const deleteStay = async (st: Stay) => {
+    if (!confirm(`「${st.name}」 숙박 예약을 지울까요? 되돌릴 수 없습니다.`)) return;
+    setStayBusy(true);
+    try {
+      await removeStay(uid, plan.id, st.id);
+      setStayForm(null);
+    } catch (err) {
+      console.error('[plans] 숙박 지우기 실패', err);
+      setStayError(`지우지 못했습니다: ${describeError(err)}`);
+    } finally {
+      setStayBusy(false);
     }
   };
 
@@ -432,7 +482,7 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
     );
   };
 
-  const sideOpen = formOpen || (showMap && !mapLarge);
+  const sideOpen = formOpen || !!stayForm || (showMap && !mapLarge);
 
   return (
     <div>
@@ -494,6 +544,10 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
             onSelect={setSelected}
             onEdit={startEdit}
             onRemove={remove}
+            stays={plan.stays}
+            editingStayId={stayForm?.id ?? null}
+            onNewStay={(checkIn, checkOut) => openStay(null, emptyStay(checkIn, checkOut))}
+            onEditStay={(st) => openStay(st.id, stayDraftFrom(st))}
           />
         </section>
 
@@ -511,6 +565,23 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
                 onSubmit={submit}
                 onClose={closeForm}
               />
+              </div>
+            )}
+            {stayForm && (
+              <div ref={formRef} className={styles.formWrap}>
+                <StayForm
+                  draft={stayForm.draft}
+                  onChange={(d) => setStayForm((f) => (f ? { ...f, draft: d } : f))}
+                  editing={stayForm.id !== null}
+                  busy={stayBusy}
+                  error={stayError}
+                  onSubmit={submitStay}
+                  onRemove={() => {
+                    const st = plan.stays.find((x) => x.id === stayForm.id);
+                    if (st) void deleteStay(st);
+                  }}
+                  onClose={() => setStayForm(null)}
+                />
               </div>
             )}
             {showMap && !mapLarge && mapCard(false)}

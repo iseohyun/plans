@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HeaderBar, type TabId } from './components/HeaderBar';
+import { HeaderBar } from './components/HeaderBar';
 import { RightSidebar, type PanelView, type SidePage } from './components/RightSidebar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RegionMap } from './components/RegionMap';
@@ -19,8 +19,11 @@ import {
 import page from './components/Page.module.css';
 import styles from './App.module.css';
 
-type PageId = TabId | SidePage | 'plan';
-const PAGES: PageId[] = ['map', 'history', 'list', 'login', 'about', 'plan'];
+/** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에 */
+type PageId = 'home' | SidePage | 'plan';
+const PAGES: PageId[] = ['home', 'login', 'about', 'plan'];
+/** 예전 탭 주소(#map · #history · #list)는 한 화면(home)으로 */
+const OLD_TABS = ['map', 'history', 'list'];
 
 interface Route {
   page: PageId;
@@ -30,12 +33,12 @@ interface Route {
 }
 
 /**
- * 주소: #화면/보기 (예: #map/seoul, #history/2026), 플랜은 #plan/new · #plan/플랜id.
+ * 주소: #화면/보기 (예: #home/seoul, #home/2026), 플랜은 #plan/new · #plan/플랜id.
  * 플랜 화면의 주소에는 보기가 없으므로 앞에서 고른 보기를 그대로 둔다.
  */
 function readHash(prevSel: ViewSel): Route {
   const [p, s] = location.hash.replace(/^#/, '').split('/');
-  const pageId = (PAGES.includes(p as PageId) ? p : 'map') as PageId;
+  const pageId = (PAGES.includes(p as PageId) && !OLD_TABS.includes(p) ? p : 'home') as PageId;
   if (pageId === 'plan') return { page: 'plan', sel: prevSel, planId: s || 'new' };
   return { page: pageId, sel: parseSel(s), planId: '' };
 }
@@ -44,6 +47,8 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [route, setRoute] = useState<Route>(() => readHash({ kind: 'all' }));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  /** 플랜 목록에서 펼친 플랜. 지도는 그 플랜의 구역을 굵게 보인다 */
+  const [openId, setOpenId] = useState<string | null>(null);
   const { user, ready } = useAuthUser();
   const { plans, error, loaded } = usePlans(user?.uid ?? null);
 
@@ -60,7 +65,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const go = (p: TabId | SidePage, sel: ViewSel = route.sel) => {
+  const go = (p: 'home' | SidePage, sel: ViewSel = route.sel) => {
     const hash = `#${p}${sel.kind === 'all' ? '' : `/${selId(sel)}`}`;
     if (location.hash !== hash) location.hash = hash;
     else setRoute({ page: p, sel, planId: '' });
@@ -98,7 +103,6 @@ export default function App() {
     return out;
   }, [user, rows]);
 
-  const isTab = route.page === 'map' || route.page === 'history' || route.page === 'list';
 
   const openPanel = (view: PanelView) => {
     setSettings((s) => ({ ...s, panelView: view, panelOpen: s.panelOpen && s.panelView === view ? false : true }));
@@ -109,7 +113,7 @@ export default function App() {
   };
 
   const body = () => {
-    if (route.page === 'login') return <LoginPage user={user} onDone={() => go('map')} />;
+    if (route.page === 'login') return <LoginPage user={user} onDone={() => go('home')} />;
     if (route.page === 'about') return <AboutPage />;
     if (!ready) return <p className={page.muted}>불러오는 중…</p>;
     if (!user) {
@@ -132,7 +136,7 @@ export default function App() {
             planId={route.planId}
             loaded={loaded}
             onOpen={openPlan}
-            onBack={() => go('list')}
+            onBack={() => go('home')}
           />
         </>
       );
@@ -144,11 +148,23 @@ export default function App() {
           <span className={page.muted}>{loaded ? `일정 ${visible.length}개` : '불러오는 중…'}</span>
         </div>
         {readError}
-        {route.page === 'map' && <MapTab sel={route.sel} rows={visible} onSel={(s) => go('map', s)} />}
-        {route.page === 'history' && (
-          <HistoryGraph years={route.sel.kind === 'year' ? [route.sel.year] : [...YEARS]} rows={visible} />
-        )}
-        {route.page === 'list' && <PlanList plans={plans} sel={route.sel} onOpen={(id) => openPlan(id)} />}
+        <div className={styles.dash}>
+          <section className={styles.dashMap} aria-label="지도">
+            <MapTab sel={route.sel} rows={visible} onSel={(s) => go('home', s)} openId={openId} />
+          </section>
+          <section className={styles.dashList} aria-label="플랜 목록">
+            <PlanList
+              plans={plans}
+              sel={route.sel}
+              openId={openId}
+              onToggle={(id) => setOpenId((cur) => (cur === id ? null : id))}
+              onOpen={(id) => openPlan(id)}
+            />
+          </section>
+          <section className={styles.dashHistory} aria-label="히스토리">
+            <HistoryGraph years={route.sel.kind === 'year' ? [route.sel.year] : [...YEARS]} rows={visible} />
+          </section>
+        </div>
       </>
     );
   };
@@ -159,8 +175,6 @@ export default function App() {
         <div className={styles.column}>
           <HeaderBar
             title="Plans"
-            tab={isTab ? (route.page as TabId) : null}
-            onTab={(t) => go(t)}
             onMenu={toggleMenu}
             theme={settings.theme}
             onTheme={(theme) => setSettings((s) => ({ ...s, theme }))}
@@ -189,7 +203,7 @@ export default function App() {
           onCloseDrawer={() => setDrawerOpen(false)}
           onSelect={(sel) => {
             setDrawerOpen(false);
-            go(isTab ? (route.page as TabId) : 'map', sel);
+            go('home', sel);
           }}
           onPage={(p) => {
             setDrawerOpen(false);
@@ -201,8 +215,10 @@ export default function App() {
   );
 }
 
-/** 지도 탭: 국외는 실제 지도 위에 점과 이동 경로, 서울은 자치구, 나머지는 시도별 일정 수. */
-function MapTab({ sel, rows, onSel }: { sel: ViewSel; rows: EntryRow[]; onSel: (s: ViewSel) => void }) {
+/** 한 화면의 지도(왼쪽 위): 국외는 실제 지도 위에 점과 이동 경로, 서울은 자치구, 나머지는 시도별 일정 수. */
+function MapTab({ sel, rows, onSel, openId }: { sel: ViewSel; rows: EntryRow[]; onSel: (s: ViewSel) => void; openId: string | null }) {
+  // 펼친 플랜이 들른 구역(시도 · 서울 자치구)은 굵은 테두리로
+  const opened = openId ? rows.filter((r) => r.planId === openId) : [];
   const noPoint = rows.filter((r) => !r.scope).length;
   const noPointNote = noPoint > 0 && <p className={page.muted}>위치가 없는 일정 {noPoint}개는 지도에 나오지 않습니다.</p>;
 
@@ -210,7 +226,7 @@ function MapTab({ sel, rows, onSel }: { sel: ViewSel; rows: EntryRow[]; onSel: (
   if (sel.kind === 'loc' && sel.key === 'seoul') {
     const counts: Record<string, number> = {};
     for (const r of rows) if (r.sigunguCode) counts[r.sigunguCode] = (counts[r.sigunguCode] ?? 0) + 1;
-    return <RegionMap geoUrl={SEOUL_GU_GEO} counts={counts} />;
+    return <RegionMap geoUrl={SEOUL_GU_GEO} counts={counts} marked={opened.flatMap((r) => (r.sigunguCode ? [r.sigunguCode] : []))} />;
   }
   const counts: Record<string, number> = {};
   for (const r of rows) if (r.scope === 'domestic' && r.regionCode) counts[r.regionCode] = (counts[r.regionCode] ?? 0) + 1;
@@ -220,6 +236,7 @@ function MapTab({ sel, rows, onSel }: { sel: ViewSel; rows: EntryRow[]; onSel: (
       <RegionMap
         geoUrl={PROVINCES_GEO}
         counts={counts}
+        marked={opened.flatMap((r) => (r.scope === 'domestic' && r.regionCode ? [r.regionCode] : []))}
         onPick={(code) => code === SEOUL_CODE && onSel({ kind: 'loc', key: 'seoul' })}
       />
       {overseas > 0 && (

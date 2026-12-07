@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { hasPoint, type PlanEntry } from '../types/plan';
+import { hasPoint, nightsOf, type PlanEntry, type Stay } from '../types/plan';
 import { continuationNote, continuations, dayLabel, entryTitle, inFocus, laneOf, sameFocus, type Focus } from './planFocus';
 import styles from './PlanTimeline.module.css';
 
@@ -7,6 +7,8 @@ import styles from './PlanTimeline.module.css';
 const HEAD_H = 26;
 const DATE_H = 34;
 const ENTRY_H = 40;
+/** 날짜 사이 숙박 줄 하나의 높이 */
+const STAY_H = 30;
 const LANE_GAP = 34;
 const PAD_X = 16;
 const DOT_R = 6;
@@ -22,9 +24,29 @@ interface Props {
   onSelect: (f: Focus) => void;
   onEdit: (e: PlanEntry) => void;
   onRemove: (e: PlanEntry) => void;
+  /** 숙박 예약. 주면 날짜 사이마다 숙박 줄을 둔다 */
+  stays?: Stay[];
+  editingStayId?: string | null;
+  /** 「+ 숙박」: 그 밤의 체크인 · 체크아웃 날짜 */
+  onNewStay?: (checkIn: string, checkOut: string) => void;
+  onEditStay?: (s: Stay) => void;
 }
 
-type Row = { type: 'date'; date: string; top: number; count: number } | { type: 'entry'; e: PlanEntry; top: number; lane: number };
+type Row =
+  | { type: 'date'; date: string; top: number; count: number }
+  | { type: 'entry'; e: PlanEntry; top: number; lane: number }
+  /** from 날 밤부터 to 날 아침까지(날짜 사이). 그 사이에 걸친 숙박들 */
+  | { type: 'stay'; from: string; to: string; top: number; stays: Stay[] };
+
+/** YYYY-MM-DD에 하루 더하기 */
+function nextDay(date: string) {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(y, m - 1, d + 1);
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+}
+
+/** [from, to) 밤들에 걸친 숙박 */
+const staysIn = (stays: Stay[], from: string, to: string) => stays.filter((s) => s.checkIn < to && s.checkOut > from);
 
 /** 일정마다 갈래(시도 · 나라)를 정한다. 위치가 없으면 앞 일정의 갈래, 맨 앞이면 뒤 일정의 갈래를 따른다. */
 function layoutLanes(entries: PlanEntry[]) {
@@ -46,7 +68,9 @@ function layoutLanes(entries: PlanEntry[]) {
  * 플랜의 타임라인. 날짜가 바뀌면 「12/11(금)」 줄을 넣고, 일정은 그 갈래의 세로선 위 굵은 점으로 찍는다.
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
-export function PlanTimeline({ entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove }: Props) {
+export function PlanTimeline({
+  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay,
+}: Props) {
   if (entries.length === 0) {
     return <p className={styles.empty}>아직 일정이 없습니다. 오른쪽 위 + 로 첫 일정을 넣어 주세요.</p>;
   }
@@ -62,6 +86,17 @@ export function PlanTimeline({ entries, focus, selected, editingId, onHover, onS
   };
   const rows: Row[] = [];
   let top = HEAD_H;
+  const pushStay = (from: string, to: string, always: boolean) => {
+    if (!stays) return;
+    const list = staysIn(stays, from, to);
+    if (!list.length && !always) return;
+    rows.push({ type: 'stay', from, to, top, stays: list });
+    top += STAY_H * Math.max(1, list.length);
+  };
+  // 첫 날 앞 밤에 걸친 숙박(일정보다 먼저 체크인)
+  const firstDate = entries[0].date;
+  const earliest = stays?.reduce((m, s) => (s.checkIn < m ? s.checkIn : m), firstDate) ?? firstDate;
+  if (earliest < firstDate) pushStay(earliest, firstDate, false);
   entries.forEach((e, i) => {
     if (i === 0 || entries[i - 1].date !== e.date) {
       rows.push({ type: 'date', date: e.date, top, count: entries.filter((x) => x.date === e.date).length });
@@ -69,6 +104,14 @@ export function PlanTimeline({ entries, focus, selected, editingId, onHover, onS
     }
     rows.push({ type: 'entry', e, top, lane: laneIdx[i] });
     top += ENTRY_H;
+    // 그날의 마지막 일정 뒤: 다음 날짜 줄 앞에 그 사이 밤의 숙박 줄(없으면 「+ 숙박」)
+    const next = entries[i + 1];
+    if (next && next.date !== e.date) pushStay(e.date, next.date, true);
+    // 마지막 날 뒤: 걸친 숙박이 있을 때만(체크아웃이 일정보다 늦음)
+    if (!next) {
+      const latest = stays?.reduce((m, s) => (s.checkOut > m ? s.checkOut : m), e.date) ?? e.date;
+      if (latest > e.date) pushStay(e.date, latest, false);
+    }
   });
   const height = top + 6;
   const gutter = PAD_X * 2 + (lanes.length - 1) * LANE_GAP;
@@ -121,6 +164,37 @@ export function PlanTimeline({ entries, focus, selected, editingId, onHover, onS
       </svg>
 
       {rows.map((r) => {
+        if (r.type === 'stay') {
+          const night = r.to === nextDay(r.from) ? `${dayLabel(r.from)} 밤` : `${dayLabel(r.from)} ~ ${dayLabel(r.to)} 사이`;
+          if (!r.stays.length) {
+            return (
+              <div key={`s${r.from}`} className={`${styles.row} ${styles.stayRow}`} style={{ top: r.top, height: STAY_H, paddingLeft: gutter }}>
+                <button className={styles.stayAdd} onClick={() => onNewStay?.(r.from, r.to)} title={`${night} 숙박 예약 넣기`}>
+                  <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg> + 숙박
+                </button>
+              </div>
+            );
+          }
+          return r.stays.map((s, k) => (
+            <div
+              key={`s${r.from}-${s.id}`}
+              className={`${styles.row} ${styles.stayRow} ${editingStayId === s.id ? styles.rowEdit : ''}`}
+              style={{ top: r.top + k * STAY_H, height: STAY_H, paddingLeft: gutter }}
+            >
+              <button
+                className={styles.stayBtn}
+                onClick={() => onEditStay?.(s)}
+                title={[s.name, s.address, s.room].filter(Boolean).join(' · ')}
+              >
+                <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg>
+                <span className={styles.stayName}>{s.name}</span>
+                <span className={styles.stayWhen}>
+                  {dayLabel(s.checkIn).slice(0, 5)}~{dayLabel(s.checkOut).slice(0, 5)} · {nightsOf(s)}박
+                </span>
+              </button>
+            </div>
+          ));
+        }
         if (r.type === 'date') {
           const f: Focus = { kind: 'date', date: r.date };
           const cls = [styles.row, styles.dateRow, sameFocus(focus, f) ? styles.rowOn : '', sameFocus(selected, f) ? styles.rowSel : ''];

@@ -57,3 +57,16 @@
 .dotCont.dotOn { fill: var(--surface); stroke: var(--accent); stroke-opacity: 1; }
 .cont { color: var(--muted); }
 .contNote { color: var(--muted); font-size: 0.85rem; }
+
+/* 날짜 사이 숙박 줄: 예약이 있으면 「🛏 상호 · 12/11~12/13 · 2박」, 없으면 흐린 「+ 숙박」 */
+.stayRow { padding-right: 4px; }
+.stayAdd, .stayBtn {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; border-radius: var(--r-pill);
+  font-size: 0.8rem; padding: 0 10px; margin-left: 3.4em; max-width: calc(100% - 3.4em);
+}
+.stayAdd { border: 1px dashed var(--line); background: transparent; color: var(--muted); opacity: 0.7; }
+.stayAdd:hover { opacity: 1; color: var(--fg); background: var(--active); }
+.stayBtn { border: 1px solid var(--line); background: var(--sunken); color: var(--fg); min-width: 0; }
+.stayBtn:hover { background: var(--active); }
+.stayName { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stayWhen { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }

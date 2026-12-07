@@ -45,4 +45,5 @@
   <!-- plans 앱이 더한 아이콘: 새로 만들기(Lucide plus). Common GUI 공통 아이콘 표에 올릴 후보 -->
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-bed" viewBox="0 0 24 24"><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/></symbol>
 </svg>

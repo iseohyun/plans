@@ -1,0 +1,255 @@
+import { useState, type FormEvent } from 'react';
+import { CURRENCIES, nightsOf, type StayInput, type StayPayment } from '../types/plan';
+import { dayLabel } from './planFocus';
+import page from './Page.module.css';
+import styles from './PlanPage.module.css';
+
+/** 입력 중인 숙박. 숫자 · 선택 값도 입력 칸 그대로 글로 둔다 */
+export interface StayDraft {
+  name: string;
+  address: string;
+  addressEn: string;
+  checkIn: string;
+  checkInFrom: string;
+  checkInTo: string;
+  checkOut: string;
+  checkOutBy: string;
+  price: string;
+  currency: string;
+  vatIncluded: boolean;
+  payment: StayPayment | '';
+  bookingNo: string;
+  pin: string;
+  guestName: string;
+  guestNameEn: string;
+  email: string;
+  phone: string;
+  room: string;
+  breakfast: boolean;
+  cancelPolicy: string;
+}
+
+/** 날짜 사이 줄의 「+ 숙박」에서 열 때: 그 밤의 체크인 · 체크아웃 날짜를 채워 둔다 */
+export function emptyStay(checkIn: string, checkOut: string): StayDraft {
+  return {
+    name: '', address: '', addressEn: '',
+    checkIn, checkInFrom: '15:00', checkInTo: '', checkOut, checkOutBy: '11:00',
+    price: '', currency: CURRENCIES[0], vatIncluded: false, payment: '',
+    bookingNo: '', pin: '', guestName: '', guestNameEn: '', email: '', phone: '',
+    room: '', breakfast: false, cancelPolicy: '',
+  };
+}
+
+export function stayDraftFrom(s: StayInput): StayDraft {
+  return {
+    ...emptyStay(s.checkIn, s.checkOut),
+    ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)),
+    price: s.price === undefined ? '' : String(s.price),
+    payment: s.payment ?? '',
+    vatIncluded: !!s.vatIncluded,
+    breakfast: !!s.breakfast,
+  } as StayDraft;
+}
+
+/** 빈 칸은 빼고 저장할 모양으로. 맞지 않으면 까닭을 던진다 */
+export function stayInputFrom(d: StayDraft): StayInput {
+  const t = (v: string) => v.trim() || undefined;
+  if (!d.name.trim()) throw new Error('상호명을 적어 주세요.');
+  if (!d.checkIn || !d.checkOut) throw new Error('체크인 · 체크아웃 날짜를 골라 주세요.');
+  if (d.checkOut <= d.checkIn) throw new Error('체크아웃은 체크인 다음 날 이후여야 합니다.');
+  const price = d.price.trim() ? Number(d.price.replace(/,/g, '')) : undefined;
+  if (price !== undefined && !(price >= 0)) throw new Error('가격은 숫자로 적어 주세요.');
+  return {
+    name: d.name.trim(),
+    address: t(d.address),
+    addressEn: t(d.addressEn),
+    checkIn: d.checkIn,
+    checkInFrom: t(d.checkInFrom),
+    checkInTo: t(d.checkInTo),
+    checkOut: d.checkOut,
+    checkOutBy: t(d.checkOutBy),
+    price,
+    currency: price === undefined ? undefined : d.currency,
+    vatIncluded: price === undefined ? undefined : d.vatIncluded,
+    payment: d.payment || undefined,
+    bookingNo: t(d.bookingNo),
+    pin: t(d.pin),
+    guestName: t(d.guestName),
+    guestNameEn: t(d.guestNameEn),
+    email: t(d.email),
+    phone: t(d.phone),
+    room: t(d.room),
+    breakfast: d.breakfast || undefined,
+    cancelPolicy: t(d.cancelPolicy),
+  };
+}
+
+interface Props {
+  draft: StayDraft;
+  onChange: (d: StayDraft) => void;
+  editing: boolean;
+  busy: boolean;
+  error: string | null;
+  onSubmit: () => void;
+  onRemove?: () => void;
+  onClose: () => void;
+}
+
+/** 날짜 칸 옆에 붙이는 요일: 2026-12-11 → (금) */
+const weekday = (date: string) => (date ? dayLabel(date).slice(5) : '');
+
+/**
+ * 숙박 예약 상자: 상호 · 주소 · 체크인/아웃 · 가격 · 예약번호 · 예약자 · 기타.
+ * 예약번호 PIN은 가려 두고 「보기」로 보인다. 모든 값은 본인만 읽는 플랜 문서에만 저장한다.
+ */
+export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose }: Props) {
+  const [showPin, setShowPin] = useState(false);
+  const set = <K extends keyof StayDraft>(k: K, v: StayDraft[K]) => onChange({ ...draft, [k]: v });
+  const nights = draft.checkIn && draft.checkOut ? nightsOf(draft) : 0;
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onSubmit();
+  };
+
+  return (
+    <form className={page.card} onSubmit={submit} aria-label={editing ? '숙박 예약 고치기' : '새 숙박 예약'}>
+      <div className={styles.formHead}>
+        <h3 className={styles.formTitle}>{editing ? '숙박 예약 고치기' : '새 숙박 예약'}</h3>
+        <button type="button" className={styles.iconBtn} onClick={onClose} title="닫기" aria-label="숙박 상자 닫기">
+          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-x" /></svg>
+        </button>
+      </div>
+      <div className={styles.form}>
+        <label className={styles.wide}>
+          <span>상호명 <span className={styles.req}>(꼭)</span></span>
+          <input value={draft.name} onChange={(e) => set('name', e.target.value)} maxLength={120} required />
+        </label>
+        <label className={styles.wide}>
+          주소
+          <input value={draft.address} onChange={(e) => set('address', e.target.value)} maxLength={200} />
+        </label>
+        <label className={styles.wide}>
+          <span>영문 주소 <span className={styles.req}>(선택)</span></span>
+          <input value={draft.addressEn} onChange={(e) => set('addressEn', e.target.value)} maxLength={200} lang="en" />
+        </label>
+
+        <h4 className={styles.group}>예약일 {nights > 0 && <span className={styles.req}>· {nights}박</span>}</h4>
+        <label>
+          <span>체크인 <span className={styles.req}>{weekday(draft.checkIn)}</span></span>
+          <input type="date" value={draft.checkIn} onChange={(e) => set('checkIn', e.target.value)} required />
+        </label>
+        <label>
+          <span>체크아웃 <span className={styles.req}>{weekday(draft.checkOut)}</span></span>
+          <input type="date" value={draft.checkOut} min={draft.checkIn || undefined} onChange={(e) => set('checkOut', e.target.value)} required />
+        </label>
+        <div className={`${styles.wide} ${styles.timeRange}`}>
+          <span>체크인 시각</span>
+          <div>
+            <input type="time" value={draft.checkInFrom} onChange={(e) => set('checkInFrom', e.target.value)} aria-label="체크인 시작 시각" />
+            ~
+            <input type="time" value={draft.checkInTo} onChange={(e) => set('checkInTo', e.target.value)} aria-label="체크인 마감 시각" />
+          </div>
+        </div>
+        <label>
+          체크아웃 마감(까지)
+          <input type="time" value={draft.checkOutBy} onChange={(e) => set('checkOutBy', e.target.value)} />
+        </label>
+
+        <h4 className={styles.group}>가격</h4>
+        <div className={styles.priceRow}>
+          <input
+            inputMode="decimal"
+            value={draft.price}
+            onChange={(e) => set('price', e.target.value)}
+            placeholder="예: 180000"
+            aria-label="가격"
+          />
+          <select value={draft.currency} onChange={(e) => set('currency', e.target.value)} aria-label="화폐">
+            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <label className={styles.check}>
+            <input type="checkbox" checked={draft.vatIncluded} onChange={(e) => set('vatIncluded', e.target.checked)} />
+            VAT 포함
+          </label>
+        </div>
+        <div className={`${styles.wide} ${styles.radios}`} role="radiogroup" aria-label="결제 방식">
+          {([['prepaid', '선결제'], ['onsite', '현장결제']] as const).map(([v, label]) => (
+            <label key={v} className={styles.check}>
+              <input type="radio" name="stay-payment" checked={draft.payment === v} onChange={() => set('payment', v)} />
+              {label}
+            </label>
+          ))}
+          {draft.payment && (
+            <button type="button" className={styles.linkBtn} onClick={() => set('payment', '')}>고르지 않음</button>
+          )}
+        </div>
+
+        <h4 className={styles.group}>예약번호</h4>
+        <label>
+          예약번호
+          <input value={draft.bookingNo} onChange={(e) => set('bookingNo', e.target.value)} maxLength={80} />
+        </label>
+        <label>
+          <span>PIN 코드 <span className={styles.req}>(선택)</span></span>
+          <span className={styles.pinRow}>
+            <input
+              type={showPin ? 'text' : 'password'}
+              value={draft.pin}
+              onChange={(e) => set('pin', e.target.value)}
+              maxLength={40}
+              autoComplete="off"
+            />
+            <button type="button" className={styles.linkBtn} onClick={() => setShowPin((v) => !v)}>
+              {showPin ? '가리기' : '보기'}
+            </button>
+          </span>
+        </label>
+
+        <h4 className={styles.group}>예약자</h4>
+        <label>
+          이름
+          <input value={draft.guestName} onChange={(e) => set('guestName', e.target.value)} maxLength={80} autoComplete="off" />
+        </label>
+        <label>
+          <span>영문 이름 <span className={styles.req}>(선택)</span></span>
+          <input value={draft.guestNameEn} onChange={(e) => set('guestNameEn', e.target.value)} maxLength={80} lang="en" autoComplete="off" />
+        </label>
+        <label>
+          이메일
+          <input type="email" value={draft.email} onChange={(e) => set('email', e.target.value)} maxLength={120} autoComplete="off" />
+        </label>
+        <label>
+          전화번호
+          <input type="tel" value={draft.phone} onChange={(e) => set('phone', e.target.value)} maxLength={40} autoComplete="off" />
+        </label>
+
+        <h4 className={styles.group}>기타 정보</h4>
+        <label className={styles.wide}>
+          객실 정보
+          <textarea rows={2} value={draft.room} onChange={(e) => set('room', e.target.value)} maxLength={500} placeholder="예: 디럭스 더블, 금연, 2인" />
+        </label>
+        <label className={`${styles.wide} ${styles.check}`}>
+          <input type="checkbox" checked={draft.breakfast} onChange={(e) => set('breakfast', e.target.checked)} />
+          조식 포함
+        </label>
+        <label className={styles.wide}>
+          취소 · 환불 규정
+          <textarea rows={3} value={draft.cancelPolicy} onChange={(e) => set('cancelPolicy', e.target.value)} maxLength={2000} />
+        </label>
+        <p className={`${styles.wide} ${styles.note}`}>예약자 연락처 · 예약번호는 본인만 읽는 플랜에만 저장합니다.</p>
+      </div>
+      <div className={page.row}>
+        <button className={page.btnPrimary} disabled={busy}>
+          {busy ? '저장 중…' : editing ? '고친 내용 저장' : '숙박 넣기'}
+        </button>
+        {editing && onRemove && (
+          <button type="button" className={page.btn} onClick={onRemove} disabled={busy}>
+            숙박 지우기
+          </button>
+        )}
+        {error && <span className={page.error}>{error}</span>}
+      </div>
+    </form>
+  );
+}

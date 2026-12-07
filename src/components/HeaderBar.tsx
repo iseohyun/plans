@@ -3,12 +3,6 @@ import { Icon } from './Icon';
 import styles from './HeaderBar.module.css';
 import type { Theme } from '../services/settings';
 
-export type TabId = 'map' | 'history' | 'list';
-export const TABS: { id: TabId; label: string }[] = [
-  { id: 'map', label: '지도' },
-  { id: 'history', label: '히스토리' },
-  { id: 'list', label: '목록' },
-];
 
 const THEMES: { id: Theme; label: string }[] = [
   { id: 'system', label: '시스템' },
@@ -20,8 +14,6 @@ const THEMES: { id: Theme; label: string }[] = [
 
 interface Props {
   title: string;
-  tab: TabId | null;
-  onTab: (t: TabId) => void;
   onMenu: () => void;
   theme: Theme;
   onTheme: (t: Theme) => void;
@@ -30,7 +22,7 @@ interface Props {
   newPlanActive: boolean;
 }
 
-export function HeaderBar({ title, tab, onTab, onMenu, theme, onTheme, onNewPlan, newPlanActive }: Props) {
+export function HeaderBar({ title, onMenu, theme, onTheme, onNewPlan, newPlanActive }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -57,18 +49,8 @@ export function HeaderBar({ title, tab, onTab, onMenu, theme, onTheme, onNewPlan
       <div className={styles.left}>
         <span className={styles.title}>{title}</span>
       </div>
-      <nav className={styles.tabs} aria-label="화면">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            className={`${styles.tab} ${tab === t.id ? styles.tabOn : ''}`}
-            aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => onTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      {/* 화면은 하나(지도 · 플랜 목록 · 히스토리를 한 화면에)라 탭이 없다. */}
+      <div className={styles.spacer} />
       <div className={styles.right}>
         <button
           className={`${styles.iconBtn} ${newPlanActive ? styles.iconOn : ''}`}

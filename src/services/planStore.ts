@@ -9,7 +9,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { compareEntries, type EntryInput, type Plan, type PlanEntry } from '../types/plan';
+import { compareEntries, compareStays, type EntryInput, type Plan, type PlanEntry, type Stay, type StayInput } from '../types/plan';
 
 /**
  * 플랜 저장소. 화면은 이 파일의 함수만 부른다.
@@ -24,8 +24,13 @@ export function subscribePlans(uid: string, onData: (plans: Plan[]) => void, onE
     (snap) =>
       onData(
         snap.docs.map((d) => {
-          const data = d.data() as { title?: string; entries?: PlanEntry[] };
-          return { id: d.id, title: data.title ?? '(제목 없음)', entries: [...(data.entries ?? [])].sort(compareEntries) };
+          const data = d.data() as { title?: string; entries?: PlanEntry[]; stays?: Stay[] };
+          return {
+            id: d.id,
+            title: data.title ?? '(제목 없음)',
+            entries: [...(data.entries ?? [])].sort(compareEntries),
+            stays: [...(data.stays ?? [])].sort(compareStays),
+          };
         }),
       ),
     onError,
@@ -80,6 +85,32 @@ export function saveEntry(uid: string, planId: string, input: EntryInput, entryI
 
 export function removeEntry(uid: string, planId: string, entryId: string) {
   return mutateEntries(uid, planId, (entries) => entries.filter((e) => e.id !== entryId));
+}
+
+/** 숙박 배열도 일정처럼 최신 값을 읽어서 고친 뒤 쓴다. */
+async function mutateStays(uid: string, planId: string, change: (stays: Stay[]) => Stay[]) {
+  const ref = planDoc(uid, planId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
+    const stays = ((snap.data().stays as Stay[] | undefined) ?? []).slice();
+    tx.update(ref, { stays: change(stays).sort(compareStays), updatedAt: serverTimestamp() });
+  });
+}
+
+/** stayId가 있으면 그 숙박을 바꾸고, 없으면 새로 넣는다. */
+export function saveStay(uid: string, planId: string, input: StayInput, stayId?: string) {
+  return mutateStays(uid, planId, (stays) => {
+    if (!stayId) return [...stays, { ...input, id: newId() }];
+    const i = stays.findIndex((s) => s.id === stayId);
+    if (i < 0) throw new Error('고칠 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
+    stays[i] = { ...input, id: stayId };
+    return stays;
+  });
+}
+
+export function removeStay(uid: string, planId: string, stayId: string) {
+  return mutateStays(uid, planId, (stays) => stays.filter((s) => s.id !== stayId));
 }
 
 /** 저장 · 읽기 오류를 사람이 읽을 말로. 보안 규칙에 막혔을 때 까닭을 짐작할 수 있게 한다. */
