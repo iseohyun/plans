@@ -2,7 +2,6 @@
 .box { height: 380px; background: var(--map-bg); }
 .boxTall { height: 550px; background: var(--map-bg); }
 .boxLarge { height: min(72vh, 760px); min-height: 360px; background: var(--map-bg); }
-.boxFill { height: 100%; background: var(--map-bg); }
 /* 일정 상자가 열려 지도를 눌러 위치를 고를 때 */
 .picking:global(.leaflet-grab) { cursor: crosshair; }
 

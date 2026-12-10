@@ -1,11 +1,13 @@
 /* 전역 바탕: 초기화, 글꼴, 스크롤바, 아이콘. 컴포넌트 모양은 각 *.module.css 에 둔다. */
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* 설정의 글자 크기(--text-scale): rem과 본문 글자를 함께 키운다 */
+html { font-size: calc(16px * var(--text-scale, 1)); }
 body {
   font-family: var(--font-body);
   background: var(--bg);
   color: var(--fg);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   line-height: 1.5;
 }
 button, input, select, textarea { font: inherit; color: inherit; }

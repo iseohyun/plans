@@ -39,6 +39,8 @@ export interface PlanEntry {
   transport?: Transport;
   /** 앞 일정에서 여기까지 오는 이동 요약(예: 21분 · 3호선). 타임라인에서 두 일정 사이에 한 줄로 */
   move?: Move;
+  /** 이 일정에서 다음(같은 날 일정이 아닌 것: 숙소 · 다음 날)으로 가는 이동 요약. 이 일정 아래에 한 줄 */
+  moveAfter?: Move;
   /** 식사면 그 끼니. 타임라인에 수저 그림이 붙는다 */
   meal?: MealKind;
 }
@@ -109,18 +111,17 @@ export const TRANSPORT_LABEL: Record<TransportKind, { name: string; icon: string
   bus: { name: '버스', icon: 'bus', carrier: '버스 회사', number: '버스 번호', place: '터미널', ticket: '승차권 번호', terminal: '승차홈' },
 };
 
-/** 교통편 요약: 「KTX 101 서울 → 부산」 */
-/** 교통편 경로: 「울산(통도사) → 수서」. 출발 · 도착이 없으면 '' */
+/** 교통편 경로: 「서울 → 부산」. 출발 · 도착이 없으면 '' */
 export function transportRoute(t: Transport) {
   return t.from || t.to ? `${t.from ?? '?'} → ${t.to ?? '?'}` : '';
 }
 
-/** 교통편 열차 · 편 이름: 「KTX 336」(없으면 종류 이름) */
+/** 교통편 열차 · 편 이름: 「KTX 101」(없으면 종류 이름) */
 export function transportVehicle(t: Transport) {
   return [t.carrier, t.number].filter(Boolean).join(' ') || TRANSPORT_LABEL[t.kind].name;
 }
 
-/** 저장하는 이름: 경로가 먼저(가장 중요), 그다음 열차 · 편 이름. 「울산(통도사) → 수서 · KTX 336」 */
+/** 저장하는 이름: 경로가 먼저(가장 중요), 그다음 열차 · 편 이름. 「서울 → 부산 · KTX 101」 */
 export function transportTitle(t: Transport) {
   const route = transportRoute(t);
   return route ? `${route} · ${transportVehicle(t)}` : transportVehicle(t);

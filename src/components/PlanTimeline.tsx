@@ -1,5 +1,7 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
-import { TRANSPORT_LABEL, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
+import { todayStr } from '../types/plan';
+import { useSettings } from '../services/settings';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { TRANSPORT_LABEL, type MealKind, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
 import { areaGroups, stayAreaOf, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
 import styles from './PlanTimeline.module.css';
@@ -10,6 +12,8 @@ const DATE_H = 34;
 const ENTRY_H = 40;
 /** 일정 사이 이동 요약 줄(「21분 3호선」) */
 const MOVE_H = 22;
+/** 연필을 눌렀을 때 일정 아래에 펼치는 단추 줄 */
+const MENU_H = 40;
 /** 날짜 사이 숙박 줄 하나의 가장 낮은 높이(한 줄). 상호가 길면 줄을 바꿔 다 보이고 그만큼 높아진다 */
 const STAY_H = 30;
 /** 숙박 상호 글자: 0.8rem 굵게, 줄 높이 1.35 */
@@ -20,6 +24,29 @@ const STAY_CHROME = 96;
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 /** 글자 너비(px). 화면과 같은 글꼴로 잰다 */
+/**
+ * 상호가 몇 줄이 되는지: CSS(word-break: keep-all)처럼 띄어쓰기에서만 줄을 바꾸고,
+ * 한 낱말이 한 줄보다 길면 그 안에서 끊는다(overflow-wrap: anywhere).
+ */
+function lineCount(text: string, font: string, avail: number) {
+  const space = textWidth(' ', font);
+  let lines = 1;
+  let used = 0;
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const w = textWidth(word, font);
+    const need = used ? used + space + w : w;
+    if (need <= avail) {
+      used = need;
+      continue;
+    }
+    if (used) lines += 1;
+    // 긴 낱말은 여러 줄을 차지한다
+    lines += Math.max(0, Math.ceil(w / avail) - 1);
+    used = w > avail ? w % avail || avail : w;
+  }
+  return lines;
+}
+
 function textWidth(text: string, font: string) {
   measureCtx ??= document.createElement('canvas').getContext('2d');
   if (!measureCtx) return text.length * 12;
@@ -58,13 +85,23 @@ interface Props {
   onOpenTransport?: (e: PlanEntry) => void;
   /** 읽기 모드에서 고른 줄의 연필 → 「식사 넣기」: 그날 그 뒤에 식사 */
   onAddMeal?: (after: PlanEntry) => void;
+  /** 읽기 모드 연필 → 아이콘: 이 일정의 끼니 그림(null이면 뺀다) */
+  onSetMeal?: (e: PlanEntry, meal: MealKind | null) => void;
+  /** 읽기 모드 연필 → ↑ · ↓: 이 일정 위 · 아래의 이동 메모 쓰기 */
+  onEditMove?: (e: PlanEntry, where: 'above' | 'below') => void;
+  /** 고치는 중인 일정의 상자: 그 일정 줄 바로 아래에 펼친다 */
+  inline?: { id: string; node: ReactNode } | null;
 }
 
 type Row =
   | { type: 'date'; date: string; top: number; count: number }
   | { type: 'entry'; e: PlanEntry; top: number; lane: number }
-  /** 앞 일정에서 e까지의 이동 요약 */
-  | { type: 'move'; e: PlanEntry; top: number }
+  /** 고치는 중인 일정 바로 아래에 펼친 상자 */
+  | { type: 'editor'; e: PlanEntry; top: number }
+  /** 앞 일정에서 e까지(after면 e에서 다음까지)의 이동 요약 */
+  | { type: 'move'; e: PlanEntry; top: number; after?: boolean }
+  /** 읽기 모드에서 연필을 누른 일정 아래의 단추 줄 */
+  | { type: 'menu'; e: PlanEntry; top: number }
   /** from 날 밤부터 to 날 아침까지(날짜 사이). 그 사이에 걸친 숙박들 */
   | { type: 'stay'; from: string; to: string; top: number; stays: Stay[]; heights: number[] };
 
@@ -112,13 +149,38 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onAddMeal,
+  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onAddMeal, onSetMeal, onEditMove, inline,
 }: Props) {
   // 숙박 상호를 줄여 쓰지 않고 다 보이려고, 타임라인 너비를 재서 줄 수를 정한다.
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
+  // 웹 글꼴이 늦게 오면(display=swap) 그 글꼴로 다시 잰다
+  const [, setFontTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    document.fonts?.ready.then(() => live && setFontTick((n) => n + 1));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const { showMoves, dimPast } = useSettings();
+  const today = todayStr();
   /** 읽기 모드: 연필을 눌러 펼친 줄(고치기 · 식사 넣기) */
   const [menuId, setMenuId] = useState<string | null>(null);
+  /** 펼친 상자의 높이(재어서 아래 줄들을 그만큼 내린다) */
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const [editorH, setEditorH] = useState(420);
+  useLayoutEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    const measure = () => setEditorH(Math.ceil(el.offsetHeight) + 8);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [inline?.id]);
+  /** 단추 줄에서 「아이콘」을 눌러 끼니 고르기를 펼쳤는지 */
+  const [iconPick, setIconPick] = useState(false);
   useLayoutEffect(() => {
     if (selected?.kind !== 'entry' || selected.id !== menuId) setMenuId(null);
   }, [selected, menuId]);
@@ -158,7 +220,7 @@ export function PlanTimeline({
     // 블록 오른쪽에 행정구역 이름(약 5글자)이 붙으면 그만큼 좁다
     const area = stayAreaOf(s);
     const avail = Math.max(60, stayAvail - (area ? textWidth(area, `400 ${stayPx * 0.95}px ${getComputedStyle(document.body).fontFamily}`) + 10 : 0));
-    const lines = width ? Math.max(1, Math.ceil(textWidth(s.name, stayFont) / avail)) : 1;
+    const lines = width ? lineCount(s.name, stayFont, avail) : 1;
     return Math.max(STAY_H, Math.ceil(lines * stayPx * STAY_LINE + 12));
   };
 
@@ -182,12 +244,27 @@ export function PlanTimeline({
       top += DATE_H;
     }
     // 앞 일정에서 여기까지의 이동(대중교통 등)은 두 일정 사이에 한 줄
-    if (e.move && (e.move.min != null || e.move.by)) {
+    if (showMoves && e.move && (e.move.min != null || e.move.by)) {
       rows.push({ type: 'move', e, top });
       top += MOVE_H;
     }
     rows.push({ type: 'entry', e, top, lane: laneIdx[i] });
     top += ENTRY_H;
+    // 고치는 중이면 그 상자를 바로 아래에
+    if (inline?.id === e.id) {
+      rows.push({ type: 'editor', e, top });
+      top += editorH;
+    }
+    // 연필을 누른 일정 아래: 편집 · 세부 · ↑ 위 메모 · ↓ 아래 메모
+    else if (!editable && menuId === e.id) {
+      rows.push({ type: 'menu', e, top });
+      top += MENU_H;
+    }
+    // 이 일정에서 숙소 · 다음 날로 가는 이동
+    if (showMoves && e.moveAfter && (e.moveAfter.min != null || e.moveAfter.by)) {
+      rows.push({ type: 'move', e, top, after: true });
+      top += MOVE_H;
+    }
     // 그날의 마지막 일정 뒤: 다음 날짜 줄 앞에 그 사이 밤의 숙박 줄(없으면 「+ 숙박」)
     const next = entries[i + 1];
     if (next && next.date !== e.date) pushStay(e.date, next.date, editable);
@@ -284,10 +361,54 @@ export function PlanTimeline({
             </div>
           ));
         }
-        if (r.type === 'move') {
-          const mv = r.e.move!;
+        if (r.type === 'editor') {
           return (
-            <div key={`m${r.e.id}`} className={`${styles.row} ${styles.moveRow}`} style={{ top: r.top, height: MOVE_H, paddingLeft: gutter }}
+            <div key={`ed${r.e.id}`} ref={editorRef} className={styles.editor} style={{ top: r.top }}>
+              {inline?.node}
+            </div>
+          );
+        }
+        if (r.type === 'menu') {
+          const e = r.e;
+          const meals: [MealKind | null, string][] = [[null, '없음'], ['breakfast', '아침'], ['lunch', '점심'], ['dinner', '저녁'], ['snack', '간식']];
+          return (
+            <div key={`menu${e.id}`} className={`${styles.row} ${styles.menuRow}`} style={{ top: r.top, height: MENU_H, paddingLeft: gutter }}
+              role="toolbar" aria-label={`${e.name} 편집 단추`}>
+              {iconPick ? (
+                <>
+                  {meals.map(([m, label]) => (
+                    <button key={label} className={`${styles.menuBtn} ${(e.meal ?? null) === m ? styles.menuOn : ''}`}
+                      onClick={() => { onSetMeal?.(e, m); setIconPick(false); }}>
+                      {m && <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-meal" /></svg>}{label}
+                    </button>
+                  ))}
+                  {onAddMeal && <button className={styles.menuBtn} onClick={() => onAddMeal(e)}>+ 식사 일정</button>}
+                </>
+              ) : (
+                <>
+                  <button className={styles.menuBtn} onClick={() => { setMenuId(null); onEdit(e); }} title="세부 내용 모두 보고 고치기(이 줄 바로 아래에)">
+                    <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>편집
+                  </button>
+                  {!e.transport && (
+                    <button className={styles.menuBtn} onClick={() => setIconPick(true)} title="세부: 줄 앞 그림(끼니)">
+                      <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-meal" /></svg>세부
+                    </button>
+                  )}
+                  <button className={`${styles.menuBtn} ${styles.memoBtn}`} onClick={() => onEditMove?.(e, 'above')} title="이 일정 위(앞 일정에서 오는 길)에 메모" aria-label="위 메모">
+                    <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-up" /></svg>메모
+                  </button>
+                  <button className={`${styles.menuBtn} ${styles.memoBtn}`} onClick={() => onEditMove?.(e, 'below')} title="이 일정 아래(다음으로 가는 길)에 메모" aria-label="아래 메모">
+                    <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-down" /></svg>메모
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        }
+        if (r.type === 'move') {
+          const mv = (r.after ? r.e.moveAfter : r.e.move)!;
+          return (
+            <div key={`m${r.after ? 'a' : ''}${r.e.id}`} className={`${styles.row} ${styles.moveRow}`} style={{ top: r.top, height: MOVE_H, paddingLeft: gutter }}
               aria-label={`이동 ${mv.min != null ? `${mv.min}분` : ''} ${mv.by ?? ''}`.trim()}>
               <span className={styles.time}>{mv.min != null ? `${mv.min}분` : ''}</span>
               <span className={styles.moveLine} aria-hidden="true" />
@@ -309,7 +430,7 @@ export function PlanTimeline({
         const { e } = r;
         const f: Focus = { kind: 'entry', id: e.id };
         const isSel = sameFocus(selected, f);
-        const cls = [styles.row, isOn(e) ? styles.rowOn : '', isSel ? styles.rowSel : '', editingId === e.id ? styles.rowEdit : ''];
+        const cls = [styles.row, isOn(e) ? styles.rowOn : '', isSel ? styles.rowSel : '', editingId === e.id ? styles.rowEdit : '', dimPast && e.date < today ? styles.past : ''];
         const root = cont.get(e.id);
         const note = root ? continuationNote(e, root) : '';
         return (
@@ -375,21 +496,12 @@ export function PlanTimeline({
                     <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
                   </button>
                 )}
-                {menuId === e.id ? (
-                  <>
-                    <button className={styles.menuBtn} onClick={() => onEdit(e)}>고치기</button>
-                    {onAddMeal && (
-                      <button className={styles.menuBtn} onClick={() => onAddMeal(e)}>
-                        <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-meal" /></svg> 식사 넣기
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <button className={styles.pen} title="고치기 · 식사 넣기" aria-label={`${e.name} 고치기 · 식사 넣기`} aria-expanded={false}
-                    onClick={() => setMenuId(e.id)}>
-                    <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>
-                  </button>
-                )}
+                {/* 연필: 누르면 아래에 단추 줄(편집 · 아이콘 · 위 메모 · 아래 메모), 다시 누르면 접힌다 */}
+                <button className={`${styles.pen} ${menuId === e.id ? styles.penOn : ''}`} title="편집 · 아이콘 · 메모"
+                  aria-label={`${e.name} 편집 단추 ${menuId === e.id ? '접기' : '펼치기'}`} aria-expanded={menuId === e.id}
+                  onClick={() => { setIconPick(false); setMenuId(menuId === e.id ? null : e.id); }}>
+                  <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>
+                </button>
               </span>
             )}
           </div>

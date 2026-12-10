@@ -359,6 +359,7 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
             if (moved.current) e.stopPropagation();
           }}
           onDoubleClick={(e) => {
+            if (!interactiveRef.current) return;
             const u = toUser(e.clientX, e.clientY);
             if (u) setView((v) => zoomAt(v, e.shiftKey ? 1 / 2 : 2, u.x, u.y));
           }}

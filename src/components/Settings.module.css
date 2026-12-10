@@ -1,0 +1,102 @@
+/* 테마 디스크: 한 줄, 손가락으로 누르기 넉넉한 크기(40px, 누르는 칸 48px) */
+.discs { display: flex; gap: 6px; flex-wrap: nowrap; }
+.discBtn {
+  flex: 1 1 0; min-width: 48px; display: grid; justify-items: center; gap: 4px; padding: 4px 0;
+  border: 0; background: transparent; border-radius: var(--r-md);
+}
+.disc { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); }
+.discOn .disc { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+.discLabel { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+.discOn .discLabel { color: var(--fg); font-weight: 700; }
+.disc_system { background: linear-gradient(135deg, #ffffff 50%, #111111 50%); }
+.disc_light { background: #ffffff; }
+.disc_dark { background: #111111; }
+.disc_gray { background: #8c8c8c; }
+.disc_navy { background: #1b2c4a; }
+
+/* 지도 앱: 고른 것만 진하게, 나머지는 흑백 · 흐리게 */
+.apps { display: flex; gap: 8px; }
+.mapApp {
+  display: grid; justify-items: center; gap: 3px; padding: 4px 6px; border: 0; background: transparent;
+  border-radius: var(--r-md); filter: grayscale(1); opacity: 0.4; transition: opacity 0.15s, filter 0.15s;
+}
+.mapApp:hover { opacity: 0.7; }
+.mapAppOn, .mapAppOn:hover { filter: none; opacity: 1; }
+.mapMark {
+  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+  font-weight: 900; font-size: 1.15rem; line-height: 1;
+}
+.mapAppOn .mapMark { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+.mark_naver { background: #03c75a; color: #fff; }
+.mark_kakao { background: #fee500; color: #191919; }
+.mark_google { background: #4285f4; color: #fff; }
+.mapLabel { font-size: 0.72rem; color: var(--fg); white-space: nowrap; }
+.mapAppOn .mapLabel { font-weight: 700; }
+
+/* 현재 화면 설정: 헤더 아래로 내려오는 판. 나머지는 흐리게(blur), 바깥을 누르면 닫힌다 */
+.backdrop {
+  position: fixed; inset: 0; z-index: var(--z-backdrop); /* top은 헤더 아래 끝(QuickSettings) */
+  background: color-mix(in srgb, var(--scrim) 40%, transparent);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  opacity: 0; transition: opacity 0.25s ease;
+}
+.panel {
+  position: fixed; left: 0; right: 0; z-index: var(--z-drawer);
+  margin: 0 auto; width: min(100%, 640px); max-height: 75dvh; overflow-y: auto;
+  background: var(--bg); color: var(--fg); border-bottom: 1px solid var(--line);
+  border-bottom-left-radius: var(--r-lg); border-bottom-right-radius: var(--r-lg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); padding: 8px 16px 12px;
+  transform: translateY(-12px); opacity: 0; transition: transform 0.25s ease, opacity 0.25s ease;
+}
+.shown .backdrop, .shown.backdrop { opacity: 1; }
+.shown .panel, .shown.panel { transform: none; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .backdrop, .panel { transition: none; } }
+.row { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+.rowName { font-size: 0.8rem; font-weight: 700; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.toPage {
+  display: block; margin: 10px 0 0 auto; border: 0; background: transparent; padding: 6px 2px;
+  color: var(--fg); font-weight: 700; font-size: 0.9rem;
+}
+.toPage:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* 설정 페이지 */
+.page { display: grid; gap: 4px; padding: 4px 4px 24px; }
+.page h2 { margin: 4px 0 8px; font-size: 1.2rem; }
+.section { display: grid; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.section h3 { margin: 0; font-size: 0.95rem; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-pill); overflow: hidden; width: max-content; }
+.seg button { border: 0; background: transparent; padding: 6px 14px; font-size: 0.85rem; }
+.seg .segOn { background: var(--fg); color: var(--bg); }
+.slider { display: grid; grid-template-columns: 72px 1fr 44px; align-items: center; gap: 10px; font-size: 0.85rem; }
+.slider input { width: 100%; accent-color: var(--fg); }
+.value { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.preview {
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  padding: 8px 12px; display: grid; gap: 2px;
+}
+.pvMove { display: flex; gap: 10px; color: var(--muted); opacity: var(--memo-opacity, 0.75); }
+.pvMove .pvTime { width: 3.4em; text-align: right; font-size: calc(0.75rem * var(--memo-scale, 1)); }
+.pvMove .pvBy { font-size: calc(0.78rem * var(--memo-scale, 1)); }
+.pvEntry { display: flex; gap: 10px; font-size: 0.95rem; }
+.pvEntry .pvTime { width: 3.4em; font-size: 0.82rem; color: var(--muted); }
+.reset { justify-self: start; }
+
+.screenList { display: grid; gap: 4px; }
+.toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; font-size: 0.9rem; }
+.toggle input[type=checkbox] { width: 40px; height: 22px; accent-color: var(--accent); }
+.titleRow { display: flex; align-items: center; justify-content: space-between; }
+.back {
+  width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: transparent;
+  border-radius: var(--r-md); color: var(--fg);
+}
+.back:hover { background: var(--active); }
+.swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.swatch {
+  display: grid; justify-items: center; gap: 4px; border: 0; background: transparent; padding: 4px 2px; min-width: 48px;
+}
+.swatch i { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); }
+.swatchOn i { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+.swatch span { font-size: 0.72rem; color: var(--muted); }
+.swatchOn span { color: var(--fg); font-weight: 700; }
+.panel:focus { outline: none; }

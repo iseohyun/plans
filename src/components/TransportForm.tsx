@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CURRENCIES, TRANSPORT_LABEL, transportTitle,
   type EntryInput, type PlanEntry, type SeatPart, type Transport, type TransportKind,
@@ -234,12 +234,18 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
     onSubmit();
   };
 
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const pickReceipt = async (file: File | undefined) => {
     if (!file) return;
     setImgBusy(true);
     setImgError(null);
     try {
-      set('receipt', await shrinkImage(file));
+      const img = await shrinkImage(file);
+      // 줄이는 동안 고친 칸을 덮지 않게 가장 새 값에, 그사이 상자가 닫혔으면 버린다
+      if (alive.current) onChange({ ...draftRef.current, receipt: img });
     } catch (err) {
       setImgError((err as Error).message);
     } finally {

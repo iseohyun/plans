@@ -3,7 +3,7 @@ import styles from './RightSidebar.module.css';
 import { planRange, type Plan } from '../types/plan';
 import { APP_VERSION_DISPLAY } from '../version';
 
-export type SidePage = 'login' | 'about';
+export type SidePage = 'login' | 'about' | 'settings';
 
 interface Props {
   panelOpen: boolean;
@@ -96,6 +96,15 @@ export function RightSidebar(p: Props) {
               onClick={() => p.onPage('login')}
             >
               {p.userInitial ? <span className={styles.initial}>{p.userInitial}</span> : <Icon name="login" size={24} />}
+            </button>
+            {/* 설정 페이지: 지도 앱 · 글자 크기 · 메모 진하기 등 */}
+            <button
+              className={`${styles.railBtn} ${p.page === 'settings' ? styles.railOn : ''}`}
+              title="설정"
+              aria-label="설정 페이지"
+              onClick={() => p.onPage('settings')}
+            >
+              <Icon name="sliders" size={24} />
             </button>
             <button
               className={`${styles.railBtn} ${p.page === 'about' ? styles.railOn : ''}`}

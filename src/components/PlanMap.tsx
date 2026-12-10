@@ -34,7 +34,6 @@ interface Props {
   /** 크게 보기 */
   large?: boolean;
   /** 감싼 상자를 꽉 채운다(재생 화면) */
-  fill?: boolean;
   /** 재생 중인 약속(첫 일정 id). 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색 */
   playId?: string | null;
 }
@@ -47,7 +46,7 @@ const pickIcon = L.divIcon({ className: styles.pick, html: '<span></span>', icon
 type Drawn = { markers: { s: Stop; m: L.Marker; k: number }[]; segs: { a: Stop; b: Stop; line: L.Polyline; k: number }[] };
 
 /** 플랜 한 개의 지도: 일정 번호와 이동 경로, 그리고 일정의 위치를 고르는 핀. */
-export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, fill, playId, interactive = true, remoteTop, remoteBottom }: Props) {
+export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, playId, interactive = true, remoteTop, remoteBottom }: Props) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -245,7 +244,7 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     <div className={remote.mapWrap}>
       <div
         ref={boxRef}
-        className={`${fill ? styles.boxFill : large ? styles.boxLarge : styles.box} ${onPick ? styles.picking : ''}`}
+        className={`${large ? styles.boxLarge : styles.box} ${onPick ? styles.picking : ''}`}
         role="application"
         aria-label={onPick ? '플랜 지도. 누르면 그 자리를 위치로 고릅니다.' : '플랜 지도'}
       />

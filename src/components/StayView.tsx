@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { nightsOf, type Stay } from '../types/plan';
-import { platformUrl } from '../constants/platforms';
+import { platformUrl, safeUrl } from '../constants/platforms';
 import { openInMap } from '../services/mapApp';
 import { BottomSheet } from './BottomSheet';
 import { dayLabel } from './planFocus';
@@ -27,13 +27,15 @@ export function StayView({ stay, onClose, onEdit }: { stay: Stay; onClose: () =>
     s.price != null ? `${s.price.toLocaleString()} ${s.currency ?? ''}${s.vatIncluded ? ' (VAT 포함)' : ''}`.trim() : '';
   const payment = s.payment === 'prepaid' ? '선결제' : s.payment === 'onsite' ? '현장결제' : '';
 
-  const goUrl = s.bookingUrl?.trim() || (!s.capture ? platformUrl(s.site) : null);
-  const platform = !s.site ? (s.bookingUrl ? '예약 화면' : '') : goUrl || s.capture ? (
+  // 예약 화면 주소는 http · https만 링크로(javascript: 등은 버림)
+  const goUrl = safeUrl(s.bookingUrl) || (!s.capture ? platformUrl(s.site) : null);
+  const siteLabel = s.site || (goUrl || s.capture ? '예약 화면' : '');
+  const platform = !siteLabel ? '' : goUrl || s.capture ? (
     goUrl ? (
-      <a className={styles.platform} href={goUrl} target="_blank" rel="noopener noreferrer">{s.site}</a>
+      <a className={styles.platform} href={goUrl} target="_blank" rel="noopener noreferrer">{siteLabel}</a>
     ) : (
       <button type="button" className={styles.platform} onClick={() => setShowCapture((v) => !v)} aria-expanded={showCapture}>
-        {s.site}
+        {siteLabel}
       </button>
     )
   ) : s.site;

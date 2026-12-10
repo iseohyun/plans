@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { shrinkImage } from '../services/image';
+import { safeUrl } from '../constants/platforms';
 import { Icon } from './Icon';
 import { CURRENCIES, nightsOf, type StayInput, type StayPayment } from '../types/plan';
 import { dayLabel } from './planFocus';
@@ -78,7 +79,7 @@ export function stayInputFrom(d: StayDraft): StayInput {
     vatIncluded: price === undefined ? undefined : d.vatIncluded,
     payment: d.payment || undefined,
     site: t(d.site),
-    bookingUrl: t(d.bookingUrl),
+    bookingUrl: safeUrl(d.bookingUrl) ?? undefined,
     capture: d.capture || undefined,
     bookingNo: t(d.bookingNo),
     pin: t(d.pin),
@@ -114,12 +115,18 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
   const [showPin, setShowPin] = useState(false);
   const [imgBusy, setImgBusy] = useState(false);
   const [imgError, setImgError] = useState<string | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const pickCapture = async (file: File | undefined) => {
     if (!file) return;
     setImgBusy(true);
     setImgError(null);
     try {
-      set('capture', await shrinkImage(file));
+      const img = await shrinkImage(file);
+      // 줄이는 동안 고친 칸을 덮지 않게 가장 새 값에, 그사이 상자가 닫혔으면 버린다
+      if (alive.current) onChange({ ...draftRef.current, capture: img });
     } catch (err) {
       setImgError((err as Error).message);
     } finally {

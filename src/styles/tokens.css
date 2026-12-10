@@ -83,6 +83,10 @@
 
 /* plans 앱이 얹는 강조색. 지도와 히스토리 그래프의 진하기에만 쓴다. */
 :root { --accent: #2f7d5b; }
+/* 설정의 강조색 「기본」 동그라미가 쓰는 테마 기본 강조색 */
+:root { --accent-theme: #2f7d5b; }
+:root[data-skin="dark"], :root[data-skin="navy"] { --accent-theme: #5fc496; }
+:root[data-skin="gray"] { --accent-theme: #2b2b2b; }
 :root[data-skin="dark"], :root[data-skin="navy"] { --accent: #5fc496; }
 @media (prefers-color-scheme: dark) { :root:not([data-skin]) { --accent: #5fc496; } }
 :root[data-skin="gray"] { --accent: #2b2b2b; }

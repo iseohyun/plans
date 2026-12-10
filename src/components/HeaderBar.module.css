@@ -16,24 +16,6 @@
 .iconOn { background: var(--fg); color: var(--bg); }
 .iconOn:hover { background: var(--fg); }
 
-.settings {
-  position: absolute; top: 100%; left: 0; right: 0;
-  max-height: 70vh; overflow-y: auto;
-  background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 16px 12px;
-}
-.setRow {
-  display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: center;
-  padding: 8px 0; border-bottom: 1px dashed var(--line);
-}
-.setRow:last-child { border-bottom: 0; }
-.setName { font-size: 0.8rem; font-weight: 700; }
-.setBtns { display: flex; flex-wrap: wrap; gap: 6px; }
-.muted { color: var(--muted); font-size: 0.9rem; }
-.chip {
-  border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-pill);
-  padding: 4px 12px; font-size: 0.85rem;
-}
-.chipOn { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
@@ -41,20 +23,3 @@
   font-size: 0.9rem;
 }
 
-/* 지도 앱 고르기: 고른 것만 진하게, 나머지는 흑백 · 흐리게 */
-.mapApp {
-  display: grid; justify-items: center; gap: 3px; padding: 4px 6px; border: 0; background: transparent;
-  border-radius: var(--r-md); filter: grayscale(1); opacity: 0.4; transition: opacity 0.15s, filter 0.15s;
-}
-.mapApp:hover { opacity: 0.7; }
-.mapAppOn, .mapAppOn:hover { filter: none; opacity: 1; }
-.mapMark {
-  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
-  font-weight: 900; font-size: 1.15rem; line-height: 1;
-}
-.mapAppOn .mapMark { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
-.mark_naver { background: #03c75a; color: #fff; }
-.mark_kakao { background: #fee500; color: #191919; }
-.mark_google { background: #4285f4; color: #fff; }
-.mapLabel { font-size: 0.72rem; color: var(--fg); white-space: nowrap; }
-.mapAppOn .mapLabel { font-weight: 700; }

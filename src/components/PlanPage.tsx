@@ -1,5 +1,7 @@
+import { useSettings } from '../services/settings';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { createPlan, deletePlan, describeError, removeEntry, removeStay, renamePlan, saveEntry, saveStay } from '../services/planStore';
+import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeStay, renamePlan, saveEntry, saveStay } from '../services/planStore';
+import { MoveSheet } from './MoveSheet';
 import type { GeoResult } from '../services/geocode';
 import { MEAL_LABEL, hasPoint, mealAt, type EntryInput, type Plan, type PlanEntry, type Stay } from '../types/plan';
 import { PROVINCES_GEO } from '../services/geo';
@@ -163,7 +165,8 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [mapLarge, setMapLarge] = useState(false);
-  const [mapMode, setMapMode] = useState<MapMode>('region');
+  const { mapDefault } = useSettings();
+  const [mapMode, setMapMode] = useState<MapMode>(mapDefault);
   /** 지도 리모컨의 손바닥: 켜져 있을 때만 지도를 끌고 확대한다(기본은 멈춤, 화면 굴리기가 먼저) */
   const [mapMove, setMapMove] = useState(false);
   const [hover, setHover] = useState<Focus>(null);
@@ -227,6 +230,7 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
     setStayViewId(null);
     setTrForm(null);
     setTrViewId(null);
+    setMoveEdit(null);
     setError(null);
     setTitle(plan.title);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,6 +287,17 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
     setFormOpen(true);
     revealStreetMap();
   };
+
+  // 고치던 일정 · 교통편 · 숙박이 다른 기기에서 지워지면 그 상자를 닫는다(숨은 상자에 저장하지 않게)
+  useEffect(() => {
+    const has = (id: string | null) => !id || plan.entries.some((x) => x.id === id);
+    if (editingId && !has(editingId)) {
+      setFormOpen(false);
+      setEditingId(null);
+    }
+    if (trForm?.id && !has(trForm.id)) setTrForm(null);
+    if (stayForm?.id && !(plan.stays ?? []).some((x) => x.id === stayForm.id)) setStayForm(null);
+  }, [plan.entries, plan.stays, editingId, trForm?.id, stayForm?.id]);
 
   const closeForm = () => {
     setFormOpen(false);
@@ -397,6 +412,54 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
   };
 
   /** 읽기 모드의 연필 → 「식사 넣기」: 고른 일정과 같은 날, 한 시간 뒤(끼니는 그 시각에 맞춰) */
+  /**
+   * 이동 메모를 쓸 자리: ↑ 위 메모는 이 일정의 move(앞에서 여기까지),
+   * ↓ 아래 메모는 다음이 같은 날 일정이면 그 일정의 move, 아니면(숙소 · 다음 날) 이 일정의 moveAfter.
+   */
+  const [moveEdit, setMoveEdit] = useState<{ id: string; field: 'move' | 'moveAfter'; from: string; to: string } | null>(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const openMove = (e: PlanEntry, where: 'above' | 'below') => {
+    const list = plan.entries;
+    const i = list.findIndex((x) => x.id === e.id);
+    const label = (x: PlanEntry) => x.transport ? (x.transport.to || x.name) : x.place?.trim() ? `${x.name}(${x.place.trim()})` : x.name;
+    /** 그 날 밤 묵는 숙소 */
+    const stayOn = (date: string) => plan.stays.find((s) => s.checkIn <= date && date < s.checkOut);
+    setMoveError(null);
+    if (where === 'above') {
+      const prev = list[i - 1];
+      const from = prev && prev.date === e.date ? label(prev) : (prev ? stayOn(prev.date)?.name : undefined) ?? prev?.name ?? '';
+      setMoveEdit({ id: e.id, field: 'move', from, to: label(e) });
+    } else {
+      const next = list[i + 1];
+      if (next && next.date === e.date) setMoveEdit({ id: next.id, field: 'move', from: label(e), to: label(next) });
+      else setMoveEdit({ id: e.id, field: 'moveAfter', from: label(e), to: stayOn(e.date)?.name ?? next?.name ?? '' });
+    }
+  };
+  const saveMove = async (m: PlanEntry['move']) => {
+    if (!moveEdit) return;
+    setMoveBusy(true);
+    setMoveError(null);
+    try {
+      await patchEntry(uid, plan.id, moveEdit.id, { [moveEdit.field]: m });
+      setMoveEdit(null);
+    } catch (err) {
+      console.error('[plans] 이동 메모 저장 실패', err);
+      setMoveError(`저장하지 못했습니다: ${describeError(err)}`);
+    } finally {
+      setMoveBusy(false);
+    }
+  };
+  /** 연필 → 아이콘: 줄 앞 끼니 그림 */
+  const setMeal = async (e: PlanEntry, meal: PlanEntry['meal'] | null) => {
+    try {
+      await patchEntry(uid, plan.id, e.id, { meal: meal ?? undefined });
+    } catch (err) {
+      console.error('[plans] 아이콘 저장 실패', err);
+      alert(`아이콘을 바꾸지 못했습니다: ${describeError(err)}`);
+    }
+  };
+
   const addMealAfter = (after: PlanEntry) => {
     setStayForm(null);
     setTrForm(null);
@@ -405,7 +468,8 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
     let time = '';
     if (after.time) {
       const [h, m] = after.time.split(':').map(Number);
-      time = `${String(Math.min(23, h + 1)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      // 23시 넘은 일정 뒤면 그날 마지막 시각(23:59)
+      time = h + 1 > 23 ? '23:59' : `${String(h + 1).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     }
     const meal = mealAt(time || undefined);
     setDraft({ ...emptyDraft(after.date), time, meal, name: MEAL_LABEL[meal] });
@@ -440,9 +504,8 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
     }
     setTrBusy(true);
     try {
-      // 교통편 상자에는 「여기까지 이동」 칸이 없으므로 있던 값을 지킨다
-      const old = trForm.id ? plan.entries.find((x) => x.id === trForm.id) : undefined;
-      await saveEntry(uid, plan.id, old?.move ? { ...input, move: old.move } : input, trForm.id ?? undefined);
+      // 교통편 상자에 없는 칸(이동 메모 · 끼니)은 saveEntry가 트랜잭션 안에서 지킨다
+      await saveEntry(uid, plan.id, input, trForm.id ?? undefined);
       setTrForm(null);
     } catch (err) {
       console.error('[plans] 교통편 저장 실패', err);
@@ -575,6 +638,38 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
     );
   };
 
+  // 일정 · 교통편 상자. 있는 것을 고칠 때는 타임라인에서 그 줄 바로 아래에, 새로 넣을 때는 타임라인 아래에
+  const entryFormBox = formOpen ? (
+    <div ref={formRef} className={styles.formWrap}>
+      <EntryForm
+        draft={draft}
+        onChange={setDraft}
+        onChooseResult={onChooseResult}
+        editing={editingId !== null}
+        busy={busy}
+        error={error}
+        onSubmit={submit}
+        onClose={closeForm}
+      />
+    </div>
+  ) : null;
+  const transportFormBox = trForm ? (
+    <div ref={formRef} className={styles.formWrap}>
+      <TransportForm
+        key={trForm.id ?? 'new'}
+        draft={trForm.draft}
+        onChange={(d) => setTrForm((f) => (f ? { ...f, draft: d } : f))}
+        editing={trForm.id !== null}
+        busy={trBusy}
+        error={trError}
+        onSubmit={submitTransport}
+        onClose={() => setTrForm(null)}
+      />
+    </div>
+  ) : null;
+  const inlineEditor =
+    formOpen && editingId ? { id: editingId, node: entryFormBox } : trForm?.id ? { id: trForm.id, node: transportFormBox } : null;
+
   return (
     <div className={styles.plan}>
       {editMode && (
@@ -635,26 +730,17 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
           editable={editMode}
           onOpenTransport={(e) => setTrViewId(e.id)}
           onAddMeal={addMealAfter}
+          onSetMeal={setMeal}
+          onEditMove={openMove}
+          inline={inlineEditor}
         />
       </section>
 
-      {formOpen && (
-        <div ref={formRef} className={styles.formWrap}>
-          <EntryForm
-            draft={draft}
-            onChange={setDraft}
-            onChooseResult={onChooseResult}
-            editing={editingId !== null}
-            busy={busy}
-            error={error}
-            onSubmit={submit}
-            onClose={closeForm}
-          />
-        </div>
-      )}
+      {formOpen && !editingId && entryFormBox}
       {stayForm && (
         <div ref={formRef} className={styles.formWrap}>
           <StayForm
+            key={stayForm.id ?? 'new'}
             draft={stayForm.draft}
             onChange={(d) => setStayForm((f) => (f ? { ...f, draft: d } : f))}
             editing={stayForm.id !== null}
@@ -669,19 +755,7 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
           />
         </div>
       )}
-      {trForm && (
-        <div ref={formRef} className={styles.formWrap}>
-          <TransportForm
-            draft={trForm.draft}
-            onChange={(d) => setTrForm((f) => (f ? { ...f, draft: d } : f))}
-            editing={trForm.id !== null}
-            busy={trBusy}
-            error={trError}
-            onSubmit={submitTransport}
-            onClose={() => setTrForm(null)}
-          />
-        </div>
-      )}
+      {trForm && !trForm.id && transportFormBox}
       {stayView && (
         <StayView
           stay={stayView}
@@ -690,6 +764,17 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
             setStayViewId(null);
             openStay(stayView.id, stayDraftFrom(stayView));
           }}
+        />
+      )}
+      {moveEdit && (
+        <MoveSheet
+          from={moveEdit.from}
+          to={moveEdit.to}
+          move={plan.entries.find((x) => x.id === moveEdit.id)?.[moveEdit.field]}
+          busy={moveBusy}
+          error={moveError}
+          onSave={saveMove}
+          onClose={() => setMoveEdit(null)}
         />
       )}
       {trView && (

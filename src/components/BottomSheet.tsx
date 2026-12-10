@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useLayer } from '../services/layers';
 import styles from './StayView.module.css';
 
 /**
@@ -25,11 +26,10 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
   const [drag, setDrag] = useState<number | null>(null);
   const start = useRef<{ y: number; moved: boolean } | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc는 맨 위 판만 닫는다. 열면 서랍으로 초점, 닫으면 돌려준다
+  useLayer(true, onClose, sheetRef);
+  /** 방금 끌었으면 손잡이의 누르기(click)는 무시한다 */
+  const justDragged = useRef(false);
   useEffect(() => setFull(false), [resetKey]);
 
   // 접혔을 때 보일 높이: 먼저 볼 것의 아래 끝까지
@@ -55,7 +55,9 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
   const onDown = (e: PointerEvent) => {
     // 펼친 채 속을 굴리는 중이면 끌기가 아니다
     if (full && sheetRef.current && sheetRef.current.scrollTop > 0) return;
-    if ((e.target as HTMLElement).closest('button, a, input, img')) return;
+    // 손잡이는 끌 수 있다. 그 밖의 단추 · 링크 · 입력 칸 · 글 이름표는 누르기 그대로
+    const t = e.target as HTMLElement;
+    if (!t.closest('[data-grip]') && t.closest('button, a, input, img, label, textarea, select')) return;
     start.current = { y: e.clientY, moved: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
@@ -75,6 +77,8 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
     }
     const end = base + (drag ?? 0);
     setDrag(null);
+    justDragged.current = true;
+    window.setTimeout(() => (justDragged.current = false), 0);
     if (end > peekOff + 90) onClose();
     else setFull(canGrow && end < peekOff / 2);
   };
@@ -88,6 +92,7 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
         style={{ transform: `translateY(${offset}px)` }}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby={labelledBy}
         onPointerDown={onDown}
         onPointerMove={onMove}
@@ -97,7 +102,8 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
         <button
           type="button"
           className={styles.gripBtn}
-          onClick={() => canGrow && setFull((v) => !v)}
+          data-grip
+          onClick={() => !justDragged.current && canGrow && setFull((v) => !v)}
           aria-expanded={full}
           aria-label={full ? '자세한 내용 접기' : '끌어 올려 자세한 내용 보기'}
           title={full ? '접기' : '끌어 올려 자세히 보기'}

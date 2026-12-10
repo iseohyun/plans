@@ -9,29 +9,6 @@ export type ViewSel =
 
 export const YEARS = [2026, 2027] as const;
 
-export interface MenuNode {
-  id: string;
-  label: string;
-  sel: ViewSel;
-  children?: MenuNode[];
-}
-
-export const LOCATION_MENU: MenuNode[] = [
-  {
-    id: 'domestic',
-    label: '국내',
-    sel: { kind: 'loc', key: 'domestic' },
-    children: [{ id: 'seoul', label: '서울', sel: { kind: 'loc', key: 'seoul' } }],
-  },
-  { id: 'overseas', label: '국외', sel: { kind: 'loc', key: 'overseas' } },
-];
-
-export const DATE_MENU: MenuNode[] = YEARS.map((y) => ({
-  id: String(y),
-  label: String(y),
-  sel: { kind: 'year', year: y },
-}));
-
 export const SEOUL_CODE = '11';
 
 export function selId(sel: ViewSel): string {

@@ -12,7 +12,7 @@
 
 /* 이동 경로: 늘 흐리게, 강조한 일정 · 날짜만 진하게 */
 .seg {
-  fill: none; stroke: var(--muted); stroke-width: 3; stroke-linecap: round; opacity: 0.35;
+  fill: none; stroke: var(--lane, var(--muted)); stroke-width: 3; stroke-linecap: round; opacity: var(--lane-opacity, 0.35);
   transition: opacity var(--t-fast) ease, stroke var(--t-fast) ease;
 }
 .segOn { stroke: var(--accent); opacity: 1; }
@@ -81,7 +81,6 @@
 /* 편명 · 구간이 길면 두 줄까지(줄 높이 40px 안) */
 .title.transport { display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 0.85rem; line-height: 1.25; }
 .transport > svg { flex: none; }
-.arrive { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* 식사 줄의 수저 그림 */
 .mealIco { flex: none; color: var(--muted); margin-right: 4px; }
 /* 읽기 모드에서 고른 줄의 연필과, 누르면 나오는 「고치기 · 식사 넣기」 */
@@ -106,6 +105,23 @@
 .trVehicle { font-weight: 400; font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
 /* 일정 사이 이동 요약: 시각 자리에 걸린 시간, 내역 자리에 수단. 흐리고 작게 */
 .moveRow { pointer-events: none; }
-.moveRow .time { font-size: 0.75rem; }
 .moveLine { flex: 0 0 22px; border-top: 1px dashed var(--line); margin-right: 8px; }
 .moveBy { font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 연필을 누른 일정 아래의 단추 줄 */
+.menuRow { gap: 4px; padding-right: 4px; overflow-x: auto; scrollbar-width: none; }
+.menuRow .menuBtn { flex: none; gap: 3px; padding: 0 8px; }
+.menuOn { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.penOn { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+/* 위 · 아래 메모 단추는 연하게 */
+.menuRow .memoBtn { color: var(--muted); border-style: dashed; background: transparent; opacity: 0.8; }
+.menuRow .memoBtn:hover { opacity: 1; }
+/* 고치는 일정 바로 아래에 펼친 상자(갈래 선을 덮는다) */
+.editor { position: absolute; left: 0; right: 0; z-index: 2; background: var(--bg); padding: 4px 0; }
+.editor > * { margin: 0; }
+/* 이동 메모: 시간(21분)은 시각 칸 안에서 늘 오른쪽 정렬. 진하기 · 크기는 설정 페이지에서(--memo-opacity · --memo-scale) */
+.moveRow { opacity: var(--memo-opacity, 0.75); }
+.moveRow .time { text-align: right; font-size: calc(0.75rem * var(--memo-scale, 1)); }
+.moveRow .moveBy { font-size: calc(0.78rem * var(--memo-scale, 1)); }
+/* 현재 화면 설정 「지난 일정 흐리게」: 오늘 이전 일정 줄 */
+.past { opacity: 0.45; }
+.past.rowOn, .past.rowSel { opacity: 1; }

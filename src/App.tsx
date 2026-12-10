@@ -10,7 +10,10 @@ import { PlanPage } from './components/PlanPage';
 import { LoginPage } from './components/LoginPage';
 import { AboutPage } from './components/AboutPage';
 import { useAuthUser, usePlans } from './services/hooks';
-import { applyTheme, loadSettings, saveSettings, type Settings } from './services/settings';
+import { SettingsContext, applyLook, applyTheme, loadSettings, saveSettings, type Settings } from './services/settings';
+import { PlanScreenSettings } from './components/SettingsParts';
+import { useLayer } from './services/layers';
+import { SettingsPage } from './components/SettingsPage';
 import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
 import { compareEntries, defaultPlan, type EntryRow } from './types/plan';
 import {
@@ -21,7 +24,7 @@ import styles from './App.module.css';
 
 /** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에 */
 type PageId = 'home' | SidePage | 'plan';
-const PAGES: PageId[] = ['home', 'login', 'about', 'plan'];
+const PAGES: PageId[] = ['home', 'login', 'about', 'settings', 'plan'];
 /** 예전 탭 주소(#map · #history · #list)는 한 화면(home)으로 */
 const OLD_TABS = ['map', 'history', 'list'];
 
@@ -57,17 +60,17 @@ export default function App() {
   const landing = useRef(!location.hash.replace(/^#/, ''));
 
   useEffect(() => applyTheme(settings.theme), [settings.theme]);
+  useEffect(() => applyLook(settings), [settings]);
   useEffect(() => saveSettings(settings), [settings]);
   useEffect(() => {
     const onHash = () => setRoute((prev) => readHash(prev.sel));
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setDrawerOpen(false);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  // 메뉴 서랍도 판 하나: Esc는 맨 위 판만 닫는다
+  useLayer(drawerOpen, () => setDrawerOpen(false));
+
+  const patchSettings = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
 
   const go = (p: 'home' | SidePage, sel: ViewSel = route.sel) => {
     const hash = `#${p}${sel.kind === 'all' ? '' : `/${selId(sel)}`}`;
@@ -113,6 +116,7 @@ export default function App() {
   const body = () => {
     if (route.page === 'login') return <LoginPage user={user} onDone={() => go('home')} />;
     if (route.page === 'about') return <AboutPage />;
+    if (route.page === 'settings') return <SettingsPage settings={settings} onChange={patchSettings} onBack={() => (history.length > 1 ? history.back() : go('home'))} />;
     if (!ready) return <p className={page.muted}>불러오는 중…</p>;
     if (!user) {
       return (
@@ -169,6 +173,7 @@ export default function App() {
   };
 
   return (
+    <SettingsContext.Provider value={settings}>
     <ErrorBoundary>
       <div className={styles.shell}>
         <div className={styles.column}>
@@ -177,8 +182,11 @@ export default function App() {
             onMenu={toggleMenu}
             theme={settings.theme}
             onTheme={(theme) => setSettings((s) => ({ ...s, theme }))}
-            mapApp={settings.mapApp}
-            onMapApp={(mapApp) => setSettings((s) => ({ ...s, mapApp }))}
+            screenSettings={route.page === 'plan' && route.planId !== 'new' ? <PlanScreenSettings settings={settings} onChange={patchSettings} /> : undefined}
+            onSettingsPage={() => {
+              setDrawerOpen(false);
+              go('settings');
+            }}
             onNewPlan={() => {
               setDrawerOpen(false);
               openPlan('new');
@@ -199,7 +207,7 @@ export default function App() {
           plans={user ? plans : null}
           currentPlanId={route.page === 'plan' ? route.planId : null}
           userInitial={user ? (user.displayName || user.email || '?').slice(0, 1).toUpperCase() : null}
-          page={route.page === 'login' || route.page === 'about' ? route.page : null}
+          page={route.page === 'login' || route.page === 'about' || route.page === 'settings' ? route.page : null}
           onTogglePanel={() => setSettings((s) => ({ ...s, panelOpen: !s.panelOpen }))}
           onClosePanel={() => setSettings((s) => ({ ...s, panelOpen: false }))}
           onCloseDrawer={() => setDrawerOpen(false)}
@@ -214,6 +222,7 @@ export default function App() {
         />
       </div>
     </ErrorBoundary>
+    </SettingsContext.Provider>
   );
 }
 

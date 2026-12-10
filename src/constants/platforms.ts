@@ -14,6 +14,12 @@ const PLATFORMS: [RegExp, string][] = [
   [/hostelworld/i, 'https://www.hostelworld.com'],
 ];
 
+/** 링크로 열어도 되는 주소(http · https만). 아니면 null */
+export function safeUrl(url?: string | null): string | null {
+  const u = url?.trim();
+  return u && /^https?:\/\//i.test(u) ? u : null;
+}
+
 /** 플랫폼 이름으로 찾은 주소. 모르는 플랫폼(전화 · 현장 등)이면 null */
 export function platformUrl(site?: string): string | null {
   if (!site) return null;

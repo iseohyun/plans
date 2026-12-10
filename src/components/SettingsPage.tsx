@@ -1,0 +1,85 @@
+import { ACCENTS, DEFAULTS, FONTS, LANE_COLORS, TEXT_SIZES, type Settings, type TextSize } from '../services/settings';
+import { Icon } from './Icon';
+import { MapAppPicker, Seg, ThemeDiscs } from './SettingsParts';
+import styles from './Settings.module.css';
+
+const TEXT_LABEL: Record<TextSize, string> = { small: '작게', normal: '보통', large: '크게' };
+
+/**
+ * 설정 페이지(오른쪽 레일의 설정): 테마 · 지도 앱 · 글자 크기 · 이동 메모의 진하기와 크기.
+ * 바꾸면 바로 적용되고 이 기기에 기억한다.
+ */
+export function SettingsPage({ settings, onChange, onBack }: { settings: Settings; onChange: (patch: Partial<Settings>) => void; onBack: () => void }) {
+  return (
+    <div className={styles.page}>
+      {/* 제목 오른쪽 끝에 되돌아가기(사용자 결정, 2026-12-11) */}
+      <div className={styles.titleRow}>
+        <h2>설정</h2>
+        <button type="button" className={styles.back} onClick={onBack} title="되돌아가기" aria-label="되돌아가기">
+          <Icon name="back" />
+        </button>
+      </div>
+      <section className={styles.section}>
+        <h3>테마</h3>
+        <ThemeDiscs theme={settings.theme} onTheme={(theme) => onChange({ theme })} />
+      </section>
+      <section className={styles.section}>
+        <h3>지도 앱</h3>
+        <p className={styles.muted} style={{ margin: 0 }}>위치를 누르면 이 앱으로 엽니다.</p>
+        <MapAppPicker mapApp={settings.mapApp} onMapApp={(mapApp) => onChange({ mapApp })} />
+      </section>
+      <section className={styles.section}>
+        <h3>글자 크기</h3>
+        <Seg label="글자 크기" value={settings.textSize} onChange={(textSize) => onChange({ textSize })}
+          options={TEXT_SIZES.map((t) => ({ id: t, label: TEXT_LABEL[t] }))} />
+      </section>
+      <section className={styles.section}>
+        <h3>글꼴</h3>
+        <Seg label="글꼴" value={settings.font} onChange={(font) => onChange({ font })} options={FONTS} />
+      </section>
+      <section className={styles.section}>
+        <h3>강조색</h3>
+        <p className={styles.muted} style={{ margin: 0 }}>고른 일정 · 지금 구간 선 · 단추에 쓰는 색입니다.</p>
+        <div className={styles.swatches} role="radiogroup" aria-label="강조색">
+          {ACCENTS.map((a) => (
+            <button key={a.id} type="button" role="radio" aria-checked={settings.accent === a.id}
+              className={`${styles.swatch} ${settings.accent === a.id ? styles.swatchOn : ''}`} onClick={() => onChange({ accent: a.id })}>
+              <i style={{ background: a.color }} aria-hidden="true" />
+              <span>{a.label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className={styles.section}>
+        <h3>타임라인 갈래 색</h3>
+        <Seg label="타임라인 갈래 색" value={settings.laneColor} onChange={(laneColor) => onChange({ laneColor })} options={LANE_COLORS} />
+      </section>
+      <section className={styles.section}>
+        <h3>이동 메모</h3>
+        <p className={styles.muted} style={{ margin: 0 }}>타임라인에서 일정 사이에 보이는 「21분 · 3호선」 줄입니다.</p>
+        <label className={styles.slider}>
+          진하기
+          <input type="range" min={0.3} max={1} step={0.05} value={settings.memoOpacity}
+            onChange={(e) => onChange({ memoOpacity: Number(e.target.value) })} />
+          <span className={styles.value}>{Math.round(settings.memoOpacity * 100)}%</span>
+        </label>
+        <label className={styles.slider}>
+          크기
+          <input type="range" min={0.8} max={1.2} step={0.05} value={settings.memoScale}
+            onChange={(e) => onChange({ memoScale: Number(e.target.value) })} />
+          <span className={styles.value}>{Math.round(settings.memoScale * 100)}%</span>
+        </label>
+        {/* 미리 보기: 일정 두 줄 사이의 이동 메모 */}
+        <div className={styles.preview} aria-hidden="true">
+          <div className={styles.pvEntry}><span className={styles.pvTime}>09:00</span>서울 → 부산</div>
+          <div className={styles.pvMove}><span className={styles.pvTime}>21분</span><span className={styles.pvBy}>3호선</span></div>
+          <div className={styles.pvEntry}><span className={styles.pvTime}>17:30</span>저녁 약속</div>
+        </div>
+        <button type="button" className={`${styles.seg} ${styles.reset}`} style={{ padding: '6px 14px' }}
+          onClick={() => onChange({ memoOpacity: DEFAULTS.memoOpacity, memoScale: DEFAULTS.memoScale })}>
+          메모 기본값으로
+        </button>
+      </section>
+    </div>
+  );
+}

@@ -63,6 +63,7 @@ async function mutateEntries(uid: string, planId: string, change: (entries: Plan
     if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
     const entries = ((snap.data().entries as PlanEntry[] | undefined) ?? []).slice();
     const next = change(entries).sort(compareEntries);
+    if (next.length > MAX_ENTRIES) throw new Error(`일정은 한 플랜에 ${MAX_ENTRIES}개까지 넣을 수 있습니다.`);
     checkDocSize({ ...snap.data(), entries: next });
     tx.update(ref, { entries: next, updatedAt: serverTimestamp() });
   });
@@ -73,6 +74,9 @@ async function mutateEntries(uid: string, planId: string, change: (entries: Plan
  * (글자 수 ≒ 바이트, 한글은 더 크지만 사진 data URL이 대부분이라 넉넉히 900KB에서 끊는다)
  */
 const DOC_LIMIT = 900_000;
+/** 보안 규칙(firestore/plans.rules)의 배열 한도와 같게 */
+const MAX_ENTRIES = 500;
+const MAX_STAYS = 100;
 function checkDocSize(data: unknown) {
   if (JSON.stringify(data).length > DOC_LIMIT) {
     throw new Error('이 플랜에 저장할 자리가 모자랍니다(문서 1MB). 영수증 사진 몇 장을 빼 주세요.');
@@ -85,13 +89,31 @@ function newId() {
     : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** 상자가 그 칸을 보내지 않으면 지키는 칸 */
+const KEEP_KEYS = ['move', 'moveAfter', 'meal'] as const;
+
 /** entryId가 있으면 그 일정을 바꾸고, 없으면 새로 넣는다. */
 export function saveEntry(uid: string, planId: string, input: EntryInput, entryId?: string) {
   return mutateEntries(uid, planId, (entries) => {
     if (!entryId) return [...entries, { ...input, id: newId() }];
     const i = entries.findIndex((e) => e.id === entryId);
     if (i < 0) throw new Error('고칠 일정을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
-    entries[i] = { ...input, id: entryId };
+    // 상자에서 다루지 않는 칸(이동 메모 · 끼니: 교통편 상자에는 없음)은 최신 값 그대로 지킨다
+    const keep: Partial<PlanEntry> = {};
+    for (const k of KEEP_KEYS) if (!(k in input) && entries[i][k] !== undefined) (keep as Record<string, unknown>)[k] = entries[i][k];
+    entries[i] = { ...keep, ...input, id: entryId };
+    return entries;
+  });
+}
+
+/** 일정의 몇 칸만 바꾼다(이동 메모 · 아이콘). undefined인 칸은 지운다 */
+export function patchEntry(uid: string, planId: string, entryId: string, patch: Partial<EntryInput>) {
+  return mutateEntries(uid, planId, (entries) => {
+    const i = entries.findIndex((e) => e.id === entryId);
+    if (i < 0) throw new Error('고칠 일정을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
+    const next: PlanEntry = { ...entries[i], ...patch, id: entryId };
+    for (const [k, v] of Object.entries(patch)) if (v === undefined) delete (next as unknown as Record<string, unknown>)[k];
+    entries[i] = next;
     return entries;
   });
 }
@@ -107,7 +129,10 @@ async function mutateStays(uid: string, planId: string, change: (stays: Stay[]) 
     const snap = await tx.get(ref);
     if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
     const stays = ((snap.data().stays as Stay[] | undefined) ?? []).slice();
-    tx.update(ref, { stays: change(stays).sort(compareStays), updatedAt: serverTimestamp() });
+    const next = change(stays).sort(compareStays);
+    if (next.length > MAX_STAYS) throw new Error(`숙박은 한 플랜에 ${MAX_STAYS}개까지 넣을 수 있습니다.`);
+    checkDocSize({ ...snap.data(), stays: next });
+    tx.update(ref, { stays: next, updatedAt: serverTimestamp() });
   });
 }
 
