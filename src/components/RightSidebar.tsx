@@ -2,6 +2,7 @@ import { Icon } from './Icon';
 import styles from './RightSidebar.module.css';
 import { planRange, type Plan } from '../types/plan';
 import { APP_VERSION_DISPLAY } from '../version';
+import { useInstall } from '../services/install';
 
 export type SidePage = 'login' | 'about' | 'settings';
 
@@ -19,6 +20,9 @@ interface Props {
   onCloseDrawer: () => void;
   onOpenPlan: (id: string) => void;
   onPage: (page: SidePage) => void;
+  /** 새 플랜 만들기(리스트 보기 머리 오른쪽 +) */
+  onNewPlan: () => void;
+  newPlanActive: boolean;
 }
 
 /** YYYY-MM-DD → YY/MM */
@@ -31,6 +35,12 @@ function yyMm(date: string) {
  * 패널은 「리스트 보기」 하나: 플랜을 시작 날짜의 역순으로(날짜가 없는 새 플랜이 맨 위).
  */
 export function RightSidebar(p: Props) {
+  const app = useInstall();
+  const onInstall = async () => {
+    if (await app.install()) return;
+    // 브라우저가 설치 창을 띄워 주지 않을 때(아이폰 사파리 등)는 메뉴에서 직접 하도록 안내
+    alert('브라우저 메뉴에서 「홈 화면에 추가」 또는 「앱 설치」를 눌러 주세요.\n(아이폰 사파리: 공유 단추 → 홈 화면에 추가)');
+  };
   const list = (p.plans ?? [])
     .map((plan) => ({ plan, start: planRange(plan)?.start ?? '' }))
     .sort((a, b) => {
@@ -45,6 +55,16 @@ export function RightSidebar(p: Props) {
         <section className={`${styles.panel} ${p.panelOpen ? styles.panelOpen : ''}`}>
           <div className={styles.panelHead}>
             <strong>리스트 보기</strong>
+            {/* 새 플랜 만들기: 헤더에서 옮겨 옴(사용자 결정, 2026-12-11) */}
+            <button
+              className={`${styles.iconBtn} ${styles.headPlus} ${p.newPlanActive ? styles.iconOn : ''}`}
+              aria-label="새 플랜 만들기"
+              title="새 플랜 만들기"
+              aria-current={p.newPlanActive ? 'page' : undefined}
+              onClick={p.onNewPlan}
+            >
+              <Icon name="plus" />
+            </button>
             <button className={styles.iconBtn} aria-label="패널 닫기" title="패널 닫기" onClick={p.onClosePanel}>
               <Icon name="x" />
             </button>
@@ -114,6 +134,12 @@ export function RightSidebar(p: Props) {
             >
               <Icon name="info" size={24} />
             </button>
+            {/* 앱 설치(manifest): 맨 아래. 설치했거나 설치한 앱으로 열렸으면 숨긴다 */}
+            {!app.installed && (
+              <button className={styles.railBtn} title="앱 설치" aria-label="앱 설치" onClick={onInstall}>
+                <Icon name="install" size={24} />
+              </button>
+            )}
           </div>
         </nav>
       </aside>

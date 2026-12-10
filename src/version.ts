@@ -5,5 +5,5 @@
  *   vite.config.ts가 이 값을 번들 파일 이름에 넣어 캐시를 갱신한다.
  */
 export const SEMVER = '0.1.0';
-export const BUILD_TAG = '20261211v11';
+export const BUILD_TAG = '20261211v12';
 export const APP_VERSION_DISPLAY = `v${SEMVER} (${BUILD_TAG})`;

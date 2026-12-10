@@ -3,6 +3,7 @@ import { Icon } from './Icon';
 import styles from './HeaderBar.module.css';
 import type { Theme } from '../services/settings';
 import { QuickSettings } from './QuickSettings';
+import { ShareSheet } from './ShareSheet';
 
 interface Props {
   title: string;
@@ -13,29 +14,24 @@ interface Props {
   onSettingsPage: () => void;
   /** 현재 화면에만 해당하는 설정 */
   screenSettings?: ReactNode;
-  /** 새 플랜 만들기(+). 어느 화면에서나 늘 보인다 */
-  onNewPlan: () => void;
-  newPlanActive: boolean;
   /** 편집 모드 켜고 끄기. 주면(플랜 화면) 연필 아이콘이 보인다 */
   onEdit?: () => void;
   editActive?: boolean;
 }
 
-export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onNewPlan, newPlanActive, onEdit, editActive }: Props) {
+export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const headerRef = useRef<HTMLElement | null>(null);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
-  const share = async () => {
-    try {
-      await navigator.clipboard.writeText(location.href);
-      setToast('주소를 복사했습니다');
-    } catch (err) {
-      console.warn('[plans] 주소 복사 실패', err);
-      setToast('주소를 복사하지 못했습니다');
-    }
+  const [shareOpen, setShareOpen] = useState(false);
+  const closeShare = useCallback(() => setShareOpen(false), []);
+  const shareDone = (msg: string) => {
+    setShareOpen(false);
+    if (!msg) return;
+    setToast(msg);
     setTimeout(() => setToast(null), 1800);
   };
 
@@ -45,15 +41,6 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
         <span className={styles.title} title={title}>{title}</span>
       </div>
       <div className={styles.right}>
-        <button
-          className={`${styles.iconBtn} ${newPlanActive ? styles.iconOn : ''}`}
-          title="새 플랜 만들기"
-          aria-label="새 플랜 만들기"
-          aria-current={newPlanActive ? 'page' : undefined}
-          onClick={onNewPlan}
-        >
-          <Icon name="plus" />
-        </button>
         {onEdit && (
           <button
             className={`${styles.iconBtn} ${editActive ? styles.iconOn : ''}`}
@@ -65,7 +52,7 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
             <Icon name="edit" />
           </button>
         )}
-        <button className={styles.iconBtn} title="페이지 공유" aria-label="페이지 공유" onClick={share}>
+        <button className={`${styles.iconBtn} ${shareOpen ? styles.iconOn : ''}`} title="공유" aria-label="공유" aria-expanded={shareOpen} onClick={() => setShareOpen((v) => !v)}>
           <Icon name="share" />
         </button>
         <button
@@ -94,6 +81,7 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
           onSettingsPage();
         }}
       />
+      {shareOpen && <ShareSheet title={title} onClose={closeShare} onDone={shareDone} />}
       {toast && <div className={styles.toast} role="status">{toast}</div>}
     </header>
   );

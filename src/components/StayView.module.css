@@ -65,3 +65,15 @@
   background: transparent; color: var(--muted); font-size: 0.85rem; opacity: 0.8;
 }
 .memoBtn:hover { opacity: 1; }
+/* 공유 서랍 */
+.shareUrl {
+  margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  font-size: 0.82rem; color: var(--muted); overflow-wrap: anywhere; user-select: all;
+}
+.shareBtns { display: flex; gap: 8px; flex-wrap: wrap; }
+.shareBtn {
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font-weight: 600;
+}
+.shareBtn:hover { background: var(--active); }
+.shareNote { margin: 10px 0 0; font-size: 0.78rem; color: var(--muted); }

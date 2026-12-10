@@ -53,6 +53,9 @@
   }
   .drawerOpen { transform: none; }
   .panel, .panelOpen { width: var(--panel-w); border-left-color: var(--line); }
-  .panelHead .iconBtn { visibility: hidden; }
+  .panelHead .iconBtn:not(.headPlus) { visibility: hidden; }
   .backdrop { display: block; position: fixed; inset: 0; background: var(--scrim); z-index: var(--z-backdrop); }
 }
+/* 리스트 보기 머리: 이름 · (오른쪽 정렬) + · 닫기 */
+.headPlus { margin-left: auto; }
+.iconOn, .iconOn:hover { background: var(--fg); color: var(--bg); }

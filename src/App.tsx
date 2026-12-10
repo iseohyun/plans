@@ -187,11 +187,6 @@ export default function App() {
               setDrawerOpen(false);
               go('settings');
             }}
-            onNewPlan={() => {
-              setDrawerOpen(false);
-              openPlan('new');
-            }}
-            newPlanActive={route.page === 'plan' && route.planId === 'new'}
             onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
             editActive={editMode}
           />
@@ -219,6 +214,12 @@ export default function App() {
             setDrawerOpen(false);
             go(p);
           }}
+          onNewPlan={() => {
+            setDrawerOpen(false);
+            openPlan('new');
+          }}
+          newPlanActive={route.page === 'plan' && route.planId === 'new'}
+
         />
       </div>
     </ErrorBoundary>
