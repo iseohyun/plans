@@ -265,7 +265,10 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
   };
 
   /** 위치를 고르려면 거리 지도가 보여야 한다. */
+  /** 위치를 고르려고 거리 지도로 바꾸기 전의 보기. 상자를 닫으면 되돌린다 */
+  const modeBeforePick = useRef<MapMode | null>(null);
   const revealStreetMap = () => {
+    if (modeBeforePick.current === null) modeBeforePick.current = mapMode;
     setMapMode('street');
   };
 
@@ -392,6 +395,7 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
     try {
       await removeEntry(uid, plan.id, e.id);
       if (editingId === e.id) closeForm();
+      if (trForm?.id === e.id) setTrForm(null);
     } catch (err) {
       console.error('[plans] 일정 지우기 실패', err);
       setError(`지우지 못했습니다: ${describeError(err)}`);
@@ -639,6 +643,8 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
   };
 
   // 일정 · 교통편 상자. 있는 것을 고칠 때는 타임라인에서 그 줄 바로 아래에, 새로 넣을 때는 타임라인 아래에
+  const editingEntry = editingId ? plan.entries.find((x) => x.id === editingId) : undefined;
+  const editingTransport = trForm?.id ? plan.entries.find((x) => x.id === trForm.id) : undefined;
   const entryFormBox = formOpen ? (
     <div ref={formRef} className={styles.formWrap}>
       <EntryForm
@@ -650,6 +656,7 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
         error={error}
         onSubmit={submit}
         onClose={closeForm}
+        onRemove={editingEntry ? () => remove(editingEntry) : undefined}
       />
     </div>
   ) : null;
@@ -664,11 +671,43 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
         error={trError}
         onSubmit={submitTransport}
         onClose={() => setTrForm(null)}
+        onRemove={editingTransport ? () => remove(editingTransport) : undefined}
       />
     </div>
   ) : null;
   const inlineEditor =
     formOpen && editingId ? { id: editingId, node: entryFormBox } : trForm?.id ? { id: trForm.id, node: transportFormBox } : null;
+
+  /*
+   * 줄 아래에 펼친 상자(수백 px)를 닫으면(저장 · 지우기 · 그만 고치기) 타임라인이 그만큼 줄어,
+   * 화면이 그 자리에 머문 채 아래의 지도가 화면을 가득 채운다. 닫으면 고치던 줄(지웠으면 이웃 줄)로 돌아간다.
+   */
+  const inlineId = inlineEditor?.id ?? null;
+  const lastInline = useRef<{ id: string; near?: string } | null>(null);
+  useEffect(() => {
+    if (inlineId) {
+      const i = plan.entries.findIndex((x) => x.id === inlineId);
+      lastInline.current = { id: inlineId, near: (plan.entries[i - 1] ?? plan.entries[i + 1])?.id };
+      return;
+    }
+    const last = lastInline.current;
+    lastInline.current = null;
+    if (!last) return;
+    requestAnimationFrame(() => {
+      const row = (id?: string) => (id ? document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"]`) : null);
+      (row(last.id) ?? row(last.near))?.scrollIntoView({ block: 'center' });
+    });
+    // plan.entries는 열린 동안의 이웃을 적어 두는 데만 쓴다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inlineId]);
+
+  // 상자가 모두 닫히면 위치 고르기로 바꿨던 지도 보기를 되돌린다
+  const anyForm = formOpen || !!trForm;
+  useEffect(() => {
+    if (anyForm || modeBeforePick.current === null) return;
+    setMapMode(modeBeforePick.current);
+    modeBeforePick.current = null;
+  }, [anyForm]);
 
   return (
     <div className={styles.plan}>

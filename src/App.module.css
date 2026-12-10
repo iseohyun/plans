@@ -1,9 +1,9 @@
 .shell { display: flex; height: 100%; overflow: hidden; }
 .column { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .main { flex: 1; overflow-y: auto; isolation: isolate; }
-.content { max-width: var(--content-max); margin: 0 auto; padding: 16px; }
+.content { --content-pad: 16px; --content-pad-top: 16px; max-width: var(--content-max); margin: 0 auto; padding: var(--content-pad); }
 /* 좁은 폰: 화면을 크게 쓰도록 여백을 줄인다 */
-@media (max-width: 560px) { .content { padding: 10px 8px; } }
+@media (max-width: 560px) { .content { --content-pad: 8px; --content-pad-top: 10px; padding: var(--content-pad-top) var(--content-pad); } }
 .viewHead { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
 .viewHead h2 { margin: 0; font-size: 1.2rem; }
 

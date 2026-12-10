@@ -85,7 +85,7 @@ export function Toggle({ label, checked, onChange }: { label: string; checked: b
   );
 }
 
-/** 현재 화면 설정 · 플랜 화면: 지도 기본 보기 · 이동 메모 보이기 · 지난 일정 흐리게 */
+/** 현재 화면 설정 · 플랜 화면: 지도 기본 보기 · 이동 메모 보이기 · 현재 일정 강조 · 지난 일정 흐리게 */
 export function PlanScreenSettings({ settings, onChange }: { settings: Settings; onChange: (p: Partial<Settings>) => void }) {
   return (
     <div className={styles.screenList}>
@@ -95,6 +95,7 @@ export function PlanScreenSettings({ settings, onChange }: { settings: Settings;
           options={[{ id: 'region', label: '행정경계' }, { id: 'street', label: '거리 지도' }]} />
       </div>
       <Toggle label="이동 메모 보이기" checked={settings.showMoves} onChange={(showMoves) => onChange({ showMoves })} />
+      <Toggle label="현재 일정 강조" checked={settings.highlightNow} onChange={(highlightNow) => onChange({ highlightNow })} />
       <Toggle label="지난 일정 흐리게" checked={settings.dimPast} onChange={(dimPast) => onChange({ dimPast })} />
     </div>
   );

@@ -21,6 +21,8 @@
 .iconOn:hover { background: var(--fg); }
 
 .mapCard { min-width: 0; }
+/* Leaflet 지도 안의 층(z-index 400 · 1000)이 지도 밖으로 새어 위의 타임라인 · 펼친 상자를 덮지 않게 지도를 한 층에 가둔다 */
+.mapCard { position: relative; z-index: 0; isolation: isolate; }
 .mapBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 6px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-pill); overflow: hidden; }
 .seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 12px; font-size: 0.8rem; font-weight: 700; }

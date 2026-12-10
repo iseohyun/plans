@@ -133,6 +133,8 @@ interface Props {
   error: string | null;
   onSubmit: () => void;
   onClose: () => void;
+  /** 고칠 때만: 이 교통편 지우기(한 번 더 묻는다) */
+  onRemove?: () => void;
 }
 
 const KINDS: TransportKind[] = ['flight', 'train', 'bus'];
@@ -216,7 +218,7 @@ function CarrierInput({ value, onChange, kind }: { value: string; onChange: (v: 
  * 교통편 상자(편집 모드): 비행기 · 기차 · 버스를 고르면 그에 맞는 칸 이름으로.
  * 좌석은 「+ 좌석 바뀜」으로 어디서부터 몇 호차 몇 번으로 바뀌는지 더한다. 영수증 사진은 줄여서 플랜에 넣는다.
  */
-export function TransportForm({ draft, onChange, editing, busy, error, onSubmit, onClose }: Props) {
+export function TransportForm({ draft, onChange, editing, busy, error, onSubmit, onClose, onRemove }: Props) {
   const [imgBusy, setImgBusy] = useState(false);
   const [imgError, setImgError] = useState<string | null>(null);
   const L = TRANSPORT_LABEL[draft.kind];
@@ -455,6 +457,9 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
           {busy ? '저장 중…' : editing ? '고친 내용 저장' : '교통편 넣기'}
         </button>
         <button type="button" className={page.btn} onClick={onClose} disabled={busy}>닫기</button>
+        {editing && onRemove && (
+          <button type="button" className={page.btn} onClick={onRemove} disabled={busy}>교통편 지우기</button>
+        )}
         {error && <span className={page.error}>{error}</span>}
       </div>
     </form>

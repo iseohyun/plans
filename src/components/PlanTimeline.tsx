@@ -1,6 +1,6 @@
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { TRANSPORT_LABEL, type MealKind, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
 import { areaGroups, stayAreaOf, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
@@ -163,22 +163,54 @@ export function PlanTimeline({
       live = false;
     };
   }, []);
-  const { showMoves, dimPast } = useSettings();
-  const today = todayStr();
+  const { showMoves, dimPast, highlightNow } = useSettings();
+  // 「지금」은 1분마다 다시 본다(현재 일정 강조 · 지난 일정)
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const today = todayStr(now);
+  /**
+   * 지금 강조할 것. 일정은 끝나는 시각이 없으므로:
+   *  - 오늘 시작 시각이 지난 마지막 일정. 단 그 일정이 22시 전에 시작했고 지금이 22시를 넘었으면 숙소(오늘 밤 숙박).
+   *  - 오늘 아직 시작한 일정이 없으면(아침) 지난밤 숙소.
+   *  - 22시 이후에 시작하는 일정은 적어 둔 대로 그 일정(사용자 결정, 2026-12-11).
+   */
+  const NIGHT_FROM = '22:00';
+  const { nowId, nowStayId, nowNight } = (() => {
+    const none = { nowId: null, nowStayId: null, nowNight: '' };
+    if (!highlightNow) return none;
+    const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    let last: PlanEntry | null = null;
+    for (const x of entries) if (x.date === today && x.time && x.time <= hm) last = x;
+    const stayOn = (night: string) => (stays ?? []).find((s) => s.checkIn <= night && night < s.checkOut)?.id ?? null;
+    if (hm >= NIGHT_FROM && (!last || (last.time ?? '') < NIGHT_FROM)) {
+      const st = stayOn(today);
+      if (st) return { nowId: null, nowStayId: st, nowNight: today };
+    }
+    if (!last) {
+      const night = todayStr(new Date(now.getTime() - 864e5));
+      return { nowId: null, nowStayId: stayOn(night), nowNight: night };
+    }
+    return { ...none, nowId: last.id };
+  })();
   /** 읽기 모드: 연필을 눌러 펼친 줄(고치기 · 식사 넣기) */
   const [menuId, setMenuId] = useState<string | null>(null);
   /** 펼친 상자의 높이(재어서 아래 줄들을 그만큼 내린다) */
-  const editorRef = useRef<HTMLDivElement | null>(null);
+  // 상자 요소가 바뀔 때마다(같은 일정이라도 다시 그려지면) 새로 재고 지켜본다. 높이가 모자라면 아래(지도)와 겹친다
   const [editorH, setEditorH] = useState(420);
-  useLayoutEffect(() => {
-    const el = editorRef.current;
+  const editorRo = useRef<ResizeObserver | null>(null);
+  const editorRef = useCallback((el: HTMLDivElement | null) => {
+    editorRo.current?.disconnect();
+    editorRo.current = null;
     if (!el) return;
-    const measure = () => setEditorH(Math.ceil(el.offsetHeight) + 8);
+    const measure = () => setEditorH(Math.ceil(el.getBoundingClientRect().height) + 8);
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [inline?.id]);
+    editorRo.current = new ResizeObserver(measure);
+    editorRo.current.observe(el);
+  }, []);
+  useEffect(() => () => editorRo.current?.disconnect(), []);
   /** 단추 줄에서 「아이콘」을 눌러 끼니 고르기를 펼쳤는지 */
   const [iconPick, setIconPick] = useState(false);
   useLayoutEffect(() => {
@@ -346,7 +378,7 @@ export function PlanTimeline({
           return r.stays.map((s, k) => (
             <div
               key={`s${r.from}-${s.id}`}
-              className={`${styles.row} ${styles.stayRow} ${editingStayId === s.id ? styles.rowEdit : ''}`}
+              className={`${styles.row} ${styles.stayRow} ${editingStayId === s.id ? styles.rowEdit : ''} ${nowStayId === s.id && r.from <= nowNight && nowNight < r.to ? styles.now : ''}`}
               style={{ top: r.top + r.heights.slice(0, k).reduce((a, b) => a + b, 0), height: r.heights[k], paddingLeft: gutter }}
             >
               <button
@@ -419,8 +451,21 @@ export function PlanTimeline({
         if (r.type === 'date') {
           const f: Focus = { kind: 'date', date: r.date };
           const cls = [styles.row, styles.dateRow, sameFocus(focus, f) ? styles.rowOn : '', sameFocus(selected, f) ? styles.rowSel : ''];
+          // 편집 모드에서는 타임라인 위에 + 줄이 있으므로 늘리지 않는다
+          const first = !editable && r.top === HEAD_H;
           return (
-            <div key={`d${r.date}`} className={cls.join(' ')} style={{ top: r.top, height: DATE_H, paddingLeft: gutter }}>
+            // 날짜 줄은 화면 왼쪽 끝부터 오른쪽 끝까지(본문 여백 --content-pad만큼 밖으로) 배경을 칠한다
+            <div key={`d${r.date}`} className={cls.join(' ')} style={{
+              paddingLeft: `calc(${gutter}px + var(--content-pad, 0px))`,
+              // 읽기 모드의 첫 날짜 줄은 본문 맨 위(헤더 바로 아래)까지 늘려 그라디언트가 위 여백 없이 이어지게
+              ...(first
+                ? {
+                    top: `calc(${r.top - HEAD_H}px - var(--content-pad-top, 0px))`,
+                    height: `calc(${DATE_H + HEAD_H}px + var(--content-pad-top, 0px))`,
+                    paddingTop: `calc(${HEAD_H}px + var(--content-pad-top, 0px))`,
+                  }
+                : { top: r.top, height: DATE_H }),
+            }}>
               <button className={styles.dateBtn} onClick={() => toggle(f)} {...hoverProps(f)}>
                 {dayLabel(r.date)} <span className={styles.count}>· {r.count}개</span>
               </button>
@@ -430,7 +475,7 @@ export function PlanTimeline({
         const { e } = r;
         const f: Focus = { kind: 'entry', id: e.id };
         const isSel = sameFocus(selected, f);
-        const cls = [styles.row, isOn(e) ? styles.rowOn : '', isSel ? styles.rowSel : '', editingId === e.id ? styles.rowEdit : '', dimPast && e.date < today ? styles.past : ''];
+        const cls = [styles.row, isOn(e) ? styles.rowOn : '', isSel ? styles.rowSel : '', editingId === e.id ? styles.rowEdit : '', dimPast && e.date < today ? styles.past : '', nowId === e.id ? styles.now : ''];
         const root = cont.get(e.id);
         const note = root ? continuationNote(e, root) : '';
         return (

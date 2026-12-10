@@ -58,10 +58,12 @@ interface Props {
   onSubmit: () => void;
   /** 상자 닫기(고치던 것은 버림) */
   onClose: () => void;
+  /** 고칠 때만: 이 일정 지우기(한 번 더 묻는다) */
+  onRemove?: () => void;
 }
 
 /** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
-export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose }: Props) {
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove }: Props) {
   const [results, setResults] = useState<GeoResult[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -249,6 +251,11 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
         {editing && (
           <button type="button" className={page.btn} onClick={onClose} disabled={busy}>
             그만 고치기
+          </button>
+        )}
+        {editing && onRemove && (
+          <button type="button" className={page.btn} onClick={onRemove} disabled={busy}>
+            일정 지우기
           </button>
         )}
         {error && <span className={page.error}>{error}</span>}
