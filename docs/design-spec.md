@@ -206,6 +206,10 @@ plans.iseohyun.com의 **지금 유효한** 화면 · 동작 · 데이터 설계�
   - 이어서: **bookingUrl** · **capture** · bookingNo · pin · guest*(예약자) · email · phone · room · breakfast · cancelPolicy.
 - 배열 원소 안의 새 칸은 보안 규칙을 다시 배포하지 않아도 된다. 최상위 필드를 더할 때만 배포가 필요하다.
 - 몇 칸만 고칠 때(끼니 · 이동 메모)는 `patchEntry`를 쓴다. 상자로 저장해도 `moveAfter`는 남는다.
+- 기기 사본: 받은 플랜은 브라우저 DB(IndexedDB, Firestore `persistentLocalCache`)에 남는다. 열면 사본부터 보이고 바뀐 것만 받는다. 신호가 없어도 볼 수 있다(저장은 연결이 필요).
+  - 로그아웃 단추를 누르면 사본을 지우고 새로 연다.
+  - 다른 계정이 로그인하면 앞 계정의 사본을 지우고 새로 연다(마지막 계정은 localStorage `plans_last_uid`).
+  - 세션이 저절로 끊긴 경우는 지우지 않는다.
 
 ## 7. 결정 기록
 | 날짜 | 결정 |
