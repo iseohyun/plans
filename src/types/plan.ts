@@ -27,6 +27,103 @@ export interface PlanEntry {
   sigunguCode?: string;
   /** 국외: 나라 이름(검색으로 찾았을 때만) */
   country?: string;
+  /**
+   * 타임라인에 세로로 적는 지역 이름(예: 종로, 서현). 사람이 정한 값이 있으면 이것을 쓰고,
+   * 비어 있으면 주소에서 정한다(planFocus.ts의 areaOf)
+   */
+  area?: string;
+  /**
+   * 교통편(비행기 · 기차 · 버스)이면 그 예약 내용. 일정 하나로 타임라인에 출발 날짜 · 시각(date · time)에 놓인다.
+   * name은 화면에 보일 요약(「KTX 101 서울 → 부산」)으로 저장할 때 만든다.
+   */
+  transport?: Transport;
+  /** 앞 일정에서 여기까지 오는 이동 요약(예: 21분 · 3호선). 타임라인에서 두 일정 사이에 한 줄로 */
+  move?: Move;
+  /** 식사면 그 끼니. 타임라인에 수저 그림이 붙는다 */
+  meal?: MealKind;
+}
+
+/** 일정 사이 이동 요약: 걸린 시간(분)과 수단(3호선, 버스 146, 도보 …) */
+export type Move = { min?: number; by?: string };
+
+export type MealKind = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export const MEAL_LABEL: Record<MealKind, string> = { breakfast: '아침', lunch: '점심', dinner: '저녁', snack: '간식' };
+
+/** 시각에 맞는 끼니: 10:30 전 아침, 15:00 전 점심, 그 뒤 저녁 */
+export function mealAt(time?: string): MealKind {
+  if (!time) return 'lunch';
+  return time < '10:30' ? 'breakfast' : time < '15:00' ? 'lunch' : 'dinner';
+}
+
+/** 경유지 한 곳 */
+export type Via = { place: string; time?: string };
+
+export type TransportKind = 'flight' | 'train' | 'bus';
+
+/** 좌석 한 구간: 첫 구간은 출발부터, 다음 구간은 from(역 · 공항 · 정류장)부터 이 좌석으로 바뀐다 */
+export interface SeatPart {
+  from?: string;
+  /** 기차 호차 */
+  car?: string;
+  seat?: string;
+}
+
+export interface Transport {
+  kind: TransportKind;
+  /** 항공사 · 코레일/SRT · 버스 회사 */
+  carrier?: string;
+  /** 편명 · 열차 번호 · 버스 번호(노선) */
+  number?: string;
+  from?: string;
+  /** 경유지(역 · 공항 · 정류장), 지나는 차례대로. time은 그곳 시각(HH:MM, 선택) */
+  via?: Via[];
+  to?: string;
+  /** 도착 날짜(YYYY-MM-DD, 출발과 다를 때만)와 시각(HH:MM). 출발은 일정의 date · time */
+  arriveDate?: string;
+  arriveTime?: string;
+  /** 비행기: 터미널 · 게이트, 버스: 승차홈 */
+  terminal?: string;
+  /** 이용자(탑승자) */
+  passengers?: string;
+  seats?: SeatPart[];
+  /** 승차권 번호 · 예약번호(PNR) */
+  ticketNo?: string;
+  /** 좌석 등급(일반실 · 특실 · 이코노미 …) */
+  seatClass?: string;
+  /** 결제 수단별 금액(포인트 + 간편결제처럼 나눠 냈을 때). price는 그 합 */
+  payments?: { method: string; amount?: number }[];
+  /** 예매처(예: 코레일톡, Agoda, 항공사 누리집) */
+  site?: string;
+  price?: number;
+  currency?: string;
+  /** 영수증의 결제 일시 YYYY-MM-DDTHH:MM */
+  paidAt?: string;
+  /** 영수증 사진: 줄인 JPEG(data URL). 플랜 문서 크기(1MB) 때문에 작게 */
+  receipt?: string;
+  memo?: string;
+}
+
+export const TRANSPORT_LABEL: Record<TransportKind, { name: string; icon: string; carrier: string; number: string; place: string; ticket: string; terminal: string }> = {
+  flight: { name: '비행기', icon: 'plane', carrier: '항공사', number: '편명', place: '공항', ticket: '예약번호(PNR)', terminal: '터미널 · 게이트' },
+  train: { name: '기차', icon: 'train', carrier: '운영사', number: '열차 번호', place: '역', ticket: '승차권 번호', terminal: '' },
+  bus: { name: '버스', icon: 'bus', carrier: '버스 회사', number: '버스 번호', place: '터미널', ticket: '승차권 번호', terminal: '승차홈' },
+};
+
+/** 교통편 요약: 「KTX 101 서울 → 부산」 */
+/** 교통편 경로: 「울산(통도사) → 수서」. 출발 · 도착이 없으면 '' */
+export function transportRoute(t: Transport) {
+  return t.from || t.to ? `${t.from ?? '?'} → ${t.to ?? '?'}` : '';
+}
+
+/** 교통편 열차 · 편 이름: 「KTX 336」(없으면 종류 이름) */
+export function transportVehicle(t: Transport) {
+  return [t.carrier, t.number].filter(Boolean).join(' ') || TRANSPORT_LABEL[t.kind].name;
+}
+
+/** 저장하는 이름: 경로가 먼저(가장 중요), 그다음 열차 · 편 이름. 「울산(통도사) → 수서 · KTX 336」 */
+export function transportTitle(t: Transport) {
+  const route = transportRoute(t);
+  return route ? `${route} · ${transportVehicle(t)}` : transportVehicle(t);
 }
 
 /** 숙박 결제 방식 */
@@ -56,6 +153,12 @@ export interface Stay {
   /** 가격에 VAT가 들어 있음 */
   vatIncluded?: boolean;
   payment?: StayPayment;
+  /** 예약한 곳(예: Agoda, Booking.com, 호텔 누리집, 전화) */
+  site?: string;
+  /** 예약 화면 주소(예약 확인 페이지). 플랫폼을 누르면 여기로 */
+  bookingUrl?: string;
+  /** 예약 화면 캡처(줄인 JPEG data URL). 예약 화면 주소가 없으면 플랫폼을 누를 때 이것을 보인다 */
+  capture?: string;
   bookingNo?: string;
   pin?: string;
   guestName?: string;
@@ -98,6 +201,42 @@ export type EntryInput = Omit<PlanEntry, 'id'>;
 /** 날짜, 시간 순. 시간이 없는 일정이 그날의 맨 앞 */
 export function compareEntries(a: PlanEntry, b: PlanEntry) {
   return a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '');
+}
+
+/** 플랜의 기간: 일정 날짜와 숙박(체크인 ~ 체크아웃)을 모두 덮는 첫날 ~ 끝날(YYYY-MM-DD). 날짜가 없으면 null */
+export function planRange(plan: Plan): { start: string; end: string } | null {
+  const dates = [
+    ...plan.entries.map((e) => e.date),
+    ...(plan.stays ?? []).flatMap((s) => [s.checkIn, s.checkOut]),
+  ].filter(Boolean).sort();
+  return dates.length ? { start: dates[0], end: dates[dates.length - 1] } : null;
+}
+
+/** 오늘(기기 시간대) YYYY-MM-DD */
+export function todayStr(now = new Date()) {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/**
+ * 기본으로 보일 플랜: 오늘이 기간 안에 든 플랜(여럿이면 늦게 시작한 것),
+ * 없으면 오늘에서 가장 가까운 플랜(거리가 같으면 앞으로 올 플랜). 날짜 있는 플랜이 없으면 null.
+ */
+export function defaultPlan(plans: Plan[], today = todayStr()): Plan | null {
+  const day = (d: string) => Date.parse(d) / 86_400_000;
+  const t = day(today);
+  let best: { plan: Plan; dist: number; ahead: boolean; start: string } | null = null;
+  for (const plan of plans) {
+    const r = planRange(plan);
+    if (!r) continue;
+    const ahead = r.start > today;
+    const dist = r.start <= today && today <= r.end ? 0 : ahead ? day(r.start) - t : t - day(r.end);
+    const better =
+      !best || dist < best.dist ||
+      (dist === best.dist && (ahead !== best.ahead ? ahead : r.start > best.start));
+    if (better) best = { plan, dist, ahead, start: r.start };
+  }
+  return best?.plan ?? null;
 }
 
 export function hasPoint(e: PlanEntry): e is PlanEntry & { lat: number; lng: number } {

@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import { shrinkImage } from '../services/image';
+import { Icon } from './Icon';
 import { CURRENCIES, nightsOf, type StayInput, type StayPayment } from '../types/plan';
 import { dayLabel } from './planFocus';
 import page from './Page.module.css';
@@ -18,6 +20,9 @@ export interface StayDraft {
   currency: string;
   vatIncluded: boolean;
   payment: StayPayment | '';
+  site: string;
+  bookingUrl: string;
+  capture: string;
   bookingNo: string;
   pin: string;
   guestName: string;
@@ -35,7 +40,7 @@ export function emptyStay(checkIn: string, checkOut: string): StayDraft {
     name: '', address: '', addressEn: '',
     checkIn, checkInFrom: '15:00', checkInTo: '', checkOut, checkOutBy: '11:00',
     price: '', currency: CURRENCIES[0], vatIncluded: false, payment: '',
-    bookingNo: '', pin: '', guestName: '', guestNameEn: '', email: '', phone: '',
+    site: '', bookingUrl: '', capture: '', bookingNo: '', pin: '', guestName: '', guestNameEn: '', email: '', phone: '',
     room: '', breakfast: false, cancelPolicy: '',
   };
 }
@@ -72,6 +77,9 @@ export function stayInputFrom(d: StayDraft): StayInput {
     currency: price === undefined ? undefined : d.currency,
     vatIncluded: price === undefined ? undefined : d.vatIncluded,
     payment: d.payment || undefined,
+    site: t(d.site),
+    bookingUrl: t(d.bookingUrl),
+    capture: d.capture || undefined,
     bookingNo: t(d.bookingNo),
     pin: t(d.pin),
     guestName: t(d.guestName),
@@ -104,6 +112,20 @@ const weekday = (date: string) => (date ? dayLabel(date).slice(5) : '');
  */
 export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose }: Props) {
   const [showPin, setShowPin] = useState(false);
+  const [imgBusy, setImgBusy] = useState(false);
+  const [imgError, setImgError] = useState<string | null>(null);
+  const pickCapture = async (file: File | undefined) => {
+    if (!file) return;
+    setImgBusy(true);
+    setImgError(null);
+    try {
+      set('capture', await shrinkImage(file));
+    } catch (err) {
+      setImgError((err as Error).message);
+    } finally {
+      setImgBusy(false);
+    }
+  };
   const set = <K extends keyof StayDraft>(k: K, v: StayDraft[K]) => onChange({ ...draft, [k]: v });
   const nights = draft.checkIn && draft.checkOut ? nightsOf(draft) : 0;
 
@@ -186,6 +208,30 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
         </div>
 
         <h4 className={styles.group}>예약번호</h4>
+        <label className={styles.wide}>
+          예약 플랫폼
+          <input value={draft.site} onChange={(e) => set('site', e.target.value)} maxLength={80} placeholder="예: Booking.com, Agoda, 야놀자, 전화" />
+        </label>
+        <label className={styles.wide}>
+          <span>예약 화면 주소 <span className={styles.req}>(선택 · 플랫폼을 누르면 열림)</span></span>
+          <input type="url" value={draft.bookingUrl} onChange={(e) => set('bookingUrl', e.target.value)} maxLength={1000} placeholder="https://…" />
+        </label>
+        <div className={`${styles.wide} ${styles.receipt}`}>
+          <span className={styles.receiptLabel}>예약 화면 캡처 <span className={styles.req}>(선택 · 주소가 없을 때 보임)</span></span>
+          {draft.capture ? (
+            <div className={styles.receiptBox}>
+              <img src={draft.capture} alt="예약 화면 캡처" />
+              <button type="button" className={page.btn} onClick={() => set('capture', '')}>캡처 빼기</button>
+            </div>
+          ) : (
+            <label className={`${page.btn} ${styles.fileBtn}`}>
+              <Icon name="image" /> {imgBusy ? '줄이는 중…' : '캡처 고르기'}
+              <input type="file" accept="image/*" hidden disabled={imgBusy}
+                onChange={(e) => { void pickCapture(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          )}
+          {imgError && <span className={page.error}>{imgError}</span>}
+        </div>
         <label>
           예약번호
           <input value={draft.bookingNo} onChange={(e) => set('bookingNo', e.target.value)} maxLength={80} />
@@ -240,7 +286,7 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
         <p className={`${styles.wide} ${styles.note}`}>예약자 연락처 · 예약번호는 본인만 읽는 플랜에만 저장합니다.</p>
       </div>
       <div className={page.row}>
-        <button className={page.btnPrimary} disabled={busy}>
+        <button className={page.btnPrimary} disabled={busy || imgBusy}>
           {busy ? '저장 중…' : editing ? '고친 내용 저장' : '숙박 넣기'}
         </button>
         {editing && onRemove && (

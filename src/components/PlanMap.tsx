@@ -4,6 +4,7 @@ import { createBaseMap, disposeMap, textTooltip, watchSize } from './leafletBase
 import { hasPoint, type PlanEntry } from '../types/plan';
 import { entryTitle, inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import styles from './MapMarks.module.css';
+import remote from './RegionMap.module.css';
 
 export interface LatLng {
   lat: number;
@@ -11,6 +12,11 @@ export interface LatLng {
 }
 
 interface Props {
+  /** 끌기 · 휠 · 두 손가락 확대를 받을지(지도 리모컨의 손바닥). 끄면 지도는 멈춰 있고 화면이 굴러간다 */
+  interactive?: boolean;
+  /** 지도 리모컨 맨 위 · 맨 아래에 더할 단추 */
+  remoteTop?: React.ReactNode;
+  remoteBottom?: React.ReactNode;
   /** 날짜 · 시간 순으로 정렬된 일정. 번호는 이 순서 */
   entries: PlanEntry[];
   /** 지금 고르는 위치 */
@@ -41,7 +47,7 @@ const pickIcon = L.divIcon({ className: styles.pick, html: '<span></span>', icon
 type Drawn = { markers: { s: Stop; m: L.Marker; k: number }[]; segs: { a: Stop; b: Stop; line: L.Polyline; k: number }[] };
 
 /** 플랜 한 개의 지도: 일정 번호와 이동 경로, 그리고 일정의 위치를 고르는 핀. */
-export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, fill, playId }: Props) {
+export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, fill, playId, interactive = true, remoteTop, remoteBottom }: Props) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -56,6 +62,8 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     const el = boxRef.current;
     if (!el) return;
     const map = createBaseMap(el);
+    // 확대 · 축소는 아래 리모컨에서(Leaflet 기본 단추는 뺀다)
+    map.zoomControl?.remove();
     layerRef.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
     mapRef.current = map;
@@ -128,16 +136,49 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     }
   }, [focus, entries, playId]);
 
-  // 일정의 위치가 바뀌었을 때만 전체가 들어오게 맞춘다(이름만 고쳤을 때는 그대로).
-  const pointsKey = entries
-    .filter(hasPoint)
-    .map((e) => `${e.lat},${e.lng}`)
-    .join('|');
+  // 손바닥: 켜져 있을 때만 끌기 · 휠 · 두 손가락 확대 · 두 번 눌러 확대
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !pointsKey) return;
-    const pts = pointsKey.split('|').map((s) => s.split(',').map(Number) as L.LatLngTuple);
-    map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 15 });
+    if (!map) return;
+    const hs = [map.dragging, map.touchZoom, map.scrollWheelZoom, map.doubleClickZoom, map.boxZoom, map.keyboard];
+    for (const h of hs) {
+      if (!h) continue;
+      if (interactive) h.enable();
+      else h.disable();
+    }
+  }, [interactive]);
+
+  /** 전체 보기: 위치 있는 일정이 모두 들어오게(없으면 처음 자리) */
+  const fitAll = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const pts = entriesRef.current.filter(hasPoint).map((e) => [e.lat!, e.lng!] as L.LatLngTuple);
+    if (pts.length) map.flyToBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 15, duration: 0.5 });
+    else map.setView([36.5, 127.8], 7);
+  };
+
+  // 처음 그릴 때 · 위치 있는 일정이 늘거나 줄 때만 전체가 들어오게 맞춘다.
+  // 일정 하나를 고쳐 위치만 옮겼을 때는 전체로 물러나지 않고 그 자리로 간다(고친 뒤 지도가 전체로 바뀌던 문제).
+  const pointsKey = entries
+    .filter(hasPoint)
+    .map((e) => `${e.id}@${e.lat},${e.lng}`)
+    .join('|');
+  const prevPoints = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const now = new Map(pointsKey ? pointsKey.split('|').map((x) => x.split('@') as [string, string]) : []);
+    const prev = prevPoints.current;
+    prevPoints.current = now;
+    if (!now.size) return;
+    const toLL = (v: string) => v.split(',').map(Number) as L.LatLngTuple;
+    const sameIds = !!prev && prev.size === now.size && [...now.keys()].every((id) => prev.has(id));
+    if (sameIds) {
+      const moved = [...now].filter(([id, v]) => prev!.get(id) !== v);
+      if (moved.length === 1) map.flyTo(toLL(moved[0][1]), Math.max(map.getZoom(), 14), { duration: 0.5 });
+      return;
+    }
+    map.fitBounds(L.latLngBounds([...now.values()].map(toLL)), { padding: [30, 30], maxZoom: 15 });
   }, [pointsKey]);
 
   // 타임라인에서 일정 · 날짜를 고르면 그 자리가 보이게 옮긴다.
@@ -145,6 +186,16 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     const map = mapRef.current;
     if (!map || !selected) return;
     const pts = entriesRef.current.filter((e) => hasPoint(e) && inFocus(e, selected)).map((e) => [e.lat!, e.lng!] as L.LatLngTuple);
+    // ◀ ▶ 로 고른 약속이면 이전 약속 → 그 약속이 함께 보이게
+    if (playId && pts.length === 1) {
+      const ms = drawnRef.current.markers;
+      const i = ms.findIndex((x) => x.s.root.id === playId);
+      if (i > 0) {
+        const prev = ms[i - 1].s.root;
+        map.flyToBounds(L.latLngBounds([[prev.lat!, prev.lng!], pts[0]]), { padding: [50, 50], maxZoom: 15, duration: 0.7 });
+        return;
+      }
+    }
     if (pts.length === 1) {
       // 확대 단계가 바뀌면 그 단계의 지도 조각을 새로 그려야 해서 빈칸이 생긴다. 그래서 지금 단계 그대로이고
       // 가까운 곳(지금 화면을 사방 반 폭씩 넓힌 범위 안)이면 옆으로 밀기만 하고, 먼 곳만 날아간다.
@@ -191,11 +242,27 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
   }, [focusKey]);
 
   return (
-    <div
-      ref={boxRef}
-      className={`${fill ? styles.boxFill : large ? styles.boxLarge : styles.box} ${onPick ? styles.picking : ''}`}
-      role="application"
-      aria-label={onPick ? '플랜 지도. 누르면 그 자리를 위치로 고릅니다.' : '플랜 지도'}
-    />
+    <div className={remote.mapWrap}>
+      <div
+        ref={boxRef}
+        className={`${fill ? styles.boxFill : large ? styles.boxLarge : styles.box} ${onPick ? styles.picking : ''}`}
+        role="application"
+        aria-label={onPick ? '플랜 지도. 누르면 그 자리를 위치로 고릅니다.' : '플랜 지도'}
+      />
+      {/* 지도 리모컨: 손바닥 · 확대 · 축소 · 전체 보기 (+ 지도 바꾸기 · 크게 보기) */}
+      <div className={remote.controls}>
+        {remoteTop}
+        <button className={remote.ctl} title="확대" aria-label="확대" onClick={() => mapRef.current?.zoomIn()}>
+          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-plus" /></svg>
+        </button>
+        <button className={remote.ctl} title="축소" aria-label="축소" onClick={() => mapRef.current?.zoomOut()}>
+          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-minus" /></svg>
+        </button>
+        <button className={remote.ctl} title="전체 보기" aria-label="전체 보기" onClick={fitAll}>
+          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-reset" /></svg>
+        </button>
+        {remoteBottom}
+      </div>
+    </div>
   );
 }

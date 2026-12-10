@@ -1,86 +1,91 @@
 import { Icon } from './Icon';
 import styles from './RightSidebar.module.css';
-import { DATE_MENU, LOCATION_MENU, selId, type MenuNode, type ViewSel } from '../constants/views';
+import { planRange, type Plan } from '../types/plan';
 import { APP_VERSION_DISPLAY } from '../version';
 
-export type PanelView = 'loc' | 'date';
 export type SidePage = 'login' | 'about';
 
 interface Props {
   panelOpen: boolean;
-  panelView: PanelView;
   drawerOpen: boolean;
-  sel: ViewSel;
-  counts: Record<string, number> | null;
+  /** 로그인 전이면 null */
+  plans: Plan[] | null;
+  /** 지금 보고 있는 플랜 */
+  currentPlanId: string | null;
   userInitial: string | null;
   page: SidePage | null;
-  onPanel: (view: PanelView) => void;
+  onTogglePanel: () => void;
   onClosePanel: () => void;
   onCloseDrawer: () => void;
-  onSelect: (sel: ViewSel) => void;
+  onOpenPlan: (id: string) => void;
   onPage: (page: SidePage) => void;
+}
+
+/** YYYY-MM-DD → YY/MM */
+function yyMm(date: string) {
+  return `${date.slice(2, 4)}/${date.slice(5, 7)}`;
 }
 
 /**
  * 오른쪽 사이드바. Common GUI의 레일 + 패널을 좌우로 뒤집어 오른쪽에 둔다.
- * 패널은 같은 데이터를 「위치로 보기」와 「날짜로 보기」 두 가지로 보여 준다.
+ * 패널은 「리스트 보기」 하나: 플랜을 시작 날짜의 역순으로(날짜가 없는 새 플랜이 맨 위).
  */
 export function RightSidebar(p: Props) {
-  const menu = p.panelView === 'loc' ? LOCATION_MENU : DATE_MENU;
-  const current = selId(p.sel);
-
-  const item = (node: MenuNode, depth = 0) => (
-    <li key={node.id}>
-      <button
-        className={`${styles.item} ${current === node.id ? styles.itemOn : ''}`}
-        style={{ paddingLeft: 12 + depth * 18 }}
-        aria-current={current === node.id ? 'true' : undefined}
-        onClick={() => p.onSelect(node.sel)}
-      >
-        <span>{node.label}</span>
-        {p.counts && <span className={styles.count}>{p.counts[node.id] ?? 0}</span>}
-      </button>
-      {node.children && <ul className={styles.list}>{node.children.map((c) => item(c, depth + 1))}</ul>}
-    </li>
-  );
+  const list = (p.plans ?? [])
+    .map((plan) => ({ plan, start: planRange(plan)?.start ?? '' }))
+    .sort((a, b) => {
+      if (!a.start || !b.start) return a.start ? 1 : b.start ? -1 : a.plan.title.localeCompare(b.plan.title);
+      return b.start.localeCompare(a.start) || a.plan.title.localeCompare(b.plan.title);
+    });
 
   return (
     <>
       {p.drawerOpen && <div className={styles.backdrop} onClick={p.onCloseDrawer} />}
-      <aside className={`${styles.sidebar} ${p.drawerOpen ? styles.drawerOpen : ''}`} aria-label="보기">
+      <aside className={`${styles.sidebar} ${p.drawerOpen ? styles.drawerOpen : ''}`} aria-label="리스트 보기">
         <section className={`${styles.panel} ${p.panelOpen ? styles.panelOpen : ''}`}>
           <div className={styles.panelHead}>
-            <strong>{p.panelView === 'loc' ? '위치로 보기' : '날짜로 보기'}</strong>
+            <strong>리스트 보기</strong>
             <button className={styles.iconBtn} aria-label="패널 닫기" title="패널 닫기" onClick={p.onClosePanel}>
               <Icon name="x" />
             </button>
           </div>
           <div className={styles.panelBody}>
-            <ul className={styles.list}>
-              {item({ id: 'all', label: '전체', sel: { kind: 'all' } })}
-              {menu.map((n) => item(n))}
-            </ul>
-            {!p.counts && <p className={styles.hint}>로그인하면 보기마다 일정 수가 나옵니다.</p>}
+            {!p.plans ? (
+              <p className={styles.hint}>로그인하면 플랜 목록이 나옵니다.</p>
+            ) : list.length === 0 ? (
+              <p className={styles.hint}>아직 플랜이 없습니다.</p>
+            ) : (
+              <ul className={styles.list}>
+                {list.map(({ plan, start }) => {
+                  const on = p.currentPlanId === plan.id;
+                  return (
+                    <li key={plan.id}>
+                      <button
+                        className={`${styles.item} ${on ? styles.itemOn : ''}`}
+                        aria-current={on ? 'page' : undefined}
+                        title={plan.title}
+                        onClick={() => p.onOpenPlan(plan.id)}
+                      >
+                        <span className={styles.itemName}>{plan.title || '(제목 없음)'}</span>
+                        {start && <span className={styles.count}>{yyMm(start)}</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
           <div className={styles.panelFoot}>{APP_VERSION_DISPLAY}</div>
         </section>
         <nav className={styles.rail}>
           <div className={styles.railGroup}>
             <button
-              className={`${styles.railBtn} ${p.panelOpen && p.panelView === 'loc' ? styles.railOn : ''}`}
-              title="위치로 보기"
-              aria-label="위치로 보기"
-              onClick={() => p.onPanel('loc')}
+              className={`${styles.railBtn} ${p.panelOpen ? styles.railOn : ''}`}
+              title="리스트 보기"
+              aria-label="리스트 보기"
+              onClick={p.onTogglePanel}
             >
-              <Icon name="pin" size={24} />
-            </button>
-            <button
-              className={`${styles.railBtn} ${p.panelOpen && p.panelView === 'date' ? styles.railOn : ''}`}
-              title="날짜로 보기"
-              aria-label="날짜로 보기"
-              onClick={() => p.onPanel('date')}
-            >
-              <Icon name="cal" size={24} />
+              <Icon name="list" size={24} />
             </button>
           </div>
           <div className={styles.railGroup}>

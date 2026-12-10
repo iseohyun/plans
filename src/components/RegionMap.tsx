@@ -30,6 +30,11 @@ function zoomAt(v: View, factor: number, px: number, py: number): View {
 }
 
 interface Props {
+  /** 끌기 · 휠 · 두 손가락 확대를 받을지(지도 리모컨의 손바닥). 끄면 화면이 그대로 굴러간다 */
+  interactive?: boolean;
+  /** 지도 리모컨 맨 위(손바닥) · 맨 아래(지도 바꾸기 · 크게 보기)에 더할 단추 */
+  remoteTop?: React.ReactNode;
+  remoteBottom?: React.ReactNode;
   /** public/geo 아래 경계 파일 */
   geoUrl: string;
   /** 행정 코드 → 건수 */
@@ -124,7 +129,9 @@ const VISITED_FILL = 'color-mix(in srgb, var(--accent) 22%, var(--surface))';
  * 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기 · ＋/− 버튼으로 확대하고, 끌어서 옮긴다.
  * 선 굵기와 이름 크기는 확대해도 화면에서 같은 크기로 둔다.
  */
-export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId }: Props) {
+export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, interactive = true, remoteTop, remoteBottom }: Props) {
+  const interactiveRef = useRef(interactive);
+  interactiveRef.current = interactive;
   const [features, setFeatures] = useState<GeoFeature[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<GeoFeature | null>(null);
@@ -222,6 +229,7 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
     const svg = svgRef.current;
     if (!svg) return;
     const onWheel = (e: WheelEvent) => {
+      if (!interactiveRef.current) return;
       e.preventDefault();
       const u = toUser(e.clientX, e.clientY);
       if (!u) return;
@@ -233,6 +241,11 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
   }, [hasShapes]);
 
   const onPointerDown = (e: RPointerEvent<SVGSVGElement>) => {
+    // 손바닥이 꺼져 있으면 끌기 · 확대를 받지 않는다(누르기는 그대로)
+    if (!interactive) {
+      moved.current = false;
+      return;
+    }
     if (e.pointerType === 'mouse') {
       if (e.button !== 0) return;
       // 마우스는 하나뿐: 지도 밖에서 뗀 누르기가 남아 있으면 버린다.
@@ -305,6 +318,7 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
     <div className={styles.card}>
       <div className={styles.body}>
         <div className={styles.controls}>
+          {remoteTop}
           <button className={styles.ctl} title="확대" aria-label="확대" onClick={() => zoomBy(1.6)} disabled={view.w <= W / MAX_ZOOM + 0.01}>
             <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-plus" /></svg>
           </button>
@@ -324,15 +338,16 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
                 aria-pressed={showLegend}
                 onClick={() => setShowLegend((v) => !v)}
               >
-                <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-layers" /></svg>
+                <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-info" /></svg>
               </button>
             </>
           )}
+          {remoteBottom}
         </div>
         <svg
           ref={svgRef}
           viewBox={`${view.x} ${view.y} ${view.w} ${(view.w * H) / W}`}
-          className={`${styles.svg} ${dragging ? styles.dragging : ''}`}
+          className={`${styles.svg} ${dragging ? styles.dragging : ''} ${interactive ? '' : styles.still}`}
           role="img"
           aria-label={`${route ? '행정구역 위 이동 경로' : '행정구역별 일정 수'}. 휠이나 두 손가락으로 확대하고 끌어서 옮깁니다.`}
           onPointerDown={onPointerDown}

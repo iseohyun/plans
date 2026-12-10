@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import styles from './HeaderBar.module.css';
-import type { Theme } from '../services/settings';
+import { MAP_APPS, type MapApp, type Theme } from '../services/settings';
+
+/** 지도 앱 고르기 그림: 앱 로고 대신 이름 첫 글자를 앱 색 동그라미에 */
+const MAP_APP_INFO: Record<MapApp, { label: string; mark: string }> = {
+  naver: { label: '네이버 지도', mark: 'N' },
+  kakao: { label: '카카오맵', mark: 'K' },
+  google: { label: '구글 지도', mark: 'G' },
+};
 
 
 const THEMES: { id: Theme; label: string }[] = [
@@ -17,12 +24,17 @@ interface Props {
   onMenu: () => void;
   theme: Theme;
   onTheme: (t: Theme) => void;
+  mapApp: MapApp;
+  onMapApp: (a: MapApp) => void;
   /** 새 플랜 만들기(+). 어느 화면에서나 늘 보인다 */
   onNewPlan: () => void;
   newPlanActive: boolean;
+  /** 편집 모드 켜고 끄기. 주면(플랜 화면) 연필 아이콘이 보인다 */
+  onEdit?: () => void;
+  editActive?: boolean;
 }
 
-export function HeaderBar({ title, onMenu, theme, onTheme, onNewPlan, newPlanActive }: Props) {
+export function HeaderBar({ title, onMenu, theme, onTheme, mapApp, onMapApp, onNewPlan, newPlanActive, onEdit, editActive }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -47,10 +59,8 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onNewPlan, newPlanAct
   return (
     <header className={styles.header}>
       <div className={styles.left}>
-        <span className={styles.title}>{title}</span>
+        <span className={styles.title} title={title}>{title}</span>
       </div>
-      {/* 화면은 하나(지도 · 플랜 목록 · 히스토리를 한 화면에)라 탭이 없다. */}
-      <div className={styles.spacer} />
       <div className={styles.right}>
         <button
           className={`${styles.iconBtn} ${newPlanActive ? styles.iconOn : ''}`}
@@ -61,6 +71,17 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onNewPlan, newPlanAct
         >
           <Icon name="plus" />
         </button>
+        {onEdit && (
+          <button
+            className={`${styles.iconBtn} ${editActive ? styles.iconOn : ''}`}
+            title={editActive ? '편집 끝내기' : '편집'}
+            aria-label={editActive ? '편집 끝내기' : '편집'}
+            aria-pressed={!!editActive}
+            onClick={onEdit}
+          >
+            <Icon name="edit" />
+          </button>
+        )}
         <button className={styles.iconBtn} title="페이지 공유" aria-label="페이지 공유" onClick={share}>
           <Icon name="share" />
         </button>
@@ -94,6 +115,25 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onNewPlan, newPlanAct
                   onClick={() => onTheme(t.id)}
                 >
                   {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {/* 위치를 누르면 열 지도 앱: 고른 것만 진하게, 나머지는 흐리게 */}
+          <div className={styles.setRow}>
+            <span className={styles.setName}>지도 앱</span>
+            <div className={styles.setBtns} role="radiogroup" aria-label="위치를 열 지도 앱">
+              {MAP_APPS.map((a) => (
+                <button
+                  key={a}
+                  role="radio"
+                  aria-checked={mapApp === a}
+                  className={`${styles.mapApp} ${mapApp === a ? styles.mapAppOn : ''}`}
+                  onClick={() => onMapApp(a)}
+                  title={MAP_APP_INFO[a].label}
+                >
+                  <span className={`${styles.mapMark} ${styles[`mark_${a}`]}`} aria-hidden="true">{MAP_APP_INFO[a].mark}</span>
+                  <span className={styles.mapLabel}>{MAP_APP_INFO[a].label}</span>
                 </button>
               ))}
             </div>

@@ -59,3 +59,7 @@
 .stop.now .stopDot { fill: var(--alert); stroke: var(--surface); stroke-width: 3; }
 .stop.now circle { r: 13px; }
 .stop.now .stopLabel { font-weight: 800; }
+/* 손바닥이 꺼져 있으면 지도는 멈춰 있고, 손가락으로 쓸면 화면이 굴러간다 */
+.still { cursor: default; touch-action: pan-y; }
+.controls { z-index: 500; }
+.mapWrap { position: relative; }

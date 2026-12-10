@@ -62,8 +62,21 @@ async function mutateEntries(uid: string, planId: string, change: (entries: Plan
     const snap = await tx.get(ref);
     if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
     const entries = ((snap.data().entries as PlanEntry[] | undefined) ?? []).slice();
-    tx.update(ref, { entries: change(entries).sort(compareEntries), updatedAt: serverTimestamp() });
+    const next = change(entries).sort(compareEntries);
+    checkDocSize({ ...snap.data(), entries: next });
+    tx.update(ref, { entries: next, updatedAt: serverTimestamp() });
   });
+}
+
+/**
+ * Firestore 문서는 1MB까지. 영수증 사진(문서 안에 넣음)이 쌓이면 넘을 수 있어, 쓰기 전에 어림잡아 막는다.
+ * (글자 수 ≒ 바이트, 한글은 더 크지만 사진 data URL이 대부분이라 넉넉히 900KB에서 끊는다)
+ */
+const DOC_LIMIT = 900_000;
+function checkDocSize(data: unknown) {
+  if (JSON.stringify(data).length > DOC_LIMIT) {
+    throw new Error('이 플랜에 저장할 자리가 모자랍니다(문서 1MB). 영수증 사진 몇 장을 빼 주세요.');
+  }
 }
 
 function newId() {

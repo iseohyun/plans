@@ -9,6 +9,8 @@
 .btn:hover { background: var(--active); }
 .btnPrimary { composes: btn; background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .btnPrimary:hover { background: var(--fg); opacity: 0.88; }
+.btnDanger { composes: btn; background: var(--danger); color: var(--on-danger); border-color: var(--danger); font-weight: 700; }
+.btnDanger:hover { background: var(--danger); opacity: 0.88; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 20px; margin-bottom: 16px; }
 .error { color: var(--alert); margin-top: 8px; }
 .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0; }

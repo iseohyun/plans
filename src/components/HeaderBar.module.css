@@ -3,9 +3,9 @@
   height: var(--header-h); display: flex; align-items: center; gap: 12px;
   padding: 0 12px 0 16px; background: var(--sunken); border-bottom: 1px solid var(--line);
 }
-.left { display: flex; align-items: center; min-width: 0; }
-.title { font-weight: 700; white-space: nowrap; }
-.spacer { flex: 1; }
+.left { flex: 1; display: flex; align-items: center; min-width: 0; }
+/* 앱 이름 또는 보고 있는 플랜 이름. 한 줄, 넘치면 말줄임(좁은 폰에서도 보인다) */
+.title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .right { display: flex; align-items: center; gap: 4px; }
 .iconBtn {
   width: 32px; height: 32px; display: grid; place-items: center;
@@ -41,5 +41,20 @@
   font-size: 0.9rem;
 }
 
-@media (max-width: 560px) { .title { display: none; } }
-/* 오른쪽 아이콘이 넷(+ · 공유 · 설정 · 메뉴)이라 좁은 폰에서 탭 세 개가 다 보이도록 탭 좌우 여백을 줄인다 */
+/* 지도 앱 고르기: 고른 것만 진하게, 나머지는 흑백 · 흐리게 */
+.mapApp {
+  display: grid; justify-items: center; gap: 3px; padding: 4px 6px; border: 0; background: transparent;
+  border-radius: var(--r-md); filter: grayscale(1); opacity: 0.4; transition: opacity 0.15s, filter 0.15s;
+}
+.mapApp:hover { opacity: 0.7; }
+.mapAppOn, .mapAppOn:hover { filter: none; opacity: 1; }
+.mapMark {
+  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+  font-weight: 900; font-size: 1.15rem; line-height: 1;
+}
+.mapAppOn .mapMark { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+.mark_naver { background: #03c75a; color: #fff; }
+.mark_kakao { background: #fee500; color: #191919; }
+.mark_google { background: #4285f4; color: #fff; }
+.mapLabel { font-size: 0.72rem; color: var(--fg); white-space: nowrap; }
+.mapAppOn .mapLabel { font-weight: 700; }

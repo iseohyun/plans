@@ -18,6 +18,8 @@ const PROVINCE_NAME: Record<string, string> = Object.fromEntries(PROVINCES);
 /** 시도 짧은 이름(예: 11 → 서울). 모르는 코드면 빈 글자 */
 export const provinceShort = (code?: string) => PROVINCE_NAME[code ?? ''] ?? '';
 const GU_NAME: Record<string, string> = Object.fromEntries(SEOUL_GU);
+/** 서울 자치구 이름(예: 11010 → 종로구). 모르는 코드면 빈 글자 */
+export const seoulGuName = (code?: string) => GU_NAME[code ?? ''] ?? '';
 
 /** 일정의 지역을 짧게: 「서울 강남구」, 「부산」, 「일본」, 「국외」. 위치가 없으면 빈 글자 */
 export function regionLabel(e: { scope?: string; regionCode?: string; sigunguCode?: string; country?: string }) {

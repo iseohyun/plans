@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
-import { RightSidebar, type PanelView, type SidePage } from './components/RightSidebar';
+import { RightSidebar, type SidePage } from './components/RightSidebar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RegionMap } from './components/RegionMap';
 import { OverseasMap } from './components/OverseasMap';
@@ -12,9 +12,9 @@ import { AboutPage } from './components/AboutPage';
 import { useAuthUser, usePlans } from './services/hooks';
 import { applyTheme, loadSettings, saveSettings, type Settings } from './services/settings';
 import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
-import { compareEntries, type EntryRow } from './types/plan';
+import { compareEntries, defaultPlan, type EntryRow } from './types/plan';
 import {
-  DATE_MENU, LOCATION_MENU, SEOUL_CODE, YEARS, matchesSel, parseSel, selId, selLabel, type MenuNode, type ViewSel,
+  SEOUL_CODE, YEARS, matchesSel, parseSel, selId, selLabel, type ViewSel,
 } from './constants/views';
 import page from './components/Page.module.css';
 import styles from './App.module.css';
@@ -47,10 +47,14 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [route, setRoute] = useState<Route>(() => readHash({ kind: 'all' }));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  /** 플랜 화면의 편집 모드(헤더의 연필). 아니면 읽기만. 다른 화면 · 다른 플랜으로 가면 끈다 */
+  const [editMode, setEditMode] = useState(false);
   /** 플랜 목록에서 펼친 플랜. 지도는 그 플랜의 구역을 굵게 보인다 */
   const [openId, setOpenId] = useState<string | null>(null);
   const { user, ready } = useAuthUser();
   const { plans, error, loaded } = usePlans(user?.uid ?? null);
+  /** 주소 없이(#…) 들어왔으면 플랜을 다 읽은 뒤 기본 플랜(진행 중 · 가장 가까운)을 연다. 한 번만 */
+  const landing = useRef(!location.hash.replace(/^#/, ''));
 
   useEffect(() => applyTheme(settings.theme), [settings.theme]);
   useEffect(() => saveSettings(settings), [settings]);
@@ -79,7 +83,17 @@ export default function App() {
     else location.hash = hash;
   };
 
-  // 모든 플랜의 일정을 한 줄로. 지도 · 히스토리 · 사이드바의 수는 이것으로 센다.
+  useEffect(() => {
+    if (!landing.current || !user || !loaded) return;
+    landing.current = false;
+    if (location.hash.replace(/^#/, '')) return; // 그새 다른 화면으로 갔으면 그대로
+    const p = defaultPlan(plans);
+    if (p) openPlan(p.id, true);
+  }, [user, loaded, plans]);
+
+  useEffect(() => setEditMode(false), [route.page, route.planId]);
+
+  // 모든 플랜의 일정을 한 줄로. 지도 · 히스토리는 이것으로 센다.
   const rows = useMemo<EntryRow[]>(
     () =>
       plans
@@ -87,26 +101,10 @@ export default function App() {
         .sort(compareEntries),
     [plans],
   );
+  /** 보고 있는 플랜(플랜 화면일 때만) */
+  const currentPlan = user && route.page === 'plan' ? plans.find((p) => p.id === route.planId) : undefined;
   const visible = useMemo(() => rows.filter((r) => matchesSel(r, route.sel)), [rows, route.sel]);
 
-  // 사이드바 메뉴마다 일정 수 (로그인 전에는 숨김)
-  const counts = useMemo(() => {
-    if (!user) return null;
-    const out: Record<string, number> = { all: rows.length };
-    const walk = (nodes: MenuNode[]) =>
-      nodes.forEach((n) => {
-        out[n.id] = rows.filter((r) => matchesSel(r, n.sel)).length;
-        if (n.children) walk(n.children);
-      });
-    walk(LOCATION_MENU);
-    walk(DATE_MENU);
-    return out;
-  }, [user, rows]);
-
-
-  const openPanel = (view: PanelView) => {
-    setSettings((s) => ({ ...s, panelView: view, panelOpen: s.panelOpen && s.panelView === view ? false : true }));
-  };
   const toggleMenu = () => {
     if (window.matchMedia('(max-width: 960px)').matches) setDrawerOpen((v) => !v);
     else setSettings((s) => ({ ...s, panelOpen: !s.panelOpen }));
@@ -135,6 +133,7 @@ export default function App() {
             plans={plans}
             planId={route.planId}
             loaded={loaded}
+            editMode={editMode}
             onOpen={openPlan}
             onBack={() => go('home')}
           />
@@ -174,15 +173,19 @@ export default function App() {
       <div className={styles.shell}>
         <div className={styles.column}>
           <HeaderBar
-            title="Plans"
+            title={currentPlan?.title || 'Plans'}
             onMenu={toggleMenu}
             theme={settings.theme}
             onTheme={(theme) => setSettings((s) => ({ ...s, theme }))}
+            mapApp={settings.mapApp}
+            onMapApp={(mapApp) => setSettings((s) => ({ ...s, mapApp }))}
             onNewPlan={() => {
               setDrawerOpen(false);
               openPlan('new');
             }}
             newPlanActive={route.page === 'plan' && route.planId === 'new'}
+            onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
+            editActive={editMode}
           />
           <main className={styles.main}>
             <div className={styles.content}>
@@ -192,18 +195,17 @@ export default function App() {
         </div>
         <RightSidebar
           panelOpen={settings.panelOpen}
-          panelView={settings.panelView}
           drawerOpen={drawerOpen}
-          sel={route.sel}
-          counts={counts}
+          plans={user ? plans : null}
+          currentPlanId={route.page === 'plan' ? route.planId : null}
           userInitial={user ? (user.displayName || user.email || '?').slice(0, 1).toUpperCase() : null}
           page={route.page === 'login' || route.page === 'about' ? route.page : null}
-          onPanel={openPanel}
+          onTogglePanel={() => setSettings((s) => ({ ...s, panelOpen: !s.panelOpen }))}
           onClosePanel={() => setSettings((s) => ({ ...s, panelOpen: false }))}
           onCloseDrawer={() => setDrawerOpen(false)}
-          onSelect={(sel) => {
+          onOpenPlan={(id) => {
             setDrawerOpen(false);
-            go('home', sel);
+            openPlan(id);
           }}
           onPage={(p) => {
             setDrawerOpen(false);

@@ -77,6 +77,8 @@
   color-scheme: dark;
 }
 :root { --alert: #d32f2f; }
+/* 되돌릴 수 없는 일(플랜 삭제) 버튼. 테마와 상관없이 늘 빨강 */
+:root { --danger: #d32f2f; --on-danger: #fff; }
 :root[data-skin="gray"] { --alert: #1f1f1f; }
 
 /* plans 앱이 얹는 강조색. 지도와 히스토리 그래프의 진하기에만 쓴다. */

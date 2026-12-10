@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPlan, deletePlan, describeError, removeEntry, removeStay, renamePlan, saveEntry, saveStay } from '../services/planStore';
 import type { GeoResult } from '../services/geocode';
-import { hasPoint, type EntryInput, type Plan, type PlanEntry, type Stay } from '../types/plan';
+import { MEAL_LABEL, hasPoint, mealAt, type EntryInput, type Plan, type PlanEntry, type Stay } from '../types/plan';
 import { PROVINCES_GEO } from '../services/geo';
 import { EntryForm, emptyDraft, resolveRegion, type Draft } from './EntryForm';
 import { PlanMap, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
+import { StayView } from './StayView';
+import { TransportForm, emptyTransport, transportDraftFrom, transportInputFrom, type TransportDraft } from './TransportForm';
+import { TransportView } from './TransportView';
 import { StayForm, emptyStay, stayDraftFrom, stayInputFrom, type StayDraft } from './StayForm';
 import { PlanTimeline } from './PlanTimeline';
 import { RegionMap, type RouteStop } from './RegionMap';
 import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus } from './planFocus';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
+import remote from './RegionMap.module.css';
 
 /**
  * 행정경계 지도에 그릴 이동 경로: 국내 약속(이어진 일정은 한 약속)을 차례대로.
@@ -39,23 +43,8 @@ function routeOf(entries: PlanEntry[], focus: Focus): RouteStop[] {
 
 /** 하루를 ms로 */
 const DAY_MS = 86_400_000;
-/** 재생할 때 약속 하나를 보여 주는 시간(ms) */
+/** 지도 위 글이 바뀌는 빠르기(ms) */
 const STEP_MS = 2200;
-
-/** 재생 빠르기(배) */
-type Speed = 1 | 2 | 4;
-
-/**
- * 재생 버튼 한 번 누를 때마다: 멈춤 → 재생(1배) → 2배 → 4배 → 멈춤 …
- * 버튼에는 누르면 될 다음 상태를 보인다(▶ → x2 → x4 → ⏸ → ▶).
- */
-function nextPlay(p: { idx: number; paused: boolean; speed: Speed } | null) {
-  if (!p) return { idx: 0, paused: false, speed: 1 as Speed };
-  if (p.paused) return { ...p, paused: false, speed: 1 as Speed };
-  if (p.speed === 1) return { ...p, speed: 2 as Speed };
-  if (p.speed === 2) return { ...p, speed: 4 as Speed };
-  return { ...p, paused: true };
-}
 
 /** 지도 위 줄의 기본 글: 「12/11(금) ~ 12/15(화) [5일]」 */
 function rangeText(first?: string, last?: string) {
@@ -71,11 +60,13 @@ interface Props {
   planId: string;
   /** 플랜 목록을 한 번이라도 받았는지 */
   loaded: boolean;
+  /** 편집 모드(헤더의 연필). 아니면 읽기만 */
+  editMode: boolean;
   onOpen: (planId: string, replace?: boolean) => void;
   onBack: () => void;
 }
 
-export function PlanPage({ uid, plans, planId, loaded, onOpen, onBack }: Props) {
+export function PlanPage({ uid, plans, planId, loaded, editMode, onOpen, onBack }: Props) {
   if (planId === 'new') return <NewPlan uid={uid} onCreated={(id) => onOpen(id, true)} />;
   const plan = plans.find((p) => p.id === planId);
   if (!plan) {
@@ -89,7 +80,7 @@ export function PlanPage({ uid, plans, planId, loaded, onOpen, onBack }: Props) 
       <p className={page.muted}>불러오는 중…</p>
     );
   }
-  return <PlanEditor key={plan.id} uid={uid} plan={plan} onBack={onBack} />;
+  return <PlanEditor key={plan.id} uid={uid} plan={plan} editMode={editMode} onBack={onBack} />;
 }
 
 /** 헤더의 + 로 여는 화면: 플랜 제목만 받아 만든다. 일정은 만든 뒤에 넣는다. */
@@ -144,6 +135,10 @@ function draftFrom(e: PlanEntry): Draft {
     date: e.date,
     time: e.time ?? '',
     place: e.place ?? '',
+    area: e.area ?? '',
+    meal: e.meal ?? '',
+    moveMin: e.move?.min != null ? String(e.move.min) : '',
+    moveBy: e.move?.by ?? '',
     address: e.address ?? '',
     point: hasPoint(e) ? { lat: e.lat, lng: e.lng } : null,
     country: e.country,
@@ -154,45 +149,68 @@ function draftFrom(e: PlanEntry): Draft {
 type MapMode = 'street' | 'region';
 
 /**
- * 플랜 한 개. 왼쪽은 타임라인, 오른쪽 위에는 + (일정 상자)와 지도 아이콘.
- * 일정 상자를 열면 오른쪽 지도가 아래로 밀린다. 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 따로 넓은 칸에 그린다.
+ * 플랜 한 개. 위에서부터 타임라인 → (열린 상자) → 지도를 상자로 묶지 않고 화면 너비 그대로 쌓는다.
+ * 평소에는 읽기만: 숙박 줄을 누르면 예약 내용을 본다. 헤더의 연필(편집 모드)에서만
+ * 제목 고치기(맨 위) · 일정 넣기(+) · 고치기 · 지우기 · 숙박 넣기/고치기 · 플랜 삭제(맨 아래 빨간 버튼).
+ * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도를 더 높게 그린다.
  * 타임라인 · 지도에서 일정이나 날짜에 마우스를 올리거나 고르면 양쪽에서 같이 진하게 보인다.
  */
-function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: () => void }) {
+function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; editMode: boolean; onBack: () => void }) {
   const [title, setTitle] = useState(plan.title);
   const [titleBusy, setTitleBusy] = useState(false);
   const lastDate = plan.entries[plan.entries.length - 1]?.date ?? '';
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(lastDate));
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [formOpen, setFormOpen] = useState(plan.entries.length === 0);
-  const [showMap, setShowMap] = useState(true);
+  const [formOpen, setFormOpen] = useState(false);
   const [mapLarge, setMapLarge] = useState(false);
   const [mapMode, setMapMode] = useState<MapMode>('region');
+  /** 지도 리모컨의 손바닥: 켜져 있을 때만 지도를 끌고 확대한다(기본은 멈춤, 화면 굴리기가 먼저) */
+  const [mapMove, setMapMove] = useState(false);
   const [hover, setHover] = useState<Focus>(null);
   const [selected, setSelected] = useState<Focus>(null);
   const [focusKey, setFocusKey] = useState(0);
-  /** 지도 재생: 위치 있는 약속을 차례로 붉게 보인다. idx는 그 약속들 중의 차례 */
-  const [play, setPlay] = useState<{ idx: number; paused: boolean; speed: Speed } | null>(null);
+  /** 지도의 ◀ ▶ 로 고른 약속(위치 있는 약속들 중의 차례). 이전 약속 → 이 약속 구간을 지도에 보인다 */
+  const [step, setStep] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 숙박 상자: id가 null이면 새 숙박 */
   const [stayForm, setStayForm] = useState<{ id: string | null; draft: StayDraft } | null>(null);
   const [stayBusy, setStayBusy] = useState(false);
   const [stayError, setStayError] = useState<string | null>(null);
+  /** 교통편 상자: id가 null이면 새 교통편 */
+  const [trForm, setTrForm] = useState<{ id: string | null; draft: TransportDraft } | null>(null);
+  const [trBusy, setTrBusy] = useState(false);
+  const [trError, setTrError] = useState<string | null>(null);
+  /** 읽기 모드에서 연 교통편 서랍 */
+  const [trViewId, setTrViewId] = useState<string | null>(null);
+  const trView = trViewId ? plan.entries.find((e) => e.id === trViewId && e.transport) ?? null : null;
+  const closeTrView = useCallback(() => setTrViewId(null), []);
+  /** 읽기 모드에서 펼친 숙박 예약 */
+  const [stayViewId, setStayViewId] = useState<string | null>(null);
+  const stayView = stayViewId ? plan.stays.find((x) => x.id === stayViewId) ?? null : null;
   const playStops = stopsOf(plan.entries).filter((s) => hasPoint(s.root));
-  const playStop = play ? playStops[Math.min(play.idx, playStops.length - 1)] : undefined;
-  // 재생 중에는 지금 약속만 강조한다(마우스를 올려도 바뀌지 않게).
+  const playStop = step != null ? playStops[Math.min(step, playStops.length - 1)] : undefined;
+  // ◀ ▶ 로 고른 동안에는 그 약속만 강조한다(마우스를 올려도 바뀌지 않게).
   const focus: Focus = playStop ? { kind: 'entry', id: playStop.root.id } : (hover ?? selected);
-
-  // 재생: 약속마다 STEP_MS 뒤 다음으로, 마지막 다음에는 끝내고 기간 글로 돌아간다.
+  // 타임라인 · 지도에서 다른 것을 고르면 ◀ ▶ 고르기를 푼다.
   useEffect(() => {
-    if (!play || play.paused) return;
-    const t = window.setTimeout(
-      () => setPlay((p) => (!p ? p : p.idx + 1 >= playStops.length ? null : { ...p, idx: p.idx + 1 })),
-      STEP_MS / play.speed,
-    );
-    return () => window.clearTimeout(t);
-  }, [play, playStops.length]);
+    if (step == null) return;
+    const id = playStops[step]?.root.id;
+    if (!id || selected?.kind !== 'entry' || selected.id !== id) setStep(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+  /** ◀(-1) ▶(+1): 고른 일정(없으면 처음 · 끝)에서 앞뒤 약속으로. 타임라인에서도 그 약속이 골라진다 */
+  const stepBy = (d: 1 | -1) => {
+    if (!playStops.length) return;
+    let cur = step;
+    if (cur == null && selected?.kind === 'entry') {
+      const i = playStops.findIndex((s) => s.members.some((x) => x.id === selected.id));
+      if (i >= 0) cur = i;
+    }
+    const next = cur == null ? (d > 0 ? 0 : playStops.length - 1) : Math.max(0, Math.min(playStops.length - 1, cur + d));
+    setStep(next);
+    setSelected({ kind: 'entry', id: playStops[next].root.id });
+  };
 
   // 다른 기기에서 제목을 바꾸면 따라간다.
   useEffect(() => setTitle(plan.title), [plan.title]);
@@ -200,6 +218,19 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
   useEffect(() => {
     if (selected?.kind === 'entry' && !plan.entries.some((e) => e.id === selected.id)) setSelected(null);
   }, [plan.entries, selected]);
+
+  // 편집 모드를 켜고 끌 때 열린 상자를 모두 닫는다(읽기 ↔ 편집이 섞이지 않게).
+  useEffect(() => {
+    setFormOpen(false);
+    setEditingId(null);
+    setStayForm(null);
+    setStayViewId(null);
+    setTrForm(null);
+    setTrViewId(null);
+    setError(null);
+    setTitle(plan.title);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editMode]);
 
   const first = plan.entries[0]?.date;
   const last = plan.entries[plan.entries.length - 1]?.date;
@@ -231,7 +262,6 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
 
   /** 위치를 고르려면 거리 지도가 보여야 한다. */
   const revealStreetMap = () => {
-    setShowMap(true);
     setMapMode('street');
   };
 
@@ -245,6 +275,7 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
   const openNew = () => {
     if (formOpen && !editingId) return setFormOpen(false);
     setStayForm(null);
+    setTrForm(null);
     setFormReveal((n) => n + 1);
     setEditingId(null);
     setDraft(emptyDraft(draft.date || lastDate));
@@ -291,7 +322,9 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
   };
 
   const startEdit = (e: PlanEntry) => {
+    if (e.transport) return openTransport(e.id, transportDraftFrom(e));
     setStayForm(null);
+    setTrForm(null);
     setEditingId(e.id);
     setFormReveal((n) => n + 1);
     setDraft(draftFrom(e));
@@ -314,6 +347,11 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
         date: draft.date,
         time: draft.time || undefined,
         place: draft.place.trim() || undefined,
+        area: draft.area.trim() || undefined,
+        meal: draft.meal || undefined,
+        move: draft.moveMin.trim() || draft.moveBy.trim()
+          ? { ...(draft.moveMin.trim() ? { min: Number(draft.moveMin) } : {}), ...(draft.moveBy.trim() ? { by: draft.moveBy.trim() } : {}) }
+          : undefined,
         address: draft.address.trim() || undefined,
         lat: p ? round6(p.lat) : undefined,
         lng: p ? round6(p.lng) : undefined,
@@ -345,12 +383,73 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
     }
   };
 
+  /** 읽기 모드: 숙박 예약을 아래 서랍으로 */
+  const viewStay = (st: Stay) => setStayViewId(st.id);
+  const closeStayView = useCallback(() => setStayViewId(null), []);
+
   /** 숙박 상자 열기(일정 상자는 닫는다). 좁은 화면에서는 상자로 굴려 보인다 */
   const openStay = (id: string | null, draft: StayDraft) => {
     if (formOpen) closeForm();
+    setTrForm(null);
     setStayError(null);
     setStayForm({ id, draft });
     setFormReveal((n) => n + 1);
+  };
+
+  /** 읽기 모드의 연필 → 「식사 넣기」: 고른 일정과 같은 날, 한 시간 뒤(끼니는 그 시각에 맞춰) */
+  const addMealAfter = (after: PlanEntry) => {
+    setStayForm(null);
+    setTrForm(null);
+    setEditingId(null);
+    setSelected(null);
+    let time = '';
+    if (after.time) {
+      const [h, m] = after.time.split(':').map(Number);
+      time = `${String(Math.min(23, h + 1)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+    const meal = mealAt(time || undefined);
+    setDraft({ ...emptyDraft(after.date), time, meal, name: MEAL_LABEL[meal] });
+    setError(null);
+    setFormOpen(true);
+    setFormReveal((n) => n + 1);
+    revealStreetMap();
+  };
+
+  /** 교통편 상자 열기(일정 · 숙박 상자는 닫는다) */
+  const openTransport = (id: string | null, draft: TransportDraft) => {
+    if (formOpen) closeForm();
+    setStayForm(null);
+    setTrError(null);
+    setTrForm({ id, draft });
+    setFormReveal((n) => n + 1);
+  };
+  /** 새 교통편: 날짜는 플랜의 첫날(가는 편이 보통 맨 앞) */
+  const newTransport = () => {
+    if (trForm && !trForm.id) return setTrForm(null);
+    openTransport(null, emptyTransport(first ?? ''));
+  };
+
+  const submitTransport = async () => {
+    if (!trForm) return;
+    setTrError(null);
+    let input;
+    try {
+      input = transportInputFrom(trForm.draft);
+    } catch (err) {
+      return setTrError((err as Error).message);
+    }
+    setTrBusy(true);
+    try {
+      // 교통편 상자에는 「여기까지 이동」 칸이 없으므로 있던 값을 지킨다
+      const old = trForm.id ? plan.entries.find((x) => x.id === trForm.id) : undefined;
+      await saveEntry(uid, plan.id, old?.move ? { ...input, move: old.move } : input, trForm.id ?? undefined);
+      setTrForm(null);
+    } catch (err) {
+      console.error('[plans] 교통편 저장 실패', err);
+      setTrError(`저장하지 못했습니다: ${describeError(err)}`);
+    } finally {
+      setTrBusy(false);
+    }
   };
 
   const submitStay = async () => {
@@ -396,59 +495,47 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
     const marked = plan.entries.filter((e) => inFocus(e, focus) && e.regionCode).map((e) => e.regionCode!);
     const overseas = plan.entries.filter((e) => e.scope === 'overseas').length;
     const route = routeOf(plan.entries, focus);
+    // 지도 리모컨에 더하는 단추: 손바닥(켜져 있을 때만 끌기 · 확대), 지도 바꾸기, 크게 보기
+    const handBtn = (
+      <button className={`${remote.ctl} ${mapMove ? remote.ctlOn : ''}`} onClick={() => setMapMove((v) => !v)}
+        aria-pressed={mapMove} title={mapMove ? '지도 고정하기' : '지도 움직이기(끌기 · 확대)'} aria-label="지도 움직이기">
+        <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-hand" /></svg>
+      </button>
+    );
+    const remoteBottom = (
+      <>
+        <span className={remote.ctlSep} aria-hidden="true" />
+        <button className={remote.ctl} onClick={() => setMapMode((m) => (m === 'street' ? 'region' : 'street'))}
+          title={mapMode === 'street' ? '행정경계로 바꾸기' : '거리 지도로 바꾸기'}
+          aria-label={mapMode === 'street' ? '지도: 거리 지도. 누르면 행정경계' : '지도: 행정경계. 누르면 거리 지도'}>
+          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-layers" /></svg>
+        </button>
+        <button className={`${remote.ctl} ${large ? remote.ctlOn : ''}`} onClick={() => setMapLarge((v) => !v)}
+          title={large ? '작게 보기' : '크게 보기'} aria-label={large ? '지도 작게 보기' : '지도 크게 보기'} aria-pressed={large}>
+          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-frame" /></svg>
+        </button>
+      </>
+    );
     return (
       <div className={styles.mapCard}>
+        {/* 지도 위 줄: 왼쪽 기간(또는 고른 일정의 날짜 · 이름), 오른쪽 ◀ ▶ */}
         <div className={styles.mapBar}>
-          <div className={styles.seg} role="group" aria-label="지도 종류">
-            <button className={mapMode === 'street' ? styles.segOn : ''} aria-pressed={mapMode === 'street'} onClick={() => setMapMode('street')}>
-              거리 지도
-            </button>
-            <button className={mapMode === 'region' ? styles.segOn : ''} aria-pressed={mapMode === 'region'} onClick={() => setMapMode('region')}>
-              행정경계
-            </button>
-          </div>
+          <PrismText
+            stepMs={STEP_MS}
+            text={playStop ? `${dayLabel(playStop.root.date)}${playStop.root.time ? ` ${playStop.root.time}` : ''} ${playStop.root.name}` : rangeText(first, last)}
+            label={playStop ? '고른 일정' : '일정 기간'}
+          />
           <div className={styles.tools}>
-          {play && (
-            <button className={styles.iconBtn} onClick={() => setPlay(null)} title="재생 끝내기" aria-label="재생 끝내기">
-              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-stop" /></svg>
+            <button className={styles.iconBtn} onClick={() => stepBy(-1)} disabled={!playStops.length || step === 0}
+              title="이전 일정" aria-label="이전 일정">
+              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-chevl" /></svg>
             </button>
-          )}
-          {(() => {
-            const running = play && !play.paused;
-            const now = !play ? '멈춤' : play.paused ? '일시정지' : `${play.speed}배 재생 중`;
-            const next = !running ? '재생' : play.speed === 1 ? '2배로' : play.speed === 2 ? '4배로' : '일시정지';
-            return (
-              <button
-                className={`${styles.iconBtn} ${running ? styles.iconOn : ''}`}
-                onClick={() => setPlay(nextPlay)}
-                disabled={!playStops.length}
-                title={`${now} · 누르면 ${next}`}
-                aria-label={`일정 재생: ${now}. 누르면 ${next}`}
-              >
-                {running && play.speed < 4 ? (
-                  <span className={styles.speed}>x{play.speed * 2}</span>
-                ) : (
-                  <svg className="ico" aria-hidden="true"><use href={`/icons.svg#${running ? 'i-pause' : 'i-play'}`} /></svg>
-                )}
-              </button>
-            );
-          })()}
-          <button
-            className={styles.iconBtn}
-            onClick={() => setMapLarge((v) => !v)}
-            title={large ? '작게 보기' : '크게 보기'}
-            aria-label={large ? '지도 작게 보기' : '지도 크게 보기'}
-            aria-pressed={large}
-          >
-            <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-frame" /></svg>
-          </button>
+            <button className={styles.iconBtn} onClick={() => stepBy(1)} disabled={!playStops.length || step === playStops.length - 1}
+              title="다음 일정" aria-label="다음 일정">
+              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-chevr" /></svg>
+            </button>
           </div>
         </div>
-        <PrismText
-          stepMs={play ? STEP_MS / play.speed : STEP_MS}
-          text={playStop ? `${dayLabel(playStop.root.date)} ${playStop.root.name}` : rangeText(first, last)}
-          label={playStop ? '재생 중인 약속' : '일정 기간'}
-        />
         {mapMode === 'street' ? (
           <PlanMap
             entries={plan.entries}
@@ -461,6 +548,9 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
             onSelect={select}
             large={large}
             playId={playStop?.root.id ?? null}
+            interactive={mapMove}
+            remoteTop={handBtn}
+            remoteBottom={remoteBottom}
           />
         ) : (
           <div className={styles.regionWrap}>
@@ -469,10 +559,13 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
               counts={counts}
               marked={marked}
               route={route}
-              focused={!!focus && !play}
+              focused={!!focus && step == null}
               playId={playStop?.root.id ?? null}
               onRouteHover={(id) => setHover(id ? { kind: 'entry', id } : null)}
               onRouteSelect={(id) => select({ kind: 'entry', id })}
+              interactive={mapMove}
+              remoteTop={handBtn}
+              remoteBottom={remoteBottom}
             />
             {formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
             {overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
@@ -482,112 +575,141 @@ function PlanEditor({ uid, plan, onBack }: { uid: string; plan: Plan; onBack: ()
     );
   };
 
-  const sideOpen = formOpen || !!stayForm || (showMap && !mapLarge);
-
   return (
-    <div>
-      <div className={styles.titleBar}>
-        <button className={styles.back} onClick={onBack} title="목록으로" aria-label="목록으로">
-          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-back" /></svg>
-        </button>
-        <input
-          className={styles.titleInput}
-          value={title}
-          maxLength={200}
-          aria-label="플랜 제목"
-          onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && saveTitle()}
-        />
-        {title.trim() !== plan.title && (
-          <button className={page.btn} onClick={saveTitle} disabled={titleBusy || !title.trim()}>제목 저장</button>
-        )}
-        <button className={page.btn} onClick={removePlan}>플랜 지우기</button>
-      </div>
-      <p className={page.muted}>
-        {first ? `${first}${last && last !== first ? ` ~ ${last}` : ''} · ` : ''}일정 {plan.entries.length}개
-      </p>
+    <div className={styles.plan}>
+      {editMode && (
+        <div className={styles.editTitle}>
+          <input
+            value={title}
+            maxLength={200}
+            aria-label="플랜 제목"
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && saveTitle()}
+          />
+          {title.trim() !== plan.title && (
+            <button className={page.btn} onClick={saveTitle} disabled={titleBusy || !title.trim()}>제목 저장</button>
+          )}
+        </div>
+      )}
       {error && !formOpen && <p className={page.error}>{error}</p>}
 
-      {showMap && mapLarge && <div className={styles.bigMap}>{mapCard(true)}</div>}
-
-      <div className={`${styles.layout} ${sideOpen ? styles.layoutSide : ''}`}>
-        <section className={styles.timelineCard} aria-label="타임라인">
+      <section className={styles.timeline} aria-label="타임라인">
+        {/* 제목 글 · 지도 숨기기 없이 바로 타임라인. 편집 모드에서만 오른쪽에 + (새 일정) */}
+        {editMode && (
           <div className={styles.cardBar}>
-            <h3 className={styles.cardTitle}>타임라인</h3>
+            <span />
             <div className={styles.tools}>
-              <button
-                className={`${styles.iconBtn} ${formOpen && !editingId ? styles.iconOn : ''}`}
-                onClick={openNew}
-                title="새 일정 넣기"
-                aria-label="새 일정 넣기"
-                aria-pressed={formOpen && !editingId}
-              >
-                <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-plus" /></svg>
-              </button>
-              <button
-                className={`${styles.iconBtn} ${showMap ? styles.iconOn : ''}`}
-                onClick={() => setShowMap((v) => !v)}
-                title={showMap ? '지도 숨기기' : '지도 보기'}
-                aria-label={showMap ? '지도 숨기기' : '지도 보기'}
-                aria-pressed={showMap}
-              >
-                <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-map" /></svg>
-              </button>
+            <button
+              className={`${page.btn} ${styles.smallBtn} ${trForm && !trForm.id ? styles.iconOn : ''}`}
+              onClick={newTransport}
+              title="교통편(비행기 · 기차 · 버스) 넣기"
+              aria-pressed={!!trForm && !trForm.id}
+            >
+              + 교통편
+            </button>
+            <button
+              className={`${styles.iconBtn} ${formOpen && !editingId ? styles.iconOn : ''}`}
+              onClick={openNew}
+              title="새 일정 넣기"
+              aria-label="새 일정 넣기"
+              aria-pressed={formOpen && !editingId}
+            >
+              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-plus" /></svg>
+            </button>
             </div>
           </div>
-          <PlanTimeline
-            entries={plan.entries}
-            focus={focus}
-            selected={selected}
-            editingId={editingId}
-            onHover={setHover}
-            onSelect={setSelected}
-            onEdit={startEdit}
-            onRemove={remove}
-            stays={plan.stays}
-            editingStayId={stayForm?.id ?? null}
-            onNewStay={(checkIn, checkOut) => openStay(null, emptyStay(checkIn, checkOut))}
-            onEditStay={(st) => openStay(st.id, stayDraftFrom(st))}
-          />
-        </section>
-
-        {sideOpen && (
-          <aside className={styles.side}>
-            {formOpen && (
-              <div ref={formRef} className={styles.formWrap}>
-              <EntryForm
-                draft={draft}
-                onChange={setDraft}
-                onChooseResult={onChooseResult}
-                editing={editingId !== null}
-                busy={busy}
-                error={error}
-                onSubmit={submit}
-                onClose={closeForm}
-              />
-              </div>
-            )}
-            {stayForm && (
-              <div ref={formRef} className={styles.formWrap}>
-                <StayForm
-                  draft={stayForm.draft}
-                  onChange={(d) => setStayForm((f) => (f ? { ...f, draft: d } : f))}
-                  editing={stayForm.id !== null}
-                  busy={stayBusy}
-                  error={stayError}
-                  onSubmit={submitStay}
-                  onRemove={() => {
-                    const st = plan.stays.find((x) => x.id === stayForm.id);
-                    if (st) void deleteStay(st);
-                  }}
-                  onClose={() => setStayForm(null)}
-                />
-              </div>
-            )}
-            {showMap && !mapLarge && mapCard(false)}
-          </aside>
         )}
-      </div>
+        <PlanTimeline
+          entries={plan.entries}
+          focus={focus}
+          selected={selected}
+          editingId={editingId ?? trForm?.id ?? null}
+          onHover={setHover}
+          onSelect={setSelected}
+          onEdit={startEdit}
+          onRemove={remove}
+          stays={plan.stays}
+          editingStayId={stayForm?.id ?? stayView?.id ?? null}
+          onNewStay={(checkIn, checkOut) => openStay(null, emptyStay(checkIn, checkOut))}
+          onEditStay={(st) => (editMode ? openStay(st.id, stayDraftFrom(st)) : viewStay(st))}
+          editable={editMode}
+          onOpenTransport={(e) => setTrViewId(e.id)}
+          onAddMeal={addMealAfter}
+        />
+      </section>
+
+      {formOpen && (
+        <div ref={formRef} className={styles.formWrap}>
+          <EntryForm
+            draft={draft}
+            onChange={setDraft}
+            onChooseResult={onChooseResult}
+            editing={editingId !== null}
+            busy={busy}
+            error={error}
+            onSubmit={submit}
+            onClose={closeForm}
+          />
+        </div>
+      )}
+      {stayForm && (
+        <div ref={formRef} className={styles.formWrap}>
+          <StayForm
+            draft={stayForm.draft}
+            onChange={(d) => setStayForm((f) => (f ? { ...f, draft: d } : f))}
+            editing={stayForm.id !== null}
+            busy={stayBusy}
+            error={stayError}
+            onSubmit={submitStay}
+            onRemove={() => {
+              const st = plan.stays.find((x) => x.id === stayForm.id);
+              if (st) void deleteStay(st);
+            }}
+            onClose={() => setStayForm(null)}
+          />
+        </div>
+      )}
+      {trForm && (
+        <div ref={formRef} className={styles.formWrap}>
+          <TransportForm
+            draft={trForm.draft}
+            onChange={(d) => setTrForm((f) => (f ? { ...f, draft: d } : f))}
+            editing={trForm.id !== null}
+            busy={trBusy}
+            error={trError}
+            onSubmit={submitTransport}
+            onClose={() => setTrForm(null)}
+          />
+        </div>
+      )}
+      {stayView && (
+        <StayView
+          stay={stayView}
+          onClose={closeStayView}
+          onEdit={() => {
+            setStayViewId(null);
+            openStay(stayView.id, stayDraftFrom(stayView));
+          }}
+        />
+      )}
+      {trView && (
+        <TransportView
+          entry={trView}
+          onClose={closeTrView}
+          onEdit={() => {
+            setTrViewId(null);
+            openTransport(trView.id, transportDraftFrom(trView));
+          }}
+        />
+      )}
+
+      {mapCard(mapLarge)}
+
+      {editMode && (
+        <div className={styles.dangerZone}>
+          <button className={page.btnDanger} onClick={removePlan}>플랜 삭제</button>
+        </div>
+      )}
     </div>
   );
 }

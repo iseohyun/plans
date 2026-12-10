@@ -1,5 +1,5 @@
-import { provinceShort } from '../constants/regions';
-import { hasPoint, type PlanEntry } from '../types/plan';
+import { provinceShort, seoulGuName } from '../constants/regions';
+import { hasPoint, type PlanEntry, type Stay } from '../types/plan';
 
 /**
  * 플랜 화면에서 강조할 대상: 일정 하나, 또는 하루.
@@ -15,11 +15,140 @@ export function inFocus(e: PlanEntry, f: Focus) {
 export const sameFocus = (a: Focus, b: Focus) =>
   a === b || (!!a && !!b && a.kind === b.kind && (a.kind === 'entry' ? a.id === (b as { id: string }).id : a.date === (b as { date: string }).date));
 
-/** 타임라인 갈래: 국내는 시도, 국외는 나라. 위치가 없으면 null(앞 일정의 갈래를 따른다) */
-export function laneOf(e: PlanEntry): { key: string; label: string } | null {
-  if (e.scope === 'overseas') return { key: `ov:${e.country || ''}`, label: e.country || '국외' };
-  if (e.scope === 'domestic') return { key: `kr:${e.regionCode || ''}`, label: provinceShort(e.regionCode) || '국내' };
+/**
+ * 타임라인에 적는 지역 이름: 「경기」처럼 넓지 않게, 누구나 아는 동네 이름으로.
+ * ① 사람이 정한 area → ② 국외는 나라 → ③ 서울은 자치구(종로 · 서초) →
+ * ④ 그 밖은 주소의 동 · 읍 · 면(서현1동 → 서현, 영통동 → 영통) → ⑤ 구(영통구 → 영통) → ⑥ 시 · 군(경주시 → 경주) → ⑦ 시도.
+ * 위치도 주소도 없으면 null(앞 일정의 지역을 따른다).
+ */
+export function areaOf(e: PlanEntry): string | null {
+  const own = e.area?.trim();
+  if (own) return own;
+  if (e.scope === 'overseas') return e.country || '국외';
+  const gu = seoulGuName(e.sigunguCode);
+  if (gu) return gu.replace(/구$/, '');
+  // Nominatim 주소(「서현동, 분당구, 성남시, 경기도, …」)나 사람이 적은 주소(「경기도 성남시 분당구 …」) 모두
+  const words = (e.address ?? '').split(/[\s,]+/).filter(Boolean);
+  const pick = (re: RegExp) => {
+    for (const w of words) {
+      const m = w.match(re);
+      if (m && m[1] && !/(특별|광역|자치)/.test(w)) return m[1];
+    }
+    return null;
+  };
+  if (e.regionCode === '11') {
+    const g = pick(/^(.+?)구$/);
+    if (g) return g;
+  }
+  const local = pick(/^([가-힣]+?)\d*(?:동|읍|면)$/) ?? pick(/^([가-힣]+?)구$/) ?? pick(/^([가-힣]+?)(?:시|군)$/);
+  if (local) return local;
+  if (e.scope === 'domestic') return provinceShort(e.regionCode) || '국내';
   return null;
+}
+
+/**
+ * 숙소 주소의 행정구역 이름(타임라인의 숙박 블록 옆에 적는다). 접미사(구 · 동 · 시)는 남긴다.
+ * 서울은 구(종로구), 그 밖은 동 · 읍 · 면(서현동), 없으면 구 · 시 · 군. 「서현1동」은 「서현동」. 못 찾으면 null.
+ */
+export function stayAreaOf(s: Stay): string | null {
+  const words = (s.address ?? '').split(/[\s,]+/).filter(Boolean).filter((w) => !/(특별|광역|자치)/.test(w));
+  const pick = (re: RegExp) => {
+    for (const w of words) {
+      const m = w.match(re);
+      if (m) return m[1] + m[2];
+    }
+    return null;
+  };
+  const seoul = words.some((w) => w.startsWith('서울'));
+  if (seoul) {
+    const gu = pick(/^([가-힣]+?)(구)$/);
+    if (gu) return gu;
+  }
+  const dong = words.map((w) => w.match(/^([가-힣]+?)\d*(동|읍|면)$/)).find(Boolean);
+  if (dong) return dong[1] + dong[2];
+  return pick(/^([가-힣]+?)(구)$/) ?? pick(/^([가-힣]+?)(시|군)$/);
+}
+
+/** 두 점 사이 거리(km) */
+function km(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** 두 날짜를 같은 숙소에서 묵으며 오간 것인지(두 날 모두 한 숙박의 체크인 ~ 체크아웃 전날. 체크아웃 날은 떠나는 날이라 넣지 않는다) */
+function sameBase(stays: Stay[], d1: string, d2: string) {
+  return stays.some((s) => s.checkIn <= d1 && d2 < s.checkOut);
+}
+
+/**
+ * 타임라인 구간 나누기: 가까운 곳을 오간 일정은 한 구간으로 묶고, 「길게 옮겨 간」 곳에서만 끊는다.
+ * - 얼마나 멀어야 끊는지는 여행 전체 크기에 맞춘다: 가장 먼 두 점 거리의 ¼(1.5 ~ 20km).
+ *   서울 · 수원 · 분당을 오가는 여행(약 40km)이면 약 10km: 서초 · 종로 · 서울역은 한 구간, 서초 → 서현(약 12km)은 끊음.
+ * - 지금 구간의 가운데(들른 점들의 평균)에서 다음 점까지 잰다. 같은 숙소에 묵는 날끼리는 두 배까지 묶는다
+ *   (숙소를 거점으로 오가는 것). 숙소에는 아직 좌표가 없어 날짜로만 본다.
+ * - 사람이 「지역명」(area)을 적은 일정은 그 이름이 구간을 정한다(같은 이름끼리만 한 구간).
+ * - 위치가 없는 일정(교통편 등)은 앞 구간, 맨 앞이면 뒤 구간을 따른다.
+ * 돌려주는 것: 일정마다 구간 번호와 그 구간의 이름.
+ */
+export function areaGroups(entries: PlanEntry[], stays: Stay[] = []): { group: number; area: string }[] {
+  const pts = entries.filter(hasPoint);
+  let extent = 0;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) extent = Math.max(extent, km(pts[i], pts[j]));
+  const limit = Math.min(20, Math.max(1.5, extent / 4));
+
+  type G = { members: PlanEntry[]; manual?: string; lat: number; lng: number; n: number; last?: PlanEntry };
+  const groups: G[] = [];
+  const idx: number[] = [];
+  for (const e of entries) {
+    const manual = e.area?.trim() || undefined;
+    const cur = groups[groups.length - 1];
+    const located = hasPoint(e);
+    if (!located && !manual) {
+      idx.push(cur ? groups.length - 1 : -1); // 맨 앞의 위치 없는 일정은 나중에 첫 구간으로
+      if (cur) cur.members.push(e);
+      continue;
+    }
+    let same = false;
+    if (cur && (cur.n > 0 || cur.manual)) {
+      if (manual || cur.manual) same = manual === cur.manual;
+      else if (located) {
+        const k = cur.last && sameBase(stays, cur.last.date, e.date) ? 2 : 1;
+        same = km({ lat: cur.lat, lng: cur.lng }, e) <= limit * k;
+      }
+    }
+    if (!same) groups.push({ members: [], manual, lat: 0, lng: 0, n: 0 });
+    const g = groups[groups.length - 1];
+    g.members.push(e);
+    if (located) {
+      g.lat = (g.lat * g.n + e.lat) / (g.n + 1);
+      g.lng = (g.lng * g.n + e.lng) / (g.n + 1);
+      g.n += 1;
+    }
+    g.last = e;
+    idx.push(groups.length - 1);
+  }
+  if (!groups.length) return entries.map(() => ({ group: 0, area: '' }));
+
+  // 구간 이름: 사람이 정한 이름 → 모두 같은 이름이면 그것 → 서울 안에서 여럿이면 「서울」 → 가장 많이 나온 이름
+  const names = groups.map((g) => {
+    if (g.manual) return g.manual;
+    const placed = g.members.filter((m) => hasPoint(m) || m.address);
+    const areas = placed.map(areaOf).filter((a): a is string => !!a);
+    if (!areas.length) return '';
+    const uniq = [...new Set(areas)];
+    if (uniq.length === 1) return uniq[0];
+    if (placed.every((m) => m.regionCode === '11')) return '서울';
+    const count = new Map<string, number>();
+    for (const a of areas) count.set(a, (count.get(a) ?? 0) + 1);
+    return uniq.reduce((best, a) => ((count.get(a) ?? 0) > (count.get(best) ?? 0) ? a : best), uniq[0]);
+  });
+  return idx.map((i) => {
+    const g = i < 0 ? 0 : i;
+    return { group: g, area: names[g] };
+  });
 }
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];

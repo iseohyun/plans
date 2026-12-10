@@ -33,13 +33,15 @@
 .iconBtn:hover { background: var(--active); }
 .list { list-style: none; margin: 0; padding: 0; }
 .item {
-  width: 100%; display: flex; justify-content: space-between; align-items: center;
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px;
   border: 0; background: transparent; text-align: left; padding: 8px 12px; border-radius: var(--r-md);
   transition: background var(--t-fast) ease;
 }
 .item:hover { background: var(--active); }
 .itemOn { background: var(--active); font-weight: 700; }
-.count { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 플랜 이름은 한 줄, 넘치면 말줄임. 날짜(YY/MM)는 오른쪽에 붙여 줄지 않게 */
+.itemName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count { flex: none; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hint { font-size: 0.8rem; color: var(--muted); padding: 8px 12px; margin: 0; }
 .backdrop { display: none; }
 

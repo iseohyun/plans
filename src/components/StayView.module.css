@@ -1,0 +1,56 @@
+/* 숙박 서랍: 화면 아래에서 올라온다. 넓은 화면에서는 가운데 정도 너비 */
+.backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: var(--z-backdrop); }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-drawer);
+  margin: 0 auto; width: min(100%, 640px); max-height: 85dvh; overflow: hidden; overscroll-behavior: contain;
+  background: var(--bg); color: var(--fg); border-top-left-radius: var(--r-lg); border-top-right-radius: var(--r-lg);
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.18); padding: 6px 16px calc(16px + env(safe-area-inset-bottom));
+  animation: up var(--t-base) ease;
+}
+/* 끝은 적지 않는다: 접힌 높이(인라인 transform)까지 올라온다 */
+@keyframes up { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+.grip { width: 40px; height: 4px; border-radius: var(--r-pill); background: var(--line); margin: 4px auto 8px; }
+.head { display: flex; align-items: flex-start; gap: 8px; }
+/* 상호는 줄여 쓰지 않는다 */
+.name { flex: 1; min-width: 0; margin: 4px 0 10px; font-size: 1.1rem; line-height: 1.35; overflow-wrap: anywhere; }
+.iconBtn {
+  width: 36px; height: 36px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: var(--r-md); background: transparent; color: var(--fg);
+}
+.iconBtn:hover { background: var(--active); }
+.kv { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px 12px; margin: 0; }
+.kvRow { display: contents; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.detail { margin-top: 4px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.detail dd { font-weight: 400; }
+.more {
+  display: grid; place-items: center; width: 100%; height: 36px; margin: 12px 0 8px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--fg);
+}
+.more:hover { background: var(--active); }
+.pin { display: inline-flex; align-items: center; gap: 8px; }
+.link {
+  border: 0; background: transparent; padding: 0; font-size: 0.85rem; color: var(--muted);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.muted { grid-column: 1 / -1; margin: 0; color: var(--muted); }
+/* 교통편 서랍: 종류 그림 · 영수증 사진 */
+.kindIcon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-top: 4px; color: var(--muted); }
+.receipt { display: block; width: 100%; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r-md); }
+/* 끌어 올리는 서랍: 접혔을 때는 아래를 숨기고(translateY), 펼치면 속을 굴린다 */
+.sheet { touch-action: none; transition: transform var(--t-base) ease; }
+.sheetFull { touch-action: pan-y; }
+.dragging { transition: none; }
+.gripBtn { display: block; width: 100%; padding: 2px 0; border: 0; background: transparent; cursor: grab; }
+.gripBtn .grip { margin: 4px auto 8px; }
+.detailWrap { padding-top: 12px; margin-top: 4px; border-top: 1px dashed var(--line); }
+.detailWrap .kv dd { font-weight: 400; }
+/* 비어 있는 칸도 자리는 보인다 */
+.kv dd:empty::after { content: '\00a0'; }
+.tel, .platform { color: var(--fg); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.platform { border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; }
+.capture { display: block; width: 100%; margin-top: 8px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.sheetFull { overflow-y: auto; }
+.dragging, .gripBtn, .head .name { user-select: none; -webkit-user-select: none; }

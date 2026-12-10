@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
 import { lookupRegion, type RegionInfo } from '../services/regionLookup';
 import { regionLabel } from '../constants/regions';
+import { MEAL_LABEL, type MealKind } from '../types/plan';
 import type { LatLng } from './PlanMap';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
@@ -13,6 +14,13 @@ export interface Draft {
   time: string;
   /** 장소 이름(예: 광화문역). 타임라인에 「이름(장소 이름)」으로 보인다 */
   place: string;
+  /** 타임라인에 세로로 적는 지역 이름(예: 종로, 서현). 비우면 주소에서 정한다 */
+  area: string;
+  /** 식사면 끼니('' = 식사 아님) */
+  meal: MealKind | '';
+  /** 앞 일정에서 여기까지 이동: 걸린 분 · 수단 */
+  moveMin: string;
+  moveBy: string;
   /** 자세한 주소나 검색할 글자. 「찾기」로 검색하고, 일정에도 그대로 남긴다 */
   address: string;
   point: LatLng | null;
@@ -25,7 +33,7 @@ export interface Draft {
   region?: RegionInfo;
 }
 
-export const emptyDraft = (date = ''): Draft => ({ name: '', date, time: '', place: '', address: '', point: null });
+export const emptyDraft = (date = ''): Draft => ({ name: '', date, time: '', place: '', area: '', meal: '', moveMin: '', moveBy: '', address: '', point: null });
 
 /** 위치를 지운 양식 */
 export const withoutPoint = (d: Draft): Draft => ({
@@ -131,6 +139,25 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           시간
           <input type="time" value={draft.time} onChange={(e) => set('time', e.target.value)} />
         </label>
+        <div className={`${styles.wide} ${styles.seg}`} role="radiogroup" aria-label="식사">
+          {(['', 'breakfast', 'lunch', 'dinner', 'snack'] as const).map((m) => (
+            <button
+              key={m || 'none'}
+              type="button"
+              role="radio"
+              aria-checked={draft.meal === m}
+              className={draft.meal === m ? styles.segOn : ''}
+              onClick={() => {
+                // 끼니를 고르면, 이름이 비었거나 끼니 이름 그대로면 끼니 이름으로
+                const names = Object.values(MEAL_LABEL);
+                const name = m && (!draft.name.trim() || names.includes(draft.name.trim())) ? MEAL_LABEL[m] : draft.name;
+                onChange({ ...draft, meal: m, name });
+              }}
+            >
+              {m ? MEAL_LABEL[m] : '일정'}
+            </button>
+          ))}
+        </div>
         <label className={styles.wide}>
           <span>이름 <span className={styles.req}>(꼭)</span></span>
           <input value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="예: 친구 만남, KTX 출발" required />
@@ -138,6 +165,18 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
         <label className={styles.wide}>
           장소 이름
           <input value={draft.place} onChange={(e) => set('place', e.target.value)} placeholder="예: 광화문역, 숙소" maxLength={100} />
+        </label>
+        {/* 앞 일정에서 여기까지 오는 길: 타임라인에서 두 일정 사이에 「21분 3호선」 한 줄 */}
+        <div className={`${styles.wide} ${styles.placeField}`}>
+          <span className={styles.placeLabel}>여기까지 이동 <span className={styles.req}>(선택 · 앞 일정과 사이에 한 줄)</span></span>
+          <div className={styles.placeLine}>
+            <input value={draft.moveBy} onChange={(e) => set('moveBy', e.target.value)} maxLength={40} placeholder="수단(예: 3호선, 버스 146, 도보)" aria-label="이동 수단" />
+            <input inputMode="numeric" className={styles.viaTime} value={draft.moveMin} onChange={(e) => set('moveMin', e.target.value.replace(/[^\d]/g, ''))} placeholder="분" aria-label="이동 시간(분)" />
+          </div>
+        </div>
+        <label className={styles.wide}>
+          <span>지역명 <span className={styles.req}>(선택 · 타임라인에 세로로)</span></span>
+          <input value={draft.area} onChange={(e) => set('area', e.target.value)} placeholder="비우면 주소에서: 서울은 구(종로), 그 밖은 동(서현)" maxLength={20} />
         </label>
         <div className={`${styles.wide} ${styles.locField}`}>
           <label htmlFor="entry-address">주소 · 위치 찾기</label>

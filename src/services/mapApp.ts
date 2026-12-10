@@ -1,0 +1,47 @@
+/**
+ * 위치를 지도 앱으로 연다. 어느 앱으로 열지는 설정(헤더 톱니 → 지도 앱)에서 고른다.
+ * 갤럭시(안드로이드)를 먼저 본다: 네이버 지도는 intent 주소(앱이 없으면 플레이 스토어),
+ * 카카오맵 · 구글 지도는 웹 주소(앱이 있으면 앱이, 없으면 웹이 열린다).
+ */
+import { loadSettings, type MapApp } from './settings';
+
+export interface MapTarget {
+  name: string;
+  lat?: number;
+  lng?: number;
+  /** 좌표가 없을 때 찾을 말(주소 또는 상호) */
+  address?: string;
+}
+
+const APP_NAME = 'com.iseohyun.plans';
+const enc = encodeURIComponent;
+
+export function mapUrl(app: MapApp, t: MapTarget, android = /Android/i.test(navigator.userAgent)): string {
+  const hasPt = typeof t.lat === 'number' && typeof t.lng === 'number';
+  const query = (t.address || t.name).trim();
+  switch (app) {
+    case 'kakao':
+      return hasPt
+        ? `https://map.kakao.com/link/map/${enc(t.name || '위치')},${t.lat},${t.lng}`
+        : `https://map.kakao.com/link/search/${enc(query)}`;
+    case 'google':
+      return `https://www.google.com/maps/search/?api=1&query=${hasPt ? `${t.lat},${t.lng}` : enc(query)}`;
+    case 'naver':
+    default:
+      if (android) {
+        const path = hasPt
+          ? `place?lat=${t.lat}&lng=${t.lng}&name=${enc(t.name || '위치')}`
+          : `search?query=${enc(query)}`;
+        return `intent://${path}&appname=${APP_NAME}#Intent;scheme=nmap;package=com.nhn.android.nmap;end`;
+      }
+      // 컴퓨터 · 아이폰: 네이버 지도 웹에서 찾기
+      return `https://map.naver.com/p/search/${enc(query)}`;
+  }
+}
+
+/** 설정에서 고른 지도 앱으로 연다 */
+export function openInMap(t: MapTarget) {
+  const url = mapUrl(loadSettings().mapApp, t);
+  if (url.startsWith('intent:')) window.location.href = url;
+  else window.open(url, '_blank', 'noopener');
+}
