@@ -58,3 +58,10 @@
 }
 .moveBtns { display: flex; gap: 8px; }
 .sheet:focus { outline: none; }
+/* 교통편 서랍의 ↑ · ↓ 메모: 타임라인 연필 메뉴처럼 연하게(흐린 글자, 점선) */
+.memoRow { display: flex; gap: 6px; margin-top: 10px; }
+.memoBtn {
+  height: 32px; padding: 0 12px; border: 1px dashed var(--line); border-radius: var(--r-pill);
+  background: transparent; color: var(--muted); font-size: 0.85rem; opacity: 0.8;
+}
+.memoBtn:hover { opacity: 1; }

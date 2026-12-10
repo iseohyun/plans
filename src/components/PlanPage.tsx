@@ -785,6 +785,11 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
             setTrViewId(null);
             openTransport(trView.id, transportDraftFrom(trView));
           }}
+          onMemo={(where) => {
+            // 서랍을 닫고 메모 서랍을 연다(서랍 둘을 겹치지 않는다)
+            setTrViewId(null);
+            openMove(trView, where);
+          }}
         />
       )}
 

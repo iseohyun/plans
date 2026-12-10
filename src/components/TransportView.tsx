@@ -8,7 +8,14 @@ import styles from './StayView.module.css';
  * 교통편 읽기(편집 모드가 아닐 때 교통편 줄을 누르면): 아래에서 올라오는 서랍.
  * 먼저 출발 · 도착 · 좌석 · 승차권 번호 · 이용자, 서랍을 끌어 올리면 그 아래에 예매처 · 결제 · 영수증 사진 등.
  */
-export function TransportView({ entry, onClose, onEdit }: { entry: PlanEntry; onClose: () => void; /** 연필: 교통편 상자로 고치기 */ onEdit?: () => void }) {
+export function TransportView({ entry, onClose, onEdit, onMemo }: {
+  entry: PlanEntry;
+  onClose: () => void;
+  /** 연필: 교통편 상자로 고치기 */
+  onEdit?: () => void;
+  /** ↑ · ↓ 메모: 이 교통편 위 · 아래의 이동 메모 쓰기(사용자 결정, 2026-12-11) */
+  onMemo?: (where: 'above' | 'below') => void;
+}) {
   const t = entry.transport!;
   const L = TRANSPORT_LABEL[t.kind];
 
@@ -72,6 +79,12 @@ export function TransportView({ entry, onClose, onEdit }: { entry: PlanEntry; on
       ) : undefined}
     >
       <dl className={styles.kv}>{list(main)}</dl>
+      {onMemo && (
+        <div className={styles.memoRow}>
+          <button type="button" className={styles.memoBtn} onClick={() => onMemo('above')} aria-label="위 메모">↑ 메모</button>
+          <button type="button" className={styles.memoBtn} onClick={() => onMemo('below')} aria-label="아래 메모">↓ 메모</button>
+        </div>
+      )}
     </BottomSheet>
   );
 }
