@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   onSnapshot,
   runTransaction,
@@ -9,7 +10,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { compareEntries, compareStays, type EntryInput, type Plan, type PlanEntry, type Stay, type StayInput } from '../types/plan';
+import { compareEntries, compareStays, type ActualTrack, type EntryInput, type Plan, type PlanEntry, type Stay, type StayInput } from '../types/plan';
 
 /**
  * 플랜 저장소. 화면은 이 파일의 함수만 부른다.
@@ -24,12 +25,13 @@ export function subscribePlans(uid: string, onData: (plans: Plan[]) => void, onE
     (snap) =>
       onData(
         snap.docs.map((d) => {
-          const data = d.data() as { title?: string; entries?: PlanEntry[]; stays?: Stay[] };
+          const data = d.data() as { title?: string; entries?: PlanEntry[]; stays?: Stay[]; actual?: ActualTrack };
           return {
             id: d.id,
             title: data.title ?? '(제목 없음)',
             entries: [...(data.entries ?? [])].sort(compareEntries),
             stays: [...(data.stays ?? [])].sort(compareStays),
+            ...(data.actual ? { actual: data.actual } : {}),
           };
         }),
       ),
@@ -149,6 +151,35 @@ export function saveStay(uid: string, planId: string, input: StayInput, stayId?:
 
 export function removeStay(uid: string, planId: string, stayId: string) {
   return mutateStays(uid, planId, (stays) => stays.filter((s) => s.id !== stayId));
+}
+
+/**
+ * 실제 동선을 넣거나(바꾸거나) 뺀다(null). 계획(entries · stays)은 건드리지 않는다.
+ * 문서 크기를 넘지 않는지 최신 문서로 확인한 뒤 쓴다.
+ */
+export async function setActual(uid: string, planId: string, actual: ActualTrack | null) {
+  const ref = planDoc(uid, planId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
+    if (actual) {
+      checkDocSize({ ...snap.data(), actual });
+      tx.update(ref, { actual, updatedAt: serverTimestamp() });
+    } else tx.update(ref, { actual: deleteField(), updatedAt: serverTimestamp() });
+  });
+}
+
+/** 실제 동선의 메모(머문 곳 이름 · 바뀐 일정 · 취소)만 최신 값에서 고친다. 계획은 건드리지 않는다 */
+export async function patchActual(uid: string, planId: string, change: (a: ActualTrack) => ActualTrack) {
+  const ref = planDoc(uid, planId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const cur = snap.data()?.actual as ActualTrack | undefined;
+    if (!snap.exists() || !cur) throw new Error('실제 동선을 찾지 못했습니다.');
+    const next = change(structuredClone(cur));
+    checkDocSize({ ...snap.data(), actual: next });
+    tx.update(ref, { actual: next, updatedAt: serverTimestamp() });
+  });
 }
 
 /** 저장 · 읽기 오류를 사람이 읽을 말로. 보안 규칙에 막혔을 때 까닭을 짐작할 수 있게 한다. */

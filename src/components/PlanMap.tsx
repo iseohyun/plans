@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { createBaseMap, disposeMap, textTooltip, watchSize } from './leafletBase';
-import { hasPoint, type PlanEntry } from '../types/plan';
+import { hasPoint, type ActualTrack, type ActualVisit, type PlanEntry } from '../types/plan';
+import { trackPoints } from '../services/actual';
 import { entryTitle, inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import styles from './MapMarks.module.css';
 import remote from './RegionMap.module.css';
@@ -36,6 +37,9 @@ interface Props {
   /** 감싼 상자를 꽉 채운다(재생 화면) */
   /** 재생 중인 약속(첫 일정 id). 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색 */
   playId?: string | null;
+  /** 실제 동선: 줄인 경로(점선)와 계획에 없던 머문 곳(작은 고리). 계획 경로 아래에 그린다 */
+  actual?: ActualTrack | null;
+  actualExtras?: ActualVisit[];
 }
 
 const numberIcon = (n: number) =>
@@ -46,10 +50,11 @@ const pickIcon = L.divIcon({ className: styles.pick, html: '<span></span>', icon
 type Drawn = { markers: { s: Stop; m: L.Marker; k: number }[]; segs: { a: Stop; b: Stop; line: L.Polyline; k: number }[] };
 
 /** 플랜 한 개의 지도: 일정 번호와 이동 경로, 그리고 일정의 위치를 고르는 핀. */
-export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, playId, interactive = true, remoteTop, remoteBottom }: Props) {
+export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, playId, interactive = true, remoteTop, remoteBottom, actual, actualExtras }: Props) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const actualRef = useRef<L.LayerGroup | null>(null);
   const pickRef = useRef<L.Marker | null>(null);
   const drawnRef = useRef<Drawn>({ markers: [], segs: [] });
   const cb = useRef({ onPick, onHover, onSelect });
@@ -63,6 +68,8 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     const map = createBaseMap(el);
     // 확대 · 축소는 아래 리모컨에서(Leaflet 기본 단추는 뺀다)
     map.zoomControl?.remove();
+    // 실제 동선을 먼저 얹어 계획 번호 · 경로가 그 위에 오게
+    actualRef.current = L.layerGroup().addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
     mapRef.current = map;
@@ -72,6 +79,7 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
       disposeMap(map);
       mapRef.current = null;
       layerRef.current = null;
+      actualRef.current = null;
       pickRef.current = null;
     };
   }, []);
@@ -112,6 +120,34 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     });
     drawnRef.current = drawn;
   }, [entries]);
+
+  // 실제 동선: 하루마다 점선 경로(30분 넘게 끊긴 곳에서는 선을 끊는다)와 계획에 없던 머문 곳
+  useEffect(() => {
+    const layer = actualRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!actual) return;
+    const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    for (const day of actual.days) {
+      const pts = trackPoints(day);
+      let part: L.LatLngTuple[] = [];
+      const flush = () => {
+        if (part.length > 1) L.polyline(part, { className: styles.actualTrack, weight: 2.5, opacity: 1, interactive: false }).addTo(layer);
+        part = [];
+      };
+      pts.forEach((p, i) => {
+        if (i > 0 && p.time && pts[i - 1].time && toMin(p.time) - toMin(pts[i - 1].time) > 30) flush();
+        part.push([p.lat, p.lng]);
+      });
+      flush();
+    }
+    for (const v of actualExtras ?? []) {
+      if (v.lat === undefined || v.lng === undefined) continue;
+      L.circleMarker([v.lat, v.lng], { className: styles.actualStop, radius: 5, weight: 2 })
+        .bindTooltip(textTooltip(`실제 ${v.date.slice(5).replace('-', '/')} ${v.start}~${v.end} · ${v.min}분${v.name !== '?' ? ` · ${v.name}` : ''} (계획에 없던 곳)`), { direction: 'top' })
+        .addTo(layer);
+    }
+  }, [actual, actualExtras]);
 
   // 강조: 진하게 할 일정 · 경로에만 on 클래스. 재생 중이면 지난 것(played) · 지금 것(now)을 붉게.
   useEffect(() => {

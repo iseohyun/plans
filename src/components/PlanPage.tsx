@@ -1,6 +1,7 @@
 import { useSettings } from '../services/settings';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeStay, renamePlan, saveEntry, saveStay } from '../services/planStore';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, patchActual } from '../services/planStore';
+import { matchActual, parseActualFile, trackPoints } from '../services/actual';
 import { MoveSheet } from './MoveSheet';
 import type { GeoResult } from '../services/geocode';
 import { MEAL_LABEL, hasPoint, mealAt, type EntryInput, type Plan, type PlanEntry, type Stay } from '../types/plan';
@@ -176,6 +177,78 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
   const [step, setStep] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 실제 동선(위치 기록)과 계획을 맞춰 본 결과. 계획은 바꾸지 않고 화면에만 겹친다 */
+  const actualMatch = useMemo(
+    () => (plan.actual ? matchActual(plan.entries, plan.stays, plan.actual) : null),
+    [plan.entries, plan.stays, plan.actual],
+  );
+  const [actualBusy, setActualBusy] = useState(false);
+  const importActual = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setActualBusy(true);
+    try {
+      const track = parseActualFile(await file.text());
+      // 다시 넣어도 사람이 적은 이름 · 바뀐 일정 · 취소는 지킨다(같은 머문 곳 키끼리)
+      if (plan.actual?.notes) track.notes = plan.actual.notes;
+      if (plan.actual?.cancelled) track.cancelled = plan.actual.cancelled;
+      if (plan.actual && !confirm(`이미 넣은 실제 동선(${plan.actual.from} ~ ${plan.actual.to})을 이 파일(${track.from} ~ ${track.to})로 바꿀까요?`)) return;
+      await setActual(uid, plan.id, track);
+    } catch (err) {
+      setError(`실제 동선을 넣지 못했습니다: ${describeError(err)}`);
+    } finally {
+      setActualBusy(false);
+    }
+  };
+  /** 실제 동선 메모 고치기(계획은 그대로) */
+  const editActual = async (change: (a: NonNullable<Plan['actual']>) => NonNullable<Plan['actual']>) => {
+    setError(null);
+    try {
+      await patchActual(uid, plan.id, change);
+    } catch (err) {
+      setError(`실제 동선 메모를 저장하지 못했습니다: ${describeError(err)}`);
+    }
+  };
+  const setVisitLabel = (key: string, label: string) =>
+    editActual((a) => {
+      const notes = { ...(a.notes ?? {}) };
+      const n = { ...(notes[key] ?? {}) };
+      if (label) n.label = label;
+      else delete n.label;
+      if (n.label || n.forEntry) notes[key] = n;
+      else delete notes[key];
+      return { ...a, notes };
+    });
+  const setEntryActual = (entryId: string, value: { key: string; label: string } | 'cancel' | null) =>
+    editActual((a) => {
+      const notes: NonNullable<typeof a.notes> = {};
+      // 이 일정에 붙어 있던 바뀐 일정은 먼저 뗀다
+      for (const [k, n] of Object.entries(a.notes ?? {})) {
+        const m = n.forEntry === entryId ? { ...n, forEntry: undefined } : { ...n };
+        if (m.forEntry === undefined) delete m.forEntry;
+        if (m.label || m.forEntry) notes[k] = m;
+      }
+      const cancelled = (a.cancelled ?? []).filter((id) => id !== entryId);
+      if (value === 'cancel') cancelled.push(entryId);
+      else if (value) notes[value.key] = { ...(notes[value.key] ?? {}), forEntry: entryId, ...(value.label ? { label: value.label } : {}) };
+      return { ...a, notes, cancelled };
+    });
+  const actualPaths = useMemo(
+    () => (plan.actual ? plan.actual.days.map((d) => trackPoints(d)).filter((p) => p.length > 1) : []),
+    [plan.actual],
+  );
+  const dropActual = async () => {
+    if (!plan.actual || !confirm('실제 동선을 이 플랜에서 뺄까요? 계획 일정은 그대로입니다.')) return;
+    setError(null);
+    setActualBusy(true);
+    try {
+      await setActual(uid, plan.id, null);
+    } catch (err) {
+      setError(`실제 동선을 빼지 못했습니다: ${describeError(err)}`);
+    } finally {
+      setActualBusy(false);
+    }
+  };
   /** 숙박 상자: id가 null이면 새 숙박 */
   const [stayForm, setStayForm] = useState<{ id: string | null; draft: StayDraft } | null>(null);
   const [stayBusy, setStayBusy] = useState(false);
@@ -618,6 +691,8 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
             interactive={mapMove}
             remoteTop={handBtn}
             remoteBottom={remoteBottom}
+            actual={plan.actual ?? null}
+            actualExtras={actualMatch?.extras}
           />
         ) : (
           <div className={styles.regionWrap}>
@@ -633,6 +708,7 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
               interactive={mapMove}
               remoteTop={handBtn}
               remoteBottom={remoteBottom}
+              actualPaths={actualPaths}
             />
             {formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
             {overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
@@ -672,6 +748,7 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
         onSubmit={submitTransport}
         onClose={() => setTrForm(null)}
         onRemove={editingTransport ? () => remove(editingTransport) : undefined}
+        entries={plan.entries}
       />
     </div>
   ) : null;
@@ -733,6 +810,18 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
           <div className={styles.cardBar}>
             <span />
             <div className={styles.tools}>
+            {/* 실제 동선: myLore 위치 기록으로 만든 파일(scripts/actual-from-mylore.mjs)을 넣는다. 계획은 바꾸지 않는다 */}
+            <label className={`${page.btn} ${styles.smallBtn} ${styles.fileBtn}`}
+              title={plan.actual ? `실제 동선 바꾸기(지금: ${plan.actual.from} ~ ${plan.actual.to})` : '실제 동선 넣기(위치 기록 파일)'}>
+              {actualBusy ? '…' : plan.actual ? '실제 동선 ↻' : '+ 실제 동선'}
+              <input type="file" accept=".json,application/json" hidden disabled={actualBusy}
+                onChange={(e) => { void importActual(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+            {plan.actual && (
+              <button className={`${page.btn} ${styles.smallBtn}`} onClick={dropActual} disabled={actualBusy} title="실제 동선 빼기(계획은 그대로)">
+                실제 동선 빼기
+              </button>
+            )}
             <button
               className={`${page.btn} ${styles.smallBtn} ${trForm && !trForm.id ? styles.iconOn : ''}`}
               onClick={newTransport}
@@ -772,6 +861,10 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
           onSetMeal={setMeal}
           onEditMove={openMove}
           inline={inlineEditor}
+          actual={actualMatch}
+          actualTrack={plan.actual ?? null}
+          onVisitLabel={plan.actual ? setVisitLabel : undefined}
+          onEntryActual={plan.actual ? setEntryActual : undefined}
         />
       </section>
 

@@ -6,6 +6,7 @@
 //
 // - 플랜 하나가 문서 하나다: plans/{uid}/plans/{planId} = { title, entries: [일정…], stays?: [숙박 예약…], createdAt, updatedAt }
 //   숙박(stays의 원소) = { id, name, address?, checkIn, checkOut, 가격 · 예약번호 · 예약자 연락처 … } (src/types/plan.ts의 Stay)
+//   실제 동선(actual) = { source, from, to, importedAt, days: [하루 기록…], visits: [머문 곳…] } (src/types/plan.ts의 ActualTrack). 계획과 따로 둔다
 //   일정(entries의 원소) = { id, name, date, time?, address?, lat?, lng?, scope?, regionCode?, sigunguCode?, country? }
 // - 본인 uid의 경로만 읽고 쓸 수 있다(request.auth.uid == uid).
 // - 그중에서도 관리자 명부(admins)에 있는 계정만 허용한다. Google 계정만 있으면 누구나 로그인할 수 있으므로,
@@ -16,10 +17,11 @@
     match /plans/{uid}/plans/{planId} {
       allow read, delete: if request.auth != null && request.auth.uid == uid && isAdmin();
       allow create, update: if request.auth != null && request.auth.uid == uid && isAdmin()
-        && request.resource.data.keys().hasOnly(['title', 'entries', 'stays', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['title', 'entries', 'stays', 'actual', 'createdAt', 'updatedAt'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
         && request.resource.data.entries is list && request.resource.data.entries.size() <= 500
         && (!('stays' in request.resource.data)
-            || (request.resource.data.stays is list && request.resource.data.stays.size() <= 100));
+            || (request.resource.data.stays is list && request.resource.data.stays.size() <= 100))
+        && (!('actual' in request.resource.data) || request.resource.data.actual is map);
     }

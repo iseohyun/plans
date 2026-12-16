@@ -10,7 +10,7 @@ import { PlanPage } from './components/PlanPage';
 import { LoginPage } from './components/LoginPage';
 import { AboutPage } from './components/AboutPage';
 import { useAuthUser, usePlans } from './services/hooks';
-import { SettingsContext, applyLook, applyTheme, loadSettings, saveSettings, type Settings } from './services/settings';
+import { SettingsContext, applyLook, applyTheme, loadSettings, saveSettings, syncSystemBars, type Settings } from './services/settings';
 import { PlanScreenSettings } from './components/SettingsParts';
 import { useLayer } from './services/layers';
 import { SettingsPage } from './components/SettingsPage';
@@ -60,6 +60,12 @@ export default function App() {
   const landing = useRef(!location.hash.replace(/^#/, ''));
 
   useEffect(() => applyTheme(settings.theme), [settings.theme]);
+  // 테마가 「시스템」이면 기기의 밝게 · 어둡게가 바뀔 때 폰 막대 색도 따라간다
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', syncSystemBars);
+    return () => mq.removeEventListener('change', syncSystemBars);
+  }, []);
   useEffect(() => applyLook(settings), [settings]);
   useEffect(() => saveSettings(settings), [settings]);
   useEffect(() => {
@@ -189,6 +195,10 @@ export default function App() {
             }}
             onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
             editActive={editMode}
+            onHome={route.page === 'plan' ? () => {
+              setDrawerOpen(false);
+              go('home');
+            } : undefined}
           />
           <main className={styles.main}>
             <div className={styles.content}>

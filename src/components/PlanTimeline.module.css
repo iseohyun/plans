@@ -149,3 +149,29 @@
 @keyframes nowBreath { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .now::after { animation: none; } }
 .now .time { color: var(--accent); font-weight: 700; }
+
+/* 실제 동선(위치 기록): 일정 줄 끝의 실제 시각 · 계획에 없던 머문 곳 줄. 계획보다 흐리게 */
+.actualTag { flex: 0 1 auto; min-width: 3.5em; overflow: hidden; text-overflow: ellipsis; margin-left: auto; padding-left: 8px; font-size: 0.72rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.actualOff { color: var(--accent); font-weight: 700; }
+.actualMiss { color: var(--danger); font-weight: 700; }
+.actualRow { opacity: 0.85; }
+.actualBtn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0 0 0 calc(3.4em + 6px); border: 0; background: none; font: inherit; font-size: 0.76rem; color: var(--muted); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+span.actualBtn { cursor: default; }
+button.actualBtn:hover { color: var(--fg); }
+.actualDot { flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px dashed var(--accent); }
+.actualPen { flex: none; margin-left: 2px; width: 24px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; opacity: 0.7; }
+.actualPen:hover { background: var(--active); color: var(--fg); opacity: 1; }
+.actualName { gap: 6px; }
+.actualWhen { flex: none; padding-left: calc(3.4em + 6px); font-size: 0.76rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.actualName input { flex: 1; min-width: 0; font: inherit; font-size: 0.85rem; padding: 3px 6px; color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
+/* 실제로 바뀐 일정(계획 줄 아래): 계획은 취소선, 바뀐 곳은 강조색 */
+.planDel { text-decoration-thickness: 1.5px; color: var(--muted); }
+.changedRow { }
+.changedBtn { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: var(--accent); cursor: pointer; }
+.changedArrow { flex: none; font-weight: 700; }
+.changedName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; font-weight: 700; }
+.changedSpan { flex: none; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.actEditRow { flex-direction: column; align-items: stretch; justify-content: center; gap: 6px; }
+.actEditLine { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
+.actEditLine select, .actEditLine input { flex: 1; min-width: 0; font: inherit; font-size: 0.82rem; padding: 4px 6px; color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
+.fold { display: inline-block; width: 1em; color: var(--muted); font-size: 0.75em; }

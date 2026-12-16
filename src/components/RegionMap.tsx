@@ -48,6 +48,8 @@ interface Props {
    * 들른 구역만 옅게 칠하며, 처음 보기를 경로가 다 들어오게 맞춘다.
    */
   route?: RouteStop[];
+  /** 실제 동선(위치 기록): 하루마다 줄인 경로. 점선으로 경로 아래에 그린다 */
+  actualPaths?: { lat: number; lng: number }[][];
   /** 강조한 일정 · 날짜가 있으면 true: 그때는 on인 약속만 진하게, 나머지는 흐리게 */
   focused?: boolean;
   onRouteHover?: (id: string | null) => void;
@@ -129,7 +131,7 @@ const VISITED_FILL = 'color-mix(in srgb, var(--accent) 22%, var(--surface))';
  * 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기 · ＋/− 버튼으로 확대하고, 끌어서 옮긴다.
  * 선 굵기와 이름 크기는 확대해도 화면에서 같은 크기로 둔다.
  */
-export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, interactive = true, remoteTop, remoteBottom }: Props) {
+export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, interactive = true, remoteTop, remoteBottom, actualPaths }: Props) {
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
   const [features, setFeatures] = useState<GeoFeature[] | null>(null);
@@ -367,12 +369,11 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
           {shapes.list.map(({ f, d }) => {
             const code = f.properties.kostatCode;
             const fill = route ? (visited.has(code) ? VISITED_FILL : LEVEL_FILL[0]) : LEVEL_FILL[levelOf(counts[code] ?? 0, max)];
-            const cls = [styles.area, selected === code || marked?.includes(code) ? styles.areaOn : '', hover === f ? styles.areaHover : ''].join(' ');
             return (
               <path
                 key={code}
                 d={d}
-                className={cls}
+                className={styles.area}
                 style={{ fill }}
                 onMouseEnter={() => setHover(f)}
                 onMouseLeave={() => setHover(null)}
@@ -380,6 +381,16 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
               />
             );
           })}
+          {/*
+            고른 권역 · 마우스를 올린 권역의 테두리는 모든 권역 위에 한 번 더 그린다.
+            권역 path 안에서 굵게 하면 뒤에 그려진 이웃 권역이 맞닿은 경계를 덮어 테두리가 잘려 보인다.
+          */}
+          {shapes.list
+            .filter(({ f }) => selected === f.properties.kostatCode || marked?.includes(f.properties.kostatCode))
+            .map(({ f, d }) => <path key={`on${f.properties.kostatCode}`} d={d} className={`${styles.outline} ${styles.areaOn}`} />)}
+          {hover && shapes.list
+            .filter(({ f }) => f === hover)
+            .map(({ f, d }) => <path key={`hv${f.properties.kostatCode}`} d={d} className={`${styles.outline} ${styles.areaHover}`} />)}
           {shapes.list.map(({ f, c }) => (
             <text
               key={`t${f.properties.kostatCode}`}
@@ -393,6 +404,10 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
                 <tspan x={c[0]} dy={11 / zoom} className={styles.labelCount} style={{ fontSize: 9 / zoom }}>{counts[f.properties.kostatCode]}</tspan>
               )}
             </text>
+          ))}
+          {shapes && actualPaths?.map((pts, i) => (
+            <path key={`act${i}`} className={styles.actualPath}
+              d={pts.map((p, j) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `${j ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`; }).join('')} />
           ))}
           {route?.slice(1).map((b, i) => {
             const a = route[i];

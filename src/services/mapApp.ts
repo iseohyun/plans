@@ -11,6 +11,8 @@ export interface MapTarget {
   lng?: number;
   /** 좌표가 없을 때 찾을 말(주소 또는 상호) */
   address?: string;
+  /** 이름으로 찾지 말고 좌표 자리를 연다(이름이 없거나 사람이 붙인 이름일 때) */
+  byPoint?: boolean;
 }
 
 const APP_NAME = 'com.iseohyun.plans';
@@ -34,7 +36,8 @@ export function mapUrl(app: MapApp, t: MapTarget, android = /Android/i.test(navi
           : `search?query=${enc(query)}`;
         return `intent://${path}&appname=${APP_NAME}#Intent;scheme=nmap;package=com.nhn.android.nmap;end`;
       }
-      // 컴퓨터 · 아이폰: 네이버 지도 웹에서 찾기
+      // 컴퓨터 · 아이폰: 이름 없는 자리(실제 머문 곳 등)는 그 좌표를 가운데로, 아니면 네이버 지도 웹에서 찾기
+      if (hasPt && t.byPoint) return `https://map.naver.com/p?c=${t.lng},${t.lat},17,0,0,0,dh`;
       return `https://map.naver.com/p/search/${enc(query)}`;
   }
 }

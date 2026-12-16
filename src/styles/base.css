@@ -9,6 +9,8 @@ body {
   color: var(--fg);
   font-size: calc(15px * var(--text-scale, 1));
   line-height: 1.5;
+  /* 폰 아래 막대(홈 표시줄) 자리는 비워 두고 본문 바탕색이 그 밑까지 이어지게 */
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }

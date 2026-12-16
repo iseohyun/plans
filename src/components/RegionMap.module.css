@@ -5,6 +5,8 @@
 .msg { padding: 24px; color: var(--muted); margin: 0; }
 /* 선 굵기는 확대해도 화면에서 같게(non-scaling-stroke) */
 .area { stroke: var(--surface); stroke-width: 1.2; vector-effect: non-scaling-stroke; cursor: pointer; transition: fill var(--t-fast) ease; }
+/* 고른 · 올린 권역의 테두리만 맨 위에 다시 그리는 선(채움 없음, 누르기는 아래 권역이 받음) */
+.outline { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; pointer-events: none; }
 .areaHover { stroke: var(--fg); stroke-width: 2; }
 .areaOn { stroke: var(--fg); stroke-width: 2.6; }
 .label {
@@ -63,3 +65,5 @@
 .still { cursor: default; touch-action: pan-y; }
 .controls { z-index: 500; }
 .mapWrap { position: relative; }
+/* 실제 동선(위치 기록): 계획 경로 아래 점선 */
+.actualPath { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 2 4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: 0.8; pointer-events: none; }

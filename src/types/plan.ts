@@ -189,6 +189,58 @@ export interface Plan {
   title: string;
   entries: PlanEntry[];
   stays: Stay[];
+  /** 실제 동선(myLore 위치 기록에서 가져옴). 계획(entries)과 따로 두고 계획은 바꾸지 않는다 */
+  actual?: ActualTrack;
+}
+
+/** 실제로 머문 곳 하나(150m 안에 10분 넘게). 집 근처는 좌표 없이 이름 「집」만 */
+export interface ActualVisit {
+  /** 머물기 시작한 날 YYYY-MM-DD와 시각 HH:MM */
+  date: string;
+  start: string;
+  /** 다른 날에 끝났으면 그 날 */
+  endDate?: string;
+  end: string;
+  /** 머문 분 */
+  min: number;
+  /** 거점 이름(myLore에서 붙인 이름), 모르면 「?」 */
+  name: string;
+  lat?: number;
+  lng?: number;
+}
+
+/** 하루의 기록: 기록 수 · 처음 · 끝 · 가장 긴 빈 시간과 줄인 경로(「위도,경도,HH:MM」을 ;로 이음) */
+export interface ActualDay {
+  date: string;
+  records: number;
+  first?: string;
+  last?: string;
+  maxGapMin?: number;
+  track: string;
+}
+
+export interface ActualTrack {
+  /** 어디서 가져왔나(예: myLore) */
+  source: string;
+  from: string;
+  to: string;
+  importedAt: string;
+  days: ActualDay[];
+  visits: ActualVisit[];
+  /**
+   * 사람이 붙인 메모(머문 곳 키 「YYYY-MM-DD HH:MM」 → 이름 · 바뀐 일정). 계획(entries)은 그대로 두고 여기에만 적는다.
+   * forEntry가 있으면 그 계획 일정이 이 머문 곳으로 바뀐 것: 화면에서 계획에 취소선을 긋고 아래에 바뀐 일정을 보인다
+   */
+  notes?: Record<string, ActualNote>;
+  /** 실제로는 하지 않은(취소된) 계획 일정 id. 화면에서 취소선만 긋는다 */
+  cancelled?: string[];
+}
+
+export interface ActualNote {
+  /** 머문 곳 이름(사람이 적음) */
+  label?: string;
+  /** 이 머묾으로 바뀐 계획 일정 id */
+  forEntry?: string;
 }
 
 /** 화면에서 여러 플랜의 일정을 한 줄로 늘어놓을 때 쓰는 모양 */

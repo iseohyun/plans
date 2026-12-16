@@ -49,6 +49,7 @@
 @media (max-width: 960px) {
   .sidebar {
     position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--z-drawer);
+    padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--sunken);
     transform: translateX(100%); transition: transform var(--t-slow) ease;
   }
   .drawerOpen { transform: none; }

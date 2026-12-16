@@ -113,4 +113,16 @@
 .placeField select, .form label > select { font: inherit; font-size: 0.95rem; padding: 6px 8px; min-width: 0; color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
 .placeLine input { font: inherit; font-size: 0.95rem; padding: 6px 8px; color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
 .placeLine > .viaTime { flex: 0 0 104px; }
+/* 가까운 KTX · SRT 역 찾기(출발역 · 도착역 칸 아래) */
+.nearBox { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken); }
+.nearHead { display: flex; align-items: center; gap: 4px; }
+.nearHead > select { flex: 1; min-width: 0; }
+.nearList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.nearList button { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 8px; text-align: left; font: inherit; font-size: 0.9rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); cursor: pointer; }
+.nearList button:hover { background: var(--active); }
+.nearKm { color: var(--muted); font-size: 0.85rem; }
+.nearOk, .nearNo { flex-basis: 100%; font-size: 0.8rem; }
+.nearOk { color: var(--muted); }
+.nearNo { color: var(--danger, #b3261e); }
+.nearNote { margin: 0; font-size: 0.78rem; color: var(--muted); }
 .mapBar > :first-child { flex: 1; min-width: 0; }

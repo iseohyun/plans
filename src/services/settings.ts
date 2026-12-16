@@ -97,6 +97,24 @@ export function applyTheme(theme: Theme) {
   const root = document.documentElement;
   if (theme === 'system') root.removeAttribute('data-skin');
   else root.setAttribute('data-skin', theme);
+  syncSystemBars();
+}
+
+/**
+ * 폰의 위 막대(시계 · 배터리)와 아래 막대(홈 · 뒤로)를 본문과 이어지는 색으로 둔다(WebApp Common GUI 「폰 시스템 막대」).
+ * Android: theme-color를 헤더 바탕(--sunken)으로. 테마를 바꿀 때마다 다시 맞춘다.
+ * iOS 홈 화면 앱: 위 막대는 투명(black-translucent)이라 헤더가 그 밑까지 깔리고, 여백은 CSS의 safe-area가 맡는다.
+ */
+export function syncSystemBars() {
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--sunken').trim();
+  if (!color) return;
+  const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  metas.forEach((m, i) => {
+    if (i === 0) {
+      m.removeAttribute('media');
+      m.content = color;
+    } else m.remove();
+  });
 }
 
 /** 글자 크기 · 메모 진하기 · 메모 크기를 화면 전체의 CSS 변수로 */

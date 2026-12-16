@@ -37,3 +37,7 @@
 }
 .route.played { stroke: var(--alert); opacity: 0.45; }
 .route.now { stroke: var(--alert); opacity: 1; stroke-width: 6; }
+
+/* 실제 동선(위치 기록): 계획 경로와 구별되게 점선 · 흐린 색 */
+.actualTrack { stroke: var(--accent); stroke-dasharray: 2 5; stroke-linecap: round; fill: none; opacity: 0.7; }
+.actualStop { stroke: var(--accent); fill: var(--surface); fill-opacity: 0.9; stroke-dasharray: 2 2; }

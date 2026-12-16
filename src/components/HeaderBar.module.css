@@ -1,9 +1,17 @@
 .header {
   position: sticky; top: 0; z-index: var(--z-header);
-  height: var(--header-h); display: flex; align-items: center; gap: 12px;
-  padding: 0 12px 0 16px; background: var(--sunken); border-bottom: 1px solid var(--line);
+  /* iOS 홈 화면 앱은 위 막대가 투명해 헤더가 그 밑까지 깔린다: 시계 높이만큼 늘린다(다른 곳에서는 0) */
+  height: calc(var(--header-h) + env(safe-area-inset-top, 0px)); display: flex; align-items: center; gap: 12px;
+  padding: env(safe-area-inset-top, 0px) 12px 0 16px; background: var(--sunken); border-bottom: 1px solid var(--line);
 }
-.left { flex: 1; display: flex; align-items: center; min-width: 0; }
+.left { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* 플랜 화면 제목 왼쪽의 앱 아이콘: 누르면 전체 일정(home). 누르는 자리는 36px */
+.homeBtn {
+  flex: none; width: 36px; height: 36px; margin-left: -6px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: var(--r-md); background: transparent; transition: background var(--t-fast) ease;
+}
+.homeBtn:hover { background: var(--active); }
+.homeBtn img { display: block; border-radius: 6px; }
 /* 앱 이름 또는 보고 있는 플랜 이름. 한 줄, 넘치면 말줄임(좁은 폰에서도 보인다) */
 .title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .right { display: flex; align-items: center; gap: 4px; }

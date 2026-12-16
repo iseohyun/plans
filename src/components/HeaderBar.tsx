@@ -17,9 +17,11 @@ interface Props {
   /** 편집 모드 켜고 끄기. 주면(플랜 화면) 연필 아이콘이 보인다 */
   onEdit?: () => void;
   editActive?: boolean;
+  /** 주면(플랜 화면) 제목 왼쪽에 앱 아이콘을 두고, 누르면 전체 일정(home)으로 간다 */
+  onHome?: () => void;
 }
 
-export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive }: Props) {
+export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive, onHome }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -38,6 +40,11 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
   return (
     <header ref={headerRef} className={styles.header}>
       <div className={styles.left}>
+        {onHome && (
+          <button className={styles.homeBtn} title="전체 일정 보기" aria-label="전체 일정 보기" onClick={onHome}>
+            <img src="/favicon.svg" alt="" width={26} height={26} />
+          </button>
+        )}
         <span className={styles.title} title={title}>{title}</span>
       </div>
       <div className={styles.right}>

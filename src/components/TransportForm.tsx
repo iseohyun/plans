@@ -6,6 +6,7 @@ import {
 import { shrinkImage } from '../services/image';
 import { TRAIN_CARRIERS, hasStation, stationsOf, type StationLines } from '../constants/stations';
 import { Icon } from './Icon';
+import { NearStationPicker } from './NearStationPicker';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
 
@@ -135,6 +136,8 @@ interface Props {
   onClose: () => void;
   /** 고칠 때만: 이 교통편 지우기(한 번 더 묻는다) */
   onRemove?: () => void;
+  /** 이 플랜의 일정(가까운 역 찾기의 기준 장소) */
+  entries?: PlanEntry[];
 }
 
 const KINDS: TransportKind[] = ['flight', 'train', 'bus'];
@@ -218,8 +221,10 @@ function CarrierInput({ value, onChange, kind }: { value: string; onChange: (v: 
  * 교통편 상자(편집 모드): 비행기 · 기차 · 버스를 고르면 그에 맞는 칸 이름으로.
  * 좌석은 「+ 좌석 바뀜」으로 어디서부터 몇 호차 몇 번으로 바뀌는지 더한다. 영수증 사진은 줄여서 플랜에 넣는다.
  */
-export function TransportForm({ draft, onChange, editing, busy, error, onSubmit, onClose, onRemove }: Props) {
+export function TransportForm({ draft, onChange, editing, busy, error, onSubmit, onClose, onRemove, entries = [] }: Props) {
   const [imgBusy, setImgBusy] = useState(false);
+  /** 가까운 역 찾기를 연 칸 */
+  const [near, setNear] = useState<'from' | 'to' | null>(null);
   const [imgError, setImgError] = useState<string | null>(null);
   const L = TRANSPORT_LABEL[draft.kind];
   /** KTX · SRT · ITX면 정차역 목록 */
@@ -230,6 +235,25 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
   const set = <K extends keyof TransportDraft>(k: K, v: TransportDraft[K]) => onChange({ ...draft, [k]: v });
   const setSeat = (i: number, part: Partial<SeatPart>) =>
     set('seats', draft.seats.map((s, j) => (j === i ? { ...s, ...part } : s)));
+
+  const nearBtn = (which: 'from' | 'to') => (
+    <button type="button" className={`${styles.iconBtn} ${near === which ? styles.iconOn : ''}`}
+      onClick={() => setNear(near === which ? null : which)} aria-pressed={near === which}
+      title="가까운 KTX · SRT 역 찾기" aria-label={`${which === 'from' ? '출발' : '도착'}역: 가까운 KTX · SRT 역 찾기`}>
+      <Icon name="pin" />
+    </button>
+  );
+  const nearBox = (which: 'from' | 'to') => (
+    <NearStationPicker
+      entries={entries}
+      date={draft.date}
+      carrier={draft.carrier}
+      other={which === 'from' ? draft.to : draft.from}
+      otherLabel={which === 'from' ? '도착역' : '출발역'}
+      onPick={(name) => { set(which, name); setNear(null); }}
+      onClose={() => setNear(null)}
+    />
+  );
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -295,11 +319,13 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
           <span className={styles.placeLabel}>출발{L.place}</span>
           <div className={styles.placeLine}>
             <PlaceInput value={draft.from} onChange={(v) => set('from', v)} lines={lines} label={`출발${L.place}`} />
+            {draft.kind === 'train' && nearBtn('from')}
             <button type="button" className={styles.iconBtn} title="경유지 더하기" aria-label="경유지 더하기"
               onClick={() => set('via', [...draft.via, { place: '', time: '' }])}>
               <Icon name="plus" />
             </button>
           </div>
+          {draft.kind === 'train' && near === 'from' && nearBox('from')}
         </div>
         {draft.via.map((v, i) => (
           <div key={i} className={`${styles.wide} ${styles.placeField}`}>
@@ -319,8 +345,10 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
           <span className={styles.placeLabel}>도착{L.place}</span>
           <div className={styles.placeLine}>
             <PlaceInput value={draft.to} onChange={(v) => set('to', v)} lines={lines} label={`도착${L.place}`} />
+            {draft.kind === 'train' && nearBtn('to')}
             <span className={styles.placeSpacer} />
           </div>
+          {draft.kind === 'train' && near === 'to' && nearBox('to')}
         </div>
         <label>
           <span>출발 날짜 <span className={styles.req}>(꼭)</span></span>
