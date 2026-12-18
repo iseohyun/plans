@@ -48,7 +48,24 @@ export interface Settings {
   sea: Sea;
   /** 바다를 직접 고를 때의 두 색(밝은 테마 · 어두운 테마). sea가 custom일 때만 쓴다 */
   customSea: SeaPair;
+  /**
+   * home: 지도와 플랜 목록이 위아래로 쌓였을 때 지도를 헤더 아래에 붙여 두고 목록만 상자 안에서 넘긴다
+   * (헤더의 지도 단추 「지도 붙이기」, WebApp 「지도」 「지도 고정」). 처음은 꺼짐
+   */
+  mapPinned: boolean;
+  /**
+   * 지도 미리 받기(WebApp 「지도」 「미리 받기」): Wi-Fi에서만 · 항상 · 미리 받지 않음, null은 아직 정하지 않음
+   * (연결 종류를 모르는 휴대폰은 미리 받을 것이 처음 생길 때 한 번 묻는다. PC · Wi-Fi를 아는 기기는 정하지 않아도 Wi-Fi에서만처럼 받는다)
+   */
+  mapPrefetch: MapPrefetch;
 }
+
+export type MapPrefetch = 'wifi' | 'always' | 'never' | null;
+export const MAP_PREFETCH_OPTIONS: { id: Exclude<MapPrefetch, null>; label: string }[] = [
+  { id: 'wifi', label: 'Wi-Fi에서만' },
+  { id: 'always', label: '항상' },
+  { id: 'never', label: '미리 받지 않음' },
+];
 
 export type PlanView = 'plan' | 'actual';
 
@@ -97,7 +114,7 @@ export const FONTS: { id: FontId; label: string; stack: string }[] = [
 const KEY = 'plans_settings_v1';
 /** 사용자 테마를 처음 고를 때의 색: 옅은 민트 바탕 · 짙은 청록 글자 · 청록 강조 */
 export const DEFAULT_CUSTOM_THEME: CustomTheme = { bg: '#edf5f2', fg: '#14302a', accent: '#0d7a6b' };
-export const DEFAULTS: Settings = { theme: 'system', customTheme: DEFAULT_CUSTOM_THEME, panelOpen: true, mapApp: 'naver', textSize: 'normal', memoOpacity: 0.75, memoScale: 1, accent: 'theme', laneColor: 'muted', font: 'plex', mapDefault: 'region', showMoves: true, dimPast: false, highlightNow: true, planView: 'plan', sea: 'theme', customSea: DEFAULT_CUSTOM_SEA };
+export const DEFAULTS: Settings = { theme: 'system', customTheme: DEFAULT_CUSTOM_THEME, panelOpen: true, mapApp: 'naver', textSize: 'normal', memoOpacity: 0.75, memoScale: 1, accent: 'theme', laneColor: 'muted', font: 'plex', mapDefault: 'region', showMoves: true, dimPast: false, highlightNow: true, planView: 'plan', sea: 'theme', customSea: DEFAULT_CUSTOM_SEA, mapPinned: false, mapPrefetch: null };
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 /** 사용자 테마 색 읽기: 세 색 모두 #rrggbb여야 하고, 하나라도 어긋나면 처음 색으로 */
 function readCustomTheme(v: unknown): CustomTheme {
@@ -137,6 +154,8 @@ export function loadSettings(): Settings {
       planView: raw.planView === 'actual' ? 'actual' : 'plan',
       sea: SEA_IDS.includes(raw.sea as Sea) ? (raw.sea as Sea) : DEFAULTS.sea,
       customSea: readSeaPair(raw.customSea),
+      mapPinned: raw.mapPinned === true,
+      mapPrefetch: MAP_PREFETCH_OPTIONS.some((o) => o.id === raw.mapPrefetch) ? (raw.mapPrefetch as MapPrefetch) : null,
     };
   } catch (err) {
     console.warn('[plans] 설정 읽기 실패, 기본값을 씁니다', err);

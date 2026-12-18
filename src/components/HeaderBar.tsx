@@ -23,6 +23,11 @@ interface Props {
   onHome?: () => void;
   /** 주면(내 플랜 화면) 공유 서랍에서 그 플랜의 기간 제한 링크를 만들고 끊는다 */
   shareLink?: ShareLinkProps;
+  /**
+   * 주면(home에서 지도와 플랜 목록이 위아래로 쌓였을 때만) 오른쪽 아이콘 맨 앞(앱 고유 자리)에 「지도 붙이기」 단추.
+   * 켜지면 채운 모양(WebApp 「지도」 「지도 고정」)
+   */
+  mapPin?: { on: boolean; onToggle: () => void };
 }
 
 /**
@@ -56,7 +61,7 @@ function Toast({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
   );
 }
 
-export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive, onHome, shareLink }: Props) {
+export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive, onHome, shareLink, mapPin }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const headerRef = useRef<HTMLElement | null>(null);
@@ -80,6 +85,17 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
         <span className={styles.title} title={title}>{title}</span>
       </div>
       <div className={styles.right}>
+        {mapPin && (
+          <button
+            className={`${styles.iconBtn} ${mapPin.on ? styles.iconOn : ''}`}
+            title={mapPin.on ? '지도 붙이기 해제' : '지도 붙이기'}
+            aria-label="지도 붙이기"
+            aria-pressed={mapPin.on}
+            onClick={mapPin.onToggle}
+          >
+            <Icon name="map" />
+          </button>
+        )}
         {onEdit && (
           <button
             className={`${styles.iconBtn} ${editActive ? styles.iconOn : ''}`}

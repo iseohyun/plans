@@ -11,7 +11,10 @@
 - 지도 자료(2026-12-19): 경계 · 세계지도 · 큰길은 앱에 넣지 않고 지도 자료 저장소(GitHub 공개 저장소 iseohyun/geo)의 GitHub Pages(`GEO_BASE`, services/geo.ts)에서 받는다. 자료 목록 `catalog.json`과 거기 적힌 파일만 받는다(WebApp Common GUI 「지도 자료」).
   - 받기는 자료 저장소의 견본 모듈 `client/geo-store.js`(MIT)를 고치지 않고 복사한 `services/geo-store.js`가 한다(타입은 `geo-store.d.ts`, 앱이 함께 쓰는 받는 곳은 `geoStore()`). `catalog.json` → 묶음 목록(manifest) → 파일에 `?v=<hash>` → hash가 맞을 때만 Cache Storage `geo-v1`에 저장 → 새 판을 받지 못하면 저장한 옛 판. 받지 못한 파일은 30초 동안 다시 묻지 않고, 연결이 돌아오면 바로 묻는다. 원본이 바뀌면 다시 복사한다.
   - Cache Storage가 없거나(보안 연결이 아닌 주소) 열리지 않으면 메모리에 두고, 저장이 실패하면(공간 모자람) 저장만 건너뛴다(`safeCacheStorage`). 받은 자료로는 그대로 그린다.
-  - 미리 받기(설정 「지도 미리 받기」 · 「지금 받기」)는 아직 없어 끈다(`makeGeoStore`의 `getMode: 'never'`). 지금 그릴 자료는 연결 종류와 상관없이 바로 받는다.
+  - 지금 그릴 자료는 연결 종류와 상관없이 바로 받는다.
+  - 미리 받기(`services/mapPrefetch.ts`): 앞으로 30일 안에 일정(숙박 포함)이 있는 플랜의 범위(`planGeoWants`: 세계지도 · 일정이 든 나라의 1 · 2단계 · 일정 범위 +0.2°의 큰길 칸)를 `geoStore().want`로 알린다. 설정 `mapPrefetch`(`wifi` · `always` · `never` · 정하지 않음 `null`)는 `connectGeoPrefetch`로 geo.ts에 건다(geo.ts는 앱의 다른 모듈을 부르지 않는다). 저절로 받을지는 `geo-store.js`의 `policy()`. 화면(「지금 받기」 · 묻는 서랍 · 설정 두 줄)은 `components/MapPrefetch.tsx`.
+  - 지도 받기(오프라인, `services/offline.ts`): 플랜 하나가 한 묶음. 화면 파일은 서비스 워커와 같은 캐시 `plans-v1`에(`shellUrls`: 첫 화면 · 스크립트 · 스타일 · 아이콘 · manifest · 글꼴. 개발 서버의 모듈은 빼므로 dev에서는 몇 개뿐), 지도 자료는 `getMode: 'never'`로 따로 만든 `makeGeoStore`의 `downloadNow`로. 받은 기록은 localStorage `plans_offline_v1`. 로그아웃(`signOutUser`)에서 `clearOffline`, 끝난 날 7일 뒤 그 플랜의 기록을 지운다. 자동은 출발 7일 전 ~ 끝나는 날, `policy().auto`일 때만 하루 한 번(`autoOffline`).
+  - 미리 받기 · 오프라인을 고치면 `node scripts/prefetch-test.mjs`(지어낸 플랜만)를 돌린다.
   - 경계 자료 열쇠 「나라/단계[/든 광역[/판]]」(`parseGeoKey`): 국내 시도 `kr/1`, 서울 자치구 `kr/2/11/fine`(크게 보므로 더 자세한 판), 일본 도도부현 `jp/1`, 시정촌 `jp/2/jp40`(들른 현 것만). 판을 적지 않으면 자세한 판(detail).
   - 국내 경계: 통계청 SGIS 행정동 경계를 vuski/admdongkor가 개편 이력대로 고친 판(ver20261001)을 자료 저장소가 시도 · 시군구로 합치고 줄인 것. 코드는 통계청 코드(11 · 11010). 독도 · 마라도도 구역 안에 든다. 출처 `KOREA_GEO_CREDIT`는 앱 정보(`AboutPage`)에 적는다.
   - 일본 경계: 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)의 간략화 가공본을 `node scripts/japan-geo.mjs <가공본 폴더> <출력 폴더>`로 옮긴 것. 독도가 들어 있으면 멈추고, 다른 구역 안에 박힌 조각(飛び地)은 바깥 구역의 구멍으로 뚫는다.
@@ -115,6 +118,8 @@
 ## 화면
 - 화면 · 동작 설계는 **`docs/design-spec.md`(표준설계서)** 한 곳에 지금 유효한 것만 둔다. 사용자가 화면을 새로 정하면 그 문서를 고치고 「결정 기록」에 날짜를 적는다. 이 파일에는 구현 규칙만.
 - WebApp Common GUI를 따른다. 기록은 `.agents/rules/common-gui.md`.
+- 폭 기준은 `src/constants/breakpoints.ts`의 `BP` 한 곳(화면 틀 960 · home 나란히 900 · 좁은 폰 560). 화면 틀과 폰은 창 폭(`@media`), home의 배치는 본문 상자 폭(`.content`의 `@container content`). CSS는 숫자를 그대로 적고 옆에 `BP` 이름을 단다. 고치면 `node scripts/layout-test.mjs`.
+- 서비스 워커(`public/sw.js`, 캐시 `plans-v1`): 화면 파일은 네트워크 먼저(통신이 없으면 저장본), 글꼴은 저장본 먼저. 저장본의 빌드 파일은 가장 새 빌드 표시 둘의 것만 남긴다. 캐시 이름을 바꾸면 `offline.ts`의 `SHELL_CACHE`도 함께 바꾼다.
 - 서랍 · 판(`BottomSheet` · `StayView` · `TransportView` · `MoveSheet` · `QuickSettings`)은 `document.body`에 portal로 그린다. 본문(`main`)이 `isolation: isolate`라 그 안에 그리면 헤더가 막 위로 올라온다.
 - 타임라인은 줄마다 top을 계산해 absolute로 놓는다(`PlanTimeline`). 줄을 더하면 높이 상수(ENTRY_H · MOVE_H · MENU_H …)와 행 목록을 함께 고친다. 펼친 상자 높이는 ResizeObserver로 잰다.
 - 설정은 `services/settings.ts` 한 곳: localStorage(`plans_settings_v1`), `SettingsContext`로 읽고, 보기 값은 `applyLook`이 CSS 변수(--text-scale · --font-body · --accent · --lane · --lane-opacity · --memo-opacity · --memo-scale)로 건다. 새 설정은 DEFAULTS · loadSettings 검사 · 설계서 표를 함께 고친다.

@@ -56,7 +56,7 @@ export function AboutPage() {
         <dl className={page.kv}>
           <dt>정식 버전</dt><dd>v{SEMVER}</dd>
           <dt>빌드 표시</dt><dd>{BUILD_TAG}</dd>
-          <dt>화면 틀</dt><dd>WebApp Common GUI v0.5.9</dd>
+          <dt>화면 틀</dt><dd>WebApp Common GUI v0.6.5</dd>
           <dt>지도</dt>
           <dd>
             지도 자료 저장소{' '}
@@ -75,6 +75,7 @@ export function AboutPage() {
       </div>
       <div className={page.card}>
         <strong>변경 이력</strong>
+        <p className={page.muted}>v0.2.0 · 2026-12-19 · 추가: 지도 미리 받기(설정 「지도 미리 받기」 · 「저장한 지도 자료」, 「지금 받기」), 플랜마다 「지도 받기(오프라인)」, 좁은 화면 home의 「지도 붙이기」. 바꿈: 통신이 없어도 저장해 둔 화면으로 열림, 앱 아이콘(이미 설치했다면 앱을 지우고 다시 설치해야 새 아이콘이 보입니다)</p>
         <p className={page.muted}>v0.1.0 · 2026-12-04 · 추가: 화면 틀, 위치로 보기 · 날짜로 보기, 지도, 히스토리 그래프, Google 로그인</p>
       </div>
     </div>

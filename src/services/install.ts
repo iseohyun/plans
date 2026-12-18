@@ -26,7 +26,7 @@ if (typeof window !== 'undefined') {
     deferred = null;
     notify();
   });
-  // 설치 조건(manifest + 서비스 워커)을 채운다. 서비스 워커는 아무것도 캐시하지 않는다(public/sw.js)
+  // 설치 조건(manifest + 서비스 워커)을 채운다. 서비스 워커는 화면 파일을 네트워크 먼저 · 안 되면 저장본으로 돌려준다(public/sw.js)
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('[plans] 서비스 워커 등록 실패', err));
   }

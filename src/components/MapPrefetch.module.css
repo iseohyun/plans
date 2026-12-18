@@ -1,0 +1,57 @@
+/* 지도 미리 받기(WebApp 「지도」 「미리 받기」): 지도 아래 「지금 받기」 줄, 한 번 묻는 서랍, 설정의 저장한 지도 자료 */
+
+/* 지도 아래 한 줄. 받을 것이 없으면 그리지 않는다 */
+.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
+.now {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font-size: 0.85rem;
+}
+.now:hover { background: var(--active); }
+.now :global(.ico) { width: 16px; height: 16px; }
+/* 받는 중: 막대 · 받은 수 / 전체 · 멈추기 */
+.meter { flex: 1 1 120px; min-width: 80px; height: 6px; border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--accent); transition: width var(--t-fast) ease; }
+.count { font-variant-numeric: tabular-nums; }
+.stop {
+  min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: transparent; color: var(--fg); font-size: 0.85rem;
+}
+.stop:hover { background: var(--active); }
+
+/* 한 번 묻는 서랍 */
+.head { display: flex; align-items: flex-start; gap: 8px; }
+.kindIcon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-top: 4px; color: var(--muted); }
+.title { flex: 1; min-width: 0; margin: 4px 0 10px; font-size: 1.1rem; line-height: 1.35; }
+.iconBtn {
+  width: 36px; height: 36px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: var(--r-md); background: transparent; color: var(--fg);
+}
+.iconBtn:hover { background: var(--active); }
+.text { margin: 0 0 12px; line-height: 1.55; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.choice {
+  min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: var(--surface); color: var(--fg); font-weight: 600;
+}
+.choice:hover { background: var(--active); }
+.choiceMain { composes: choice; background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.choiceMain:hover { background: var(--fg); opacity: 0.88; }
+.note { margin: 0; font-size: 0.85rem; color: var(--muted); line-height: 1.5; }
+
+/* 플랜 화면 설정 판: 지도 받기(오프라인) */
+.offline { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.offlineHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; font-size: 0.9rem; }
+.now:disabled { opacity: 0.5; }
+.error { margin: 0; font-size: 0.85rem; color: var(--alert); }
+
+/* 설정: 저장한 지도 자료 */
+.saved { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.savedRow { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.savedName { flex: 1; min-width: 0; }
+.savedSize { color: var(--muted); font-variant-numeric: tabular-nums; }
+.remove {
+  min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: transparent; color: var(--fg); font-size: 0.85rem;
+}
+.remove:hover { background: var(--active); }
+.remove:disabled { opacity: 0.4; }

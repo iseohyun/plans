@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { RightSidebar, type SidePage } from './components/RightSidebar';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -19,6 +19,12 @@ import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
 import { loadJapaneseFont } from './services/fonts';
 import { isJapanRegion } from './constants/regions';
 import { compareEntries, defaultPlan, type EntryRow } from './types/plan';
+import { BP } from './constants/breakpoints';
+import { showToast } from './services/toast';
+import { usePinSizes, useStacked } from './services/mapPin';
+import { markPrefetchAsked, prefetchAsked, setPrefetchMode, setPrefetchPlans, usePrefetch } from './services/mapPrefetch';
+import { PlanOffline, PrefetchAsk, PrefetchNow } from './components/MapPrefetch';
+import { autoOffline } from './services/offline';
 import {
   SEOUL_CODE, YEARS, matchesSel, parseSel, selId, selLabel, type ViewSel,
 } from './constants/views';
@@ -68,6 +74,12 @@ export default function App() {
   const [sharedTitle, setSharedTitle] = useState('');
   /** 주소 없이(#…) 들어왔으면 플랜을 다 읽은 뒤 기본 플랜(진행 중 · 가장 가까운)을 연다. 한 번만 */
   const landing = useRef(!location.hash.replace(/^#/, ''));
+  /** 본문 스크롤 영역 · 본문 상자 · home의 지도 칸(지도 붙이기가 잰다) */
+  const mainRef = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const mapBoxRef = useRef<HTMLElement | null>(null);
+  /** home의 지도와 플랜 목록이 위아래로 쌓였는가(본문 상자 폭 < BP.homeSide). 그때만 헤더에 「지도 붙이기」 */
+  const stacked = useStacked(contentRef);
 
   useEffect(() => applyTheme(settings.theme), [settings.theme]);
   // 테마가 「시스템」이면 기기의 밝게 · 어둡게가 바뀔 때 폰 막대 색도 따라간다
@@ -112,6 +124,27 @@ export default function App() {
 
   useEffect(() => setEditMode(false), [route.page, route.planId]);
 
+  // 지도 미리 받기: 설정값과, 앞으로 30일 안의 플랜 지도 자료를 받기 모듈에 알린다(받을지는 기기 · 연결 · 설정으로 받기 모듈이 정함)
+  useEffect(() => setPrefetchMode(settings.mapPrefetch), [settings.mapPrefetch]);
+  useEffect(() => {
+    if (!user) setPrefetchPlans([]);
+    else if (loaded) setPrefetchPlans(plans);
+  }, [user, loaded, plans]);
+  // 지도 받기(오프라인) 자동 받기: 출발 7일 전 ~ 끝나는 날인 플랜을 하루 한 번, 화면을 그리고 조금 뒤에
+  useEffect(() => {
+    if (!user || !loaded) return;
+    const t = window.setTimeout(() => void autoOffline(plans), 8000);
+    return () => window.clearTimeout(t);
+  }, [user, loaded, plans]);
+  const { state: prefetch, progress: prefetchProgress } = usePrefetch(!!user);
+  /** 연결 종류를 모르는 휴대폰에 「지도 미리 받기」를 한 번 묻는 서랍(답하지 않고 닫아도 다시 묻지 않음) */
+  const [askDone, setAskDone] = useState(prefetchAsked);
+  const askPrefetch = !!prefetch?.ask && prefetch.pending.files > 0 && settings.mapPrefetch === null && !askDone;
+  const closeAsk = () => {
+    markPrefetchAsked();
+    setAskDone(true);
+  };
+
   // 모든 플랜의 일정을 한 줄로. 지도 · 히스토리는 이것으로 센다.
   const rows = useMemo<EntryRow[]>(
     () =>
@@ -129,8 +162,17 @@ export default function App() {
   const visible = useMemo(() => rows.filter((r) => matchesSel(r, route.sel)), [rows, route.sel]);
 
   const toggleMenu = () => {
-    if (window.matchMedia('(max-width: 960px)').matches) setDrawerOpen((v) => !v);
+    if (window.matchMedia(`(max-width: ${BP.frame}px)`).matches) setDrawerOpen((v) => !v);
     else setSettings((s) => ({ ...s, panelOpen: !s.panelOpen }));
+  };
+
+  // 지도 붙이기(WebApp 「지도 고정」): home에서 지도와 목록이 쌓였을 때만. 켜면 지도는 헤더 아래에 남고 목록만 상자 안에서 넘긴다
+  const onHomeDash = route.page === 'home' && !!user;
+  const pinSizes = usePinSizes(mainRef, mapBoxRef, onHomeDash && stacked && settings.mapPinned);
+  const toggleMapPin = () => {
+    const on = !settings.mapPinned;
+    patchSettings({ mapPinned: on });
+    showToast(on ? '지도 붙이기 — 목록만 아래 상자 안에서 넘깁니다' : '지도 붙이기 해제 — 화면을 밀면 지도가 위로 올라갑니다');
   };
 
   const body = () => {
@@ -174,9 +216,13 @@ export default function App() {
           <span className={page.muted}>{loaded ? `일정 ${visible.length}개` : '불러오는 중…'}</span>
         </div>
         {readError}
-        <div className={styles.dash}>
-          <section className={styles.dashMap} aria-label="지도">
+        <div
+          className={`${styles.dash} ${settings.mapPinned ? styles.pinned : ''}`}
+          style={pinSizes ? ({ '--pin-main-h': `${pinSizes.main}px`, '--pin-map-h': `${pinSizes.map}px` } as CSSProperties) : undefined}
+        >
+          <section ref={mapBoxRef} className={styles.dashMap} aria-label="지도">
             <MapTab sel={route.sel} rows={visible} onSel={(s) => go('home', s)} openId={openId} />
+            <PrefetchNow state={prefetch} progress={prefetchProgress} />
           </section>
           <section className={styles.dashList} aria-label="플랜 목록">
             <PlanList
@@ -205,7 +251,12 @@ export default function App() {
             onMenu={toggleMenu}
             theme={settings.theme}
             onTheme={(theme) => setSettings((s) => ({ ...s, theme }))}
-            screenSettings={route.page === 'plan' && route.planId !== 'new' ? <PlanScreenSettings settings={settings} onChange={patchSettings} /> : undefined}
+            screenSettings={route.page === 'plan' && route.planId !== 'new' ? (
+              <>
+                <PlanScreenSettings settings={settings} onChange={patchSettings} />
+                {currentPlan && <PlanOffline plan={currentPlan} />}
+              </>
+            ) : undefined}
             onSettingsPage={() => {
               setDrawerOpen(false);
               go('settings');
@@ -217,9 +268,10 @@ export default function App() {
               setDrawerOpen(false);
               go('home');
             } : undefined}
+            mapPin={onHomeDash && stacked ? { on: settings.mapPinned, onToggle: toggleMapPin } : undefined}
           />
-          <main className={styles.main}>
-            <div className={styles.content}>
+          <main ref={mainRef} className={styles.main}>
+            <div ref={contentRef} className={styles.content}>
               <ErrorBoundary>{body()}</ErrorBoundary>
             </div>
           </main>
@@ -255,6 +307,16 @@ export default function App() {
           }}
         />
       </div>
+      {askPrefetch && prefetch && (
+        <PrefetchAsk
+          pendingGz={prefetch.pending.gz}
+          onAnswer={(mapPrefetch) => {
+            patchSettings({ mapPrefetch });
+            closeAsk();
+          }}
+          onClose={closeAsk}
+        />
+      )}
     </ErrorBoundary>
     </SettingsContext.Provider>
   );

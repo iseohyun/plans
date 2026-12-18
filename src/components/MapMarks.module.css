@@ -1,6 +1,6 @@
 /* Leaflet 위에 그리는 표시. 색은 역할 토큰만 쓴다(Leaflet이 넣는 색 속성보다 CSS가 앞선다). */
 .box { height: 380px; background: var(--map-bg); }
-.boxTall { height: 550px; background: var(--map-bg); }
+.boxTall { height: var(--map-h, 550px); background: var(--map-bg); } /* home의 「지도 붙이기」가 --map-h로 줄인다 */
 .boxLarge { height: min(72vh, 760px); min-height: 360px; background: var(--map-bg); }
 /* 일정 상자가 열려 지도를 눌러 위치를 고를 때 */
 .picking:global(.leaflet-grab) { cursor: crosshair; }

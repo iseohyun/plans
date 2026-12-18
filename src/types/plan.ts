@@ -374,6 +374,12 @@ export function todayStr(now = new Date()) {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
+/** YYYY-MM-DD에서 n일 뒤(앞이면 음수)의 YYYY-MM-DD */
+export function addDays(date: string, n: number) {
+  const [y, m, d] = date.split('-').map(Number);
+  return todayStr(new Date(y, m - 1, d + n));
+}
+
 /**
  * 기본으로 보일 플랜: 오늘이 기간 안에 든 플랜(여럿이면 늦게 시작한 것),
  * 없으면 오늘에서 가장 가까운 플랜(거리가 같으면 앞으로 올 플랜). 날짜 있는 플랜이 없으면 null.

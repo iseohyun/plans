@@ -3,15 +3,18 @@ import { Icon } from './Icon';
 import { SeaPicker } from './SeaPicker';
 import { MapAppPicker, Seg, ThemeIcons } from './SettingsParts';
 import { ThemeEditor } from './ThemeEditor';
+import { PrefetchModeSetting, SavedMapData } from './MapPrefetch';
+import { usePrefetch } from '../services/mapPrefetch';
 import styles from './Settings.module.css';
 
 const TEXT_LABEL: Record<TextSize, string> = { small: '작게', normal: '보통', large: '크게' };
 
 /**
- * 설정 페이지(오른쪽 레일의 설정): 테마 · 지도 바다 · 지도 앱 · 글자 크기 · 이동 메모의 진하기와 크기.
+ * 설정 페이지(오른쪽 레일의 설정): 테마 · 지도 바다 · 지도 미리 받기 · 저장한 지도 자료 · 지도 앱 · 글자 크기 · 이동 메모의 진하기와 크기.
  * 바꾸면 바로 적용되고 이 기기에 기억한다.
  */
 export function SettingsPage({ settings, onChange, onBack }: { settings: Settings; onChange: (patch: Partial<Settings>) => void; onBack: () => void }) {
+  const { state: prefetch, progress } = usePrefetch();
   return (
     <div className={styles.page}>
       {/* 제목 오른쪽 끝에 되돌아가기(사용자 결정, 2026-12-11) */}
@@ -33,6 +36,18 @@ export function SettingsPage({ settings, onChange, onBack }: { settings: Setting
         <h3>지도 바다</h3>
         <p className={styles.muted} style={{ margin: 0 }}>행정경계 지도의 바다 색입니다. 거리 지도의 바다는 지도 그림에 들어 있어 바뀌지 않습니다.</p>
         <SeaPicker settings={settings} onChange={onChange} />
+      </section>
+      {/* 지도 자료를 받는 앱은 「지도 바다」 아래에 두 줄(WebApp 「설정」 · 「지도」 「미리 받기」) */}
+      <section className={styles.section}>
+        <h3>지도 미리 받기</h3>
+        <p className={styles.muted} style={{ margin: 0 }}>
+          앞으로 30일 안의 여행 지도(나라 · 지역 경계, 큰길)를 미리 받아 두면 통신이 약한 곳에서도 지도가 보입니다. 거리 지도 그림은 받지 않습니다.
+        </p>
+        <PrefetchModeSetting value={settings.mapPrefetch} onChange={(mapPrefetch) => onChange({ mapPrefetch })} state={prefetch} />
+      </section>
+      <section className={styles.section}>
+        <h3>저장한 지도 자료</h3>
+        <SavedMapData state={prefetch} progress={progress} />
       </section>
       <section className={styles.section}>
         <h3>지도 앱</h3>

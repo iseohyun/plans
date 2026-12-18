@@ -1,13 +1,17 @@
 .shell { display: flex; height: 100%; overflow: hidden; }
 .column { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .main { flex: 1; overflow-y: auto; isolation: isolate; }
-.content { --content-pad: 16px; --content-pad-top: 16px; max-width: var(--content-max); margin: 0 auto; padding: var(--content-pad); }
-/* 좁은 폰: 화면을 크게 쓰도록 여백을 줄인다 */
+/* 본문 상자는 컨테이너(content): 화면 안 부분의 배치는 창 폭이 아니라 이 상자의 폭으로 정한다(패널을 여닫아도 맞게) */
+.content { --content-pad: 16px; --content-pad-top: 16px; max-width: var(--content-max); margin: 0 auto; padding: var(--content-pad); container: content / inline-size; }
+/* 좁은 폰(BP.phone, 창 폭): 화면을 크게 쓰도록 여백을 줄인다 */
 @media (max-width: 560px) { .content { --content-pad: 8px; --content-pad-top: 10px; padding: var(--content-pad-top) var(--content-pad); } }
 .viewHead { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
 .viewHead h2 { margin: 0; font-size: 1.2rem; }
 
-/* 한 화면: 지도(왼쪽 위) · 플랜 목록(오른쪽 위, 지도 높이만큼에서 굴림) · 히스토리(아래 길게). 좁으면 차례로 쌓는다. */
+/*
+  한 화면: 지도(왼쪽 위) · 플랜 목록(오른쪽 위, 지도 높이만큼에서 굴림) · 히스토리(아래 길게).
+  본문 상자 폭이 900px(BP.homeSide)보다 좁으면 차례로 쌓는다.
+*/
 .dash {
   display: grid; gap: 16px; align-items: start;
   grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
@@ -16,7 +20,16 @@
 .dashMap { grid-area: map; min-width: 0; }
 .dashList { grid-area: list; min-width: 0; max-height: 600px; overflow-y: auto; }
 .dashHistory { grid-area: history; min-width: 0; }
-@media (max-width: 900px) {
+@container content (width < 900px) { /* BP.homeSide */
   .dash { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'map' 'list' 'history'; }
   .dashList { max-height: none; overflow: visible; }
+  /*
+    지도 붙이기(헤더의 지도 단추, WebApp 「지도」 「지도 고정」): 지도는 헤더 바로 아래에 붙어 남고(sticky),
+    플랜 목록은 「본문 높이 − 지도 칸 − 칸 사이 16px」로 자른 상자 안에서만 넘긴다(두 높이는 App이 잰다).
+    목록 끝에서 더 밀면 화면이 넘어가 히스토리가 붙은 지도 밑으로 지나간다.
+    목록 자리를 남기려고 지도 높이는 창 높이의 45%(280~420px, WebApp 「한눈에 보기」 「배치」)로 줄인다.
+    가로로 눕힌 폰처럼 낮으면 목록 상자는 160px은 남긴다.
+  */
+  .pinned .dashMap { position: sticky; top: 0; z-index: 2; background: var(--bg); --map-h: clamp(280px, 45dvh, 420px); }
+  .pinned .dashList { max-height: max(160px, calc(var(--pin-main-h, 100dvh) - var(--pin-map-h, 0px) - 16px)); overflow-y: auto; }
 }

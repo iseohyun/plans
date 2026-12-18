@@ -1,4 +1,4 @@
-import { createGeoStore, type GeoStore, type GeoStoreOptions } from './geo-store';
+import { createGeoStore, type GeoStore, type GeoStoreOptions, type PrefetchMode } from './geo-store';
 
 /**
  * 행정경계 자료. 지도 그리기와 좌표 → 지역 판정이 함께 쓴다.
@@ -134,15 +134,26 @@ export function safeCacheStorage(real: GeoCaches | undefined): GeoCaches {
 }
 
 /**
+ * 미리 받기 설정(설정 「지도 미리 받기」)과 받기 소식을 받는 곳. services/mapPrefetch.ts가 connectGeoPrefetch로 잇는다.
+ * 잇기 전(시험 · 공유 화면 등)에는 미리 받지 않고('never') 소식도 버린다. 이 파일은 그쪽을 부르지 않는다.
+ */
+const prefetchHooks: { getMode: () => PrefetchMode; onChange: NonNullable<GeoStoreOptions['onChange']> } = {
+  getMode: () => 'never',
+  onChange: () => {},
+};
+export const connectGeoPrefetch = (hooks: Partial<typeof prefetchHooks>) => void Object.assign(prefetchHooks, hooks);
+
+/**
  * 자료 저장소에서 받는 곳(geo-store.js). 파일은 ?v=<hash>로 받아 hash가 목록과 같을 때만 Cache Storage(geo-v1)에 두고,
  * 새 판을 받지 못하면 저장한 옛 판을 쓴다. 받지 못한 파일은 30초 동안 다시 묻지 않고, 연결이 돌아오면(online) 바로 다시 묻는다.
- * 미리 받기(설정 「지도 미리 받기」 · 「지금 받기」)는 아직 없어서 끈다('never'). 지금 그릴 것은 이 값과 상관없이 바로 받는다.
+ * 미리 받기는 위 prefetchHooks의 설정을 따르고, 지금 그릴 것은 이 값과 상관없이 바로 받는다.
  * 시험은 fetchImpl · cachesImpl 등을 바꿔 만든다.
  */
 export const makeGeoStore = (options: Partial<GeoStoreOptions> = {}): GeoStore =>
   createGeoStore({
     base: GEO_BASE,
-    getMode: () => 'never',
+    getMode: () => prefetchHooks.getMode(),
+    onChange: (e) => prefetchHooks.onChange(e),
     cachesImpl: safeCacheStorage(typeof caches === 'undefined' ? undefined : caches),
     ...options,
   });

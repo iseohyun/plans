@@ -15,6 +15,7 @@ import {
   persistentMultipleTabManager,
   terminate,
 } from 'firebase/firestore';
+import { clearOffline } from './offline';
 
 // iseohyun.com과 같은 Firebase 프로젝트. 웹용 설정값이라 공개되어도 된다.
 // 데이터 보호는 Firestore 보안 규칙(firestore/plans.rules)이 맡는다. 서비스 계정 키는 이 저장소에 두지 않는다.
@@ -89,5 +90,6 @@ export async function signOutUser() {
   await signOut(auth);
   localStorage.removeItem(LAST_UID_KEY);
   await clearLocalCache();
+  await clearOffline(); // 지도 받기(오프라인)로 받아 둔 묶음(받은 기록 · 화면 파일). 지도 자료는 남김
   location.reload();
 }
