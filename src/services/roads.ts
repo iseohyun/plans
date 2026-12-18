@@ -1,11 +1,14 @@
 /**
  * 큰길 따라 잇기(브라우저 안에서 길 찾기).
- * scripts/roads/build.mjs가 만든 칸 파일(public/roads, 1°×1°)을 플랜이 지나는 곳만 받아 교차로 그래프로 잇고,
- * 이웃한 두 약속 사이를 큰길(고속 · 국도 · 주요 도로)을 따라 잇는 꺾은선을 찾는다(A*).
- * 플랜 좌표는 바깥 서버로 보내지 않는다. 받는 것은 공개 도로 자료뿐이다.
+ * 지도 자료 저장소(geo)의 큰길 칸 파일(1°×1°, 만드는 도구는 scripts/roads/build.mjs)을 플랜이 지나는 곳만 받아
+ * 교차로 그래프로 잇고(받는 곳은 services/geo.ts의 geoStore), 이웃한 두 약속 사이를 큰길(고속 · 국도 · 주요 도로)을
+ * 따라 잇는 꺾은선을 찾는다(A*).
+ * 플랜 좌표는 바깥 서버로 보내지 않는다. 받는 것은 공개 도로 자료뿐이다(칸 이름은 1° 격자).
  * 길을 못 찾거나(자료가 없는 나라 · 바다 건너 · 너무 가까움 · 너무 돌아감) 받지 못하면 null → 그리는 쪽이 곧은 선으로 잇는다.
  * 자료: © OpenStreetMap contributors(ODbL). 큰길을 그린 행정구역 지도에는 ROADS_CREDIT를 적는다.
  */
+import { geoStore } from './geo';
+
 export interface Pt {
   lat: number;
   lng: number;
@@ -14,7 +17,6 @@ export interface Pt {
 /** 큰길을 그린 지도에 적는 출처 */
 export const ROADS_CREDIT = '도로 © OpenStreetMap 기여자(ODbL)';
 
-const BASE = '/roads';
 /** 칸 파일 좌표 단위(1e-5°) */
 const Q = 1e5;
 /** 이보다 가까운 두 약속은 곧은 선(걸어서 가는 거리 · 큰길이 오히려 돌아감) */
@@ -29,39 +31,16 @@ const MIN_FACTOR = 0.55;
 const RAD = Math.PI / 180;
 const EARTH_M = 6371008.8;
 
-interface RoadIndex {
-  v: number;
-  tile: number;
-  cells: Record<string, number>;
+/** 칸 파일 하나: 교차로 좌표(n)와 줄기(e). 꼴은 scripts/roads/build.mjs */
+interface RoadTile {
+  n: number[];
+  e: number[];
 }
 
 /** 두 점 사이 거리(m). 짧은 거리라 평면 근사 */
 function meters(aLat: number, aLng: number, bLat: number, bLng: number) {
   const k = Math.cos(((aLat + bLat) / 2) * RAD);
   return Math.hypot((bLng - aLng) * RAD * k, (bLat - aLat) * RAD) * EARTH_M;
-}
-
-/* ---------- 받기 ---------- */
-
-let indexP: Promise<RoadIndex | null> | null = null;
-let indexFailAt = 0;
-/** 칸 목록. 못 받았으면 30초 동안은 다시 묻지 않고 null(곧은 선) */
-function loadIndex(): Promise<RoadIndex | null> {
-  if (indexP) return indexP;
-  if (Date.now() - indexFailAt < 30_000) return Promise.resolve(null);
-  const p: Promise<RoadIndex | null> = fetch(`${BASE}/index.json`)
-    .then((r) => {
-      if (!r.ok) throw new Error(`도로 목록 ${r.status}`);
-      return r.json() as Promise<RoadIndex>;
-    })
-    .catch((err) => {
-      console.warn('[plans] 도로 목록을 받지 못했습니다', err);
-      indexFailAt = Date.now();
-      if (indexP === p) indexP = null;
-      return null;
-    });
-  indexP = p;
-  return p;
 }
 
 /** 받아 둔 그래프. 여러 칸이 같은 교차로를 좌표로 공유한다 */
@@ -80,7 +59,7 @@ const g = {
 let graphVer = 0;
 const nodeKey = (x: number, y: number) => (x + 20_000_000) * 20_000_000 + (y + 10_000_000);
 
-function addTile(t: { n: number[]; e: number[] }) {
+function addTile(t: RoadTile) {
   const ids: number[] = new Array(t.n.length / 2);
   for (let i = 0; i < t.n.length; i += 2) {
     const x = t.n[i];
@@ -123,42 +102,37 @@ function addTile(t: { n: number[]; e: number[] }) {
   graphVer++;
 }
 
-const tileLoads = new Map<string, Promise<void>>();
-/** 범위의 칸을 받는다. 자료가 있는 칸이 하나도 없으면 false, 받다가 끊기면 오류(다음에 다시) */
+/* ---------- 받기 ---------- */
+
+/** 그래프에 넣은 칸(「위도_경도」). 같은 칸을 두 번 넣지 않는다 */
+const added = new Set<string>();
+/**
+ * 범위의 칸을 받아 그래프에 넣는다. 자료가 있는 칸이 하나도 없으면 false.
+ * 받지 못한 칸이 있으면 받은 칸만 넣고 오류(다음에 다시. 받기 모듈이 30초 동안은 다시 묻지 않고, 연결이 돌아오면 바로)
+ */
 async function loadCells(s: number, w: number, n: number, e: number) {
-  const ix = await loadIndex();
-  if (!ix) throw new Error('도로 목록 없음');
-  const keys: string[] = [];
-  for (let y = Math.floor(s); y < n; y++) for (let x = Math.floor(w); x < e; x++) if (ix.cells[`${y}_${x}`]) keys.push(`${y}_${x}`);
-  await Promise.all(
-    keys.map((k) => {
-      let p = tileLoads.get(k);
-      if (!p) {
-        p = fetch(`${BASE}/${k}.json`)
-          .then((r) => {
-            if (!r.ok) throw new Error(`도로 칸 ${k} ${r.status}`);
-            return r.json();
-          })
-          .then(addTile);
-        p.catch(() => tileLoads.delete(k));
-        tileLoads.set(k, p);
-      }
-      return p;
-    }),
-  );
-  return keys.length > 0;
+  const got = await geoStore().roads([w, s, e, n]);
+  let failed = '';
+  for (const t of got) {
+    if ('error' in t) failed ||= `${t.cell} ${t.error}`;
+    else if (!added.has(t.cell)) {
+      added.add(t.cell);
+      addTile(t.data as RoadTile);
+    }
+  }
+  if (failed) throw new Error(`도로 칸을 받지 못했습니다(${failed})`);
+  return got.length > 0;
 }
 
 /* ---------- 행정구역 지도의 큰길 배경 ---------- */
 
-/** 범위의 칸을 받는다(확대한 행정구역 지도에 큰길을 그릴 때). 새로 받은 칸이 있으면 true, 못 받으면 false(그리지 않을 뿐) */
+/** 범위의 칸을 받는다(확대한 행정구역 지도에 큰길을 그릴 때). 새로 받은 칸이 있으면 true(몇 칸을 받지 못해도 받은 칸은 그린다) */
 export async function loadRoadArea(s: number, w: number, n: number, e: number): Promise<boolean> {
   const before = graphVer;
   try {
     await loadCells(s, w, n, e);
   } catch (err) {
     console.warn('[plans] 큰길 칸을 받지 못했습니다', err);
-    return false;
   }
   return graphVer !== before;
 }

@@ -1,21 +1,25 @@
 /**
  * 지도 그리기 도우미 시험: 약속 글 자리(callouts.ts), 세계지도 자르기(geo.ts의 clipRing),
- * 해외 여행 지도에서 국내 공항 빼기(plan.ts), 세계지도 자료(public/geo/world)의 꼴.
+ * 해외 여행 지도에서 국내 공항 빼기(plan.ts), 지도 자료를 지도 자료 저장소에서 받기(geo.ts · geo-store.js)와 그 꼴.
  *   node scripts/map-test.mjs
  * 좌표는 화면 px 가짜 값과 공개 장소(공항 · 역)만 쓴다. 네트워크 · Firebase는 쓰지 않는다.
+ * 지도 자료는 옆 폴더의 지도 자료 저장소(../geo, 다른 곳이면 환경 변수 GEO_DIR)를 그 Pages 주소처럼 읽는다(geo-fake.mjs).
+ * 없으면 그 시험만 건너뛴다.
  */
 import { build } from 'esbuild';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { findGeoDir, geoServer, readGeoJson, skipNote } from './geo-fake.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = await build({
   stdin: {
     contents: [
       "export { placeCallouts, crosses, segHitsBox, distToSeg, overlaps, DOT_R } from './src/components/callouts.ts';",
-      "export { clipRing, inRing, GEO_COUNTRY, PROVINCES_GEO, JAPAN_PREFS_GEO, WORLD_GEO } from './src/services/geo.ts';",
+      'export { clipRing, inRing, coveredCountry, parseGeoKey, PROVINCES_GEO, SEOUL_GU_GEO, JAPAN_PREFS_GEO, japanMunisGeo,',
+      "  GEO_BASE, WORLD_LOD, makeGeoStore, memoryCacheStorage, safeCacheStorage } from './src/services/geo.ts';",
       "export { isHomeAirport, mapEntriesOf } from './src/types/plan.ts';",
       "export { dayFramePoints } from './src/components/playFrame.ts';",
       "export { asksToMove, GESTURE_PX } from './src/components/mapLock.ts';",
@@ -202,12 +206,77 @@ function audit(label, spots, segs, got) {
   check('고정 · 마우스로 끌면 세로라도 묻는다', M.asksToMove(0, 20, true), true);
 }
 
-// ── 세계지도 자료 ─────────────────────────────────────────────
-const world = JSON.parse(readFileSync(join(root, 'public', M.WORLD_GEO), 'utf8'));
-const byCode = Object.fromEntries(world.features.map((f) => [f.properties.code, f.properties]));
-check('세계지도 · 이웃 나라 이름', ['kr', 'kp', 'jp', 'cn', 'ru', 'tw'].map((c) => byCode[c]?.name), ['대한민국', '북한', '일본', '중국', '러시아', '대만']);
-check('세계지도 · 자세히 그리는 나라', [M.GEO_COUNTRY[M.PROVINCES_GEO], M.GEO_COUNTRY[M.JAPAN_PREFS_GEO]], ['kr', 'jp']);
-check('세계지도 · 모든 나라에 코드 · 가운데 · 상자', world.features.every((f) => f.properties.code && f.properties.center?.length === 2 && f.properties.bbox?.length === 4), true);
+// ── 지도 자료(지도 자료 저장소에서 받기) ─────────────────────
+// 앱은 경계 · 세계지도 · 큰길을 지도 자료 저장소(geo)의 Pages에서 받는다. 시험은 네트워크 대신 옆 폴더의 geo 저장소(또는 GEO_DIR)를
+// 그 주소의 서버처럼 읽는 가짜 fetch와 메모리 Cache Storage로, 앱과 같은 길(catalog.json → 파일 ?v=<hash> → hash 맞추기)을 지난다.
+check('자료 · 자료 저장소 주소', M.GEO_BASE, 'https://iseohyun.github.io/geo/');
+check('자료 · 열쇠', [M.PROVINCES_GEO, M.SEOUL_GU_GEO, M.JAPAN_PREFS_GEO, M.japanMunisGeo('jp40')], ['kr/1', 'kr/2/11/fine', 'jp/1', 'jp/2/jp40']);
+check('자료 · 열쇠 나누기', [M.parseGeoKey('kr/1'), M.parseGeoKey('kr/2/11/fine')], [
+  { country: 'kr', level: 1, lod: 'detail' },
+  { country: 'kr', level: 2, parent: '11', lod: 'fine' },
+]);
+check('세계지도 · 자세히 그리는 나라(1단계만)', ['kr/1', 'jp/1', 'kr/2/11/fine', 'jp/2/jp40'].map(M.coveredCountry), ['kr', 'jp', null, null]);
+const geoDir = findGeoDir();
+if (!geoDir) {
+  console.log(skipNote('세계지도 받기'));
+} else {
+  const make = (srv, caches = M.memoryCacheStorage()) =>
+    M.makeGeoStore({ fetchImpl: srv.fetch, cachesImpl: caches, pc: true, onlineTarget: null, retryAfterMs: 0 });
+  const server = () => geoServer(geoDir, M.GEO_BASE);
+  const catalog = readGeoJson(geoDir, 'catalog.json');
+  const entry = catalog.world.files.find((f) => f.lod === M.WORLD_LOD);
+
+  const srv = server();
+  const caches = M.memoryCacheStorage();
+  const store = make(srv, caches);
+  const world = await store.world(M.WORLD_LOD);
+  check('세계지도 · 받는 순서(자료 목록 → 자세한 판에 판 붙여)', srv.log, ['catalog.json', `${entry.path}?v=${entry.hash}`]);
+  const byCode = Object.fromEntries(world.features.map((f) => [f.properties.code, f.properties]));
+  check('세계지도 · 이웃 나라 이름', ['kr', 'kp', 'jp', 'cn', 'ru', 'tw'].map((c) => byCode[c]?.name), ['대한민국', '북한', '일본', '중국', '러시아', '대만']);
+  check('세계지도 · 모든 나라에 코드 · 가운데 · 상자', world.features.every((f) => f.properties.code && f.properties.center?.length === 2 && f.properties.bbox?.length === 4), true);
+  check('세계지도 · 나라 수', world.features.length, 244);
+  check('세계지도 · 미리 받기는 끔', store.policy().auto, false);
+  check('세계지도 · 저장한 묶음', (await store.usage()).map((g) => g.key).sort(), ['catalog', 'world']);
+
+  // 같은 화면에서 다시 쓰면 받지 않는다(메모리)
+  srv.log.length = 0;
+  check('세계지도 · 다시 쓰면 받지 않음', (await store.world(M.WORLD_LOD)).features.length === 244 && srv.log.length === 0, true);
+  // 앱을 다시 열었는데 연결이 없으면 저장한 목록 · 판으로 그린다
+  srv.offline = true;
+  check('세계지도 · 연결이 없으면 저장한 판', (await make(srv, caches).world(M.WORLD_LOD)).features.length, 244);
+  // 처음인데 연결이 없으면 받지 못한다(행정구역 지도는 이웃 나라 땅 없이 그린다)
+  const first = await make(srv).world(M.WORLD_LOD).then(() => null, (e) => e);
+  check('세계지도 · 처음이고 연결이 없으면 받지 못함', first instanceof Error, true);
+  srv.offline = false;
+
+  // 받은 파일이 목록의 hash와 다르면(중간에 끊김 · 다른 판) 쓰지도 저장하지도 않는다
+  const bad = server();
+  bad.broken.add(entry.path);
+  const badStore = make(bad);
+  const err = await badStore.world(M.WORLD_LOD).then(() => null, (e) => e);
+  check('세계지도 · hash가 다르면 받지 않음', /목록과 다릅니다/.test(err?.message ?? ''), true);
+  bad.broken.clear();
+  check('세계지도 · 맞는 판은 다시 받음', (await badStore.world(M.WORLD_LOD)).features.length, 244);
+
+  // Cache Storage가 없거나(보안 연결이 아닌 주소) 열리지 않거나(저장을 막은 창) 저장이 실패해도(공간 모자람) 받은 자료로 그린다
+  const warn = console.warn;
+  console.warn = () => {};
+  const noOpen = { open: async () => { throw new Error('SecurityError'); }, delete: async () => false };
+  let tried = 0;
+  const full = {
+    open: async () => ({
+      match: async () => undefined,
+      put: async () => { tried++; throw new Error('QuotaExceededError'); },
+      keys: async () => [],
+      delete: async () => false,
+    }),
+    delete: async () => false,
+  };
+  check('저장소 · Cache Storage 없음', (await make(server(), M.safeCacheStorage(undefined)).world(M.WORLD_LOD)).features.length, 244);
+  check('저장소 · 열리지 않음', (await make(server(), M.safeCacheStorage(noOpen)).world(M.WORLD_LOD)).features.length, 244);
+  check('저장소 · 저장이 실패해도 그림', (await make(server(), M.safeCacheStorage(full)).world(M.WORLD_LOD)).features.length === 244 && tried > 0, true);
+  console.warn = warn;
+}
 
 console.log(`통과 ${pass} · 실패 ${fail}`);
 process.exit(fail ? 1 : 0);

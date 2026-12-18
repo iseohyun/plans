@@ -2,17 +2,28 @@
 
 ## 기술 구성
 - React 18 + Vite 5 + TypeScript. 지도는 SVG 행정구역 보기와 Leaflet + OpenStreetMap.
-  - 행정구역 보기(`RegionMap`)도 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기로 확대하고 끌어서 옮긴다(viewBox를 바꿈, 최대 12배. 일본이 들어간 넓은 지도는 화면 폭이 경도 약 0.7도가 될 때까지). 4px 넘게 끌면 구역 고르기로 보지 않는다. 선(non-scaling-stroke)과 이름 크기는 배율로 나눠 화면에서 같게 둔다. 경계 파일이 바뀌면 전체 보기로 돌아간다.
+  - 행정구역 보기(`RegionMap`)도 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기로 확대하고 끌어서 옮긴다(viewBox를 바꿈, 처음 보기의 최대 12배. 일본이 들어간 넓은 지도는 화면 폭이 경도 약 0.7도가 될 때까지). 4px 넘게 끌면 구역 고르기로 보지 않는다. 선(non-scaling-stroke)과 이름 크기는 배율로 나눠 화면에서 같게 둔다. 경계 자료가 바뀌면 전체 보기로 돌아간다.
+  - 처음 보기(`homeView`)는 1km²보다 작은 조각(`HOME_MIN_KM2`, 독도 같은 먼 바위섬)을 빼고 맞춘다(사용자 결정, 2026-12-19: 국내 지도를 독도 없는 옛 경계 때와 같은 크기 · 이름으로). 좌표는 경계 전체로 두므로 줄이거나 끌면 독도까지 닿는다.
+  - 이름표 크기는 그 지도에 그린 큰 구역의 단계를 광역(1)으로 센다(`labelLevel`): 서울 자치구 지도의 구 이름은 시도 이름 크기.
+  - 경계를 받지 못하면(처음인데 연결이 없음) 「지도 자료를 받지 못했습니다. 연결되면 받습니다.」를 보이고, 연결이 돌아오면(`online`) 또는 30초마다 다시 받는다(`useRetry`). 세계지도도 같다(받을 때까지 이웃 나라 땅 없이 그림).
 - 데이터는 Firebase(iseohyun 프로젝트) Firestore `plans/{uid}/plans/{planId}`. 로그인은 Google.
-- 주소 → 좌표는 OpenStreetMap의 공개 Nominatim 서버(`src/services/geocode.ts`). 좌표 → 시도 · 서울 자치구(일본은 도도부현)는 앱 안의 경계 자료로 정한다(`src/services/regionLookup.ts`).
-- 경계 자료(`public/geo`): 국내 시도 · 서울 자치구, 일본 도도부현(`japan-prefs-geo.json`) · 시정촌(`japan-munis/NN.json`).
-  - 일본 자료는 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)의 간략화 가공본을 `node scripts/japan-geo.mjs <가공본 폴더>`로 옮긴 것이다. 독도가 들어 있으면 멈추고, 다른 구역 안에 박힌 조각(飛び地)은 바깥 구역의 구멍으로 뚫는다.
+- 주소 → 좌표는 OpenStreetMap의 공개 Nominatim 서버(`src/services/geocode.ts`). 좌표 → 시도 · 서울 자치구(일본은 도도부현)는 지도 자료 저장소에서 받은 경계 자료로 기기 안에서 정한다(`src/services/regionLookup.ts`).
+- 지도 자료(2026-12-19): 경계 · 세계지도 · 큰길은 앱에 넣지 않고 지도 자료 저장소(GitHub 공개 저장소 iseohyun/geo)의 GitHub Pages(`GEO_BASE`, services/geo.ts)에서 받는다. 자료 목록 `catalog.json`과 거기 적힌 파일만 받는다(WebApp Common GUI 「지도 자료」).
+  - 받기는 자료 저장소의 견본 모듈 `client/geo-store.js`(MIT)를 고치지 않고 복사한 `services/geo-store.js`가 한다(타입은 `geo-store.d.ts`, 앱이 함께 쓰는 받는 곳은 `geoStore()`). `catalog.json` → 묶음 목록(manifest) → 파일에 `?v=<hash>` → hash가 맞을 때만 Cache Storage `geo-v1`에 저장 → 새 판을 받지 못하면 저장한 옛 판. 받지 못한 파일은 30초 동안 다시 묻지 않고, 연결이 돌아오면 바로 묻는다. 원본이 바뀌면 다시 복사한다.
+  - Cache Storage가 없거나(보안 연결이 아닌 주소) 열리지 않으면 메모리에 두고, 저장이 실패하면(공간 모자람) 저장만 건너뛴다(`safeCacheStorage`). 받은 자료로는 그대로 그린다.
+  - 미리 받기(설정 「지도 미리 받기」 · 「지금 받기」)는 아직 없어 끈다(`makeGeoStore`의 `getMode: 'never'`). 지금 그릴 자료는 연결 종류와 상관없이 바로 받는다.
+  - 경계 자료 열쇠 「나라/단계[/든 광역[/판]]」(`parseGeoKey`): 국내 시도 `kr/1`, 서울 자치구 `kr/2/11/fine`(크게 보므로 더 자세한 판), 일본 도도부현 `jp/1`, 시정촌 `jp/2/jp40`(들른 현 것만). 판을 적지 않으면 자세한 판(detail).
+  - 국내 경계: 통계청 SGIS 행정동 경계를 vuski/admdongkor가 개편 이력대로 고친 판(ver20261001)을 자료 저장소가 시도 · 시군구로 합치고 줄인 것. 코드는 통계청 코드(11 · 11010). 독도 · 마라도도 구역 안에 든다. 출처 `KOREA_GEO_CREDIT`는 앱 정보(`AboutPage`)에 적는다.
+  - 일본 경계: 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)의 간략화 가공본을 `node scripts/japan-geo.mjs <가공본 폴더> <출력 폴더>`로 옮긴 것. 독도가 들어 있으면 멈추고, 다른 구역 안에 박힌 조각(飛び地)은 바깥 구역의 구멍으로 뚫는다.
   - 일본 경계를 그린 화면에는 출처 `JAPAN_GEO_CREDIT`(services/geo.ts)를 적는다(이용 규약: 출처와 가공했음을 함께). 일본 코드는 jp를 붙여(jp40 · jp40133) 국내 코드(11 · 11010)와 섞이지 않게 한다.
-  - 일본 한자(数 · 内 · 区 …)는 맑은 고딕에 없고 한국어 Windows 기본 상태에는 일본어 글꼴도 없다. `--font-body` 끝에 일본어 글꼴을 두고, 웹 글꼴 Noto Sans JP는 일본 일정 · 가져온 플랜이 있을 때만 붙인다(`services/fonts.ts`).
-- 큰길 자료(`public/roads`, 2026-12-18): OpenStreetMap 큰길(motorway · trunk · primary와 그 연결로)을 교차로 그래프로 만든 1°×1° 칸 파일(`<위도>_<경도>.json`)과 목록(`index.json`). 지금은 한국 · 일본.
-  - 만들기: Geofabrik 나라별 추출본(.osm.pbf) → `node scripts/roads/pbf-ways.mjs <추출본> <나라.json.gz>` → `node --max-old-space-size=8192 scripts/roads/build.mjs public/roads --waysgz <나라.json.gz> …`. 나라 파일을 모두 한 번에 넣는다(칸 파일을 지우고 다시 씀). 추출본 · 중간 파일은 저장소에 넣지 않는다.
+  - 일본 한자(数 · 内 · 区 …)는 맑은 고딕에 없고 한국어 Windows 기본 상태에는 일본어 글꼴도 없다. `--font-body` 끝에 일본어 글꼴을 두고, 웹 글꼴 Noto Sans JP는 일본 일정 · 가져온 플랜이 있을 때와 문서 정보 화면(일본 경계 출처)에서만 붙인다(`services/fonts.ts`).
+    - 설정의 글꼴(`FONTS`)이 `--font-body`를 일본어 글꼴 없는 목록으로 덮으므로, 일본어로 적은 글(일본 경계 출처)은 `lang="ja"`로 감싸 `base.css`의 `:lang(ja)`가 일본어 글꼴을 먼저 쓰게 한다.
+  - 일본 경계 · 큰길을 다시 만들 때: plans의 만들기 도구로 저장소 밖 임시 폴더에 plans와 같은 모양(`<임시>/public/geo` · `<임시>/public/roads`)으로 쓰고, geo 저장소에서 `node tools/import-plans.mjs --plans <임시> [jp] [roads]` → `node tools/catalog.mjs` → 받기 시험 → 커밋 · 푸시(geo 저장소의 일). 국내 경계는 geo 저장소의 `tools/build-kr.mjs`가 만든다.
+  - 시험(`map-test` · `region-test` · `road-test`)은 옆 폴더의 자료 저장소(`../geo`, 다른 곳이면 `GEO_DIR`)를 Pages 주소처럼 읽는다(`scripts/geo-fake.mjs`, 네트워크 안 씀). 없으면 자료가 드는 시험만 건너뛴다.
+- 큰길 자료(2026-12-18, 지도 자료 저장소의 `roads/`): OpenStreetMap 큰길(motorway · trunk · primary와 그 연결로)을 교차로 그래프로 만든 1°×1° 칸 파일(`<위도>_<경도>.json`)과 묶음 목록(`roads/manifest.json`, 칸마다 hash). 지금은 한국 · 일본.
+  - 만들기: Geofabrik 나라별 추출본(.osm.pbf) → `node scripts/roads/pbf-ways.mjs <추출본> <나라.json.gz>` → `node --max-old-space-size=8192 scripts/roads/build.mjs <임시>/public/roads --waysgz <나라.json.gz> …` → geo 저장소로 옮김(위). 나라 파일을 모두 한 번에 넣는다(칸 파일을 지우고 다시 씀). 추출본 · 중간 파일은 저장소에 넣지 않는다.
     - 한국은 `--secondary "33.0,126.0,33.7,127.1;37.4,130.7,37.6,131.0"`을 붙인다. 제주 · 울릉은 국도가 지방도로 바뀌어 일주도로가 OSM에 secondary로 적혀 있어, 이것을 넣지 않으면 섬 안 구간이 모두 곧은 선이 된다.
-  - 앱은 플랜이 지나는 칸만 받아 브라우저 안에서 길을 찾는다(`services/roads.ts`, A*). 플랜 좌표를 바깥 길 찾기 서버로 보내지 않는다.
+  - 앱은 플랜이 지나는 칸만 받아(`geoStore().roads`) 브라우저 안에서 길을 찾는다(`services/roads.ts`, A*). 플랜 좌표를 바깥 길 찾기 서버로 보내지 않는다.
   - 어느 구간을 큰길로 이을지는 `components/roadLegs.ts`(비행기 · 기차 교통편에서 떠나는 구간, 철길 · 뱃길 · 도보 수단은 뺌)와 `roads.ts`의 기준(1.5km 안 · 큰길까지 5km 넘게 · 이어지지 않음 · 곧은 거리의 4배 넘게 돌아감이면 곧은 선)이 정한다.
   - 계획 보기의 행정구역 지도(`RegionMap`)는 확대하면(화면 폭이 경도 3도 아래) 보이는 범위의 칸을 받아 큰길을 배경으로 흐리게 그린다(`roadLinesIn`).
   - 출처: 자료와 가공본은 ODbL을 따른다. 큰길(이동선 · 배경)을 그린 행정구역 지도 오른쪽 아래에 `ROADS_CREDIT`를 적는다(거리 지도는 Leaflet 출처). 실제 보기에서 재생 점이 큰길을 따라갈 때도 적는다.
@@ -20,17 +31,17 @@
   - 지도가 맞출 범위는 `components/playFrame.ts`의 `dayFramePoints`(그날 약속 · 그 사이 길 · 전날 마지막 약속에서 오는 길)가 두 지도에 함께 준다. `scripts/map-test.mjs`가 시험한다.
   - 행정구역 지도는 `fitPoints`로 맞춘 보기로 0.8초(`GLIDE_MS`) 옮긴 뒤 점을 움직인다(가운데는 곧게, 폭은 배율 비로). 옮기는 동안 장소 이름 자리 · 큰길 배경은 옮겨 갈 보기(`playView`)로 미리 정해 글이 흔들리지 않게 하고, 끌기 · 휠 · 두 손가락 · 두 번 누르기 · 전체 보기(`userMoveRef`)가 오면 멈춘다.
   - 거리 지도는 `flyToBounds`(0.8초, 가장자리 40px, 최대 15)를 하고 `moveend`(오지 않으면 잠시 뒤)에 점을 움직인다. 같은 범위면 바로 움직인다. 재생으로 고른 약속은 고른 약속 따라가기(`selected`)에서 지도를 옮기지 않는다.
-  - 길 찾기 · 칸 자료를 고치면 `node scripts/road-test.mjs`(public/roads 자료로, 공개된 장소 좌표만)를 돌린다.
+  - 길 찾기 · 칸 자료를 고치면 `node scripts/road-test.mjs`(지도 자료 저장소의 칸 자료로, 공개된 장소 좌표만)를 돌린다.
 - 지도 고정(리모컨의 자물쇠, 2026-12-19, Plans Common GUI v0.1.2 `map-lock`): 규칙과 기기별 처음 상태(`touchFirst`, `(pointer: coarse)`면 고정)는 `components/mapLock.ts`(`useMapLock` · `asksToMove`), 자물쇠 단추 · 지도 안 알림 · 전체 보기 뒤 초점은 `MapLockParts.tsx`. 확대 · 축소 단추(+ · −)는 Leaflet 기본 것까지 두지 않는다.
   - 행정구역 지도는 고정 중에도 포인터를 받아 옆으로 밀기 · 마우스 끌기면 켤지 묻고(`lockPtr`), 두 번째 손가락이 오면 풀고 그 두 손가락으로 바로 확대한다. 휠은 세로면 화면 굴리기 그대로, 옆이면 묻기, Ctrl+휠이면 풀고 확대. 전체 보기 단추는 처음 보기(`home`)와 다를 때만(`atHome`).
   - 거리 지도(PlanMap · OverseasMap)는 Leaflet 처리기를 끄고 `leafletBase.ts`의 `watchLockedGestures`가 손짓을 본다(상자에 `touch-action: pan-y`인 `.lockedBox`). 전체 보기 단추는 `awayFromFit`(fitBounds와 같은 셈)으로 옮겨졌을 때만 보인다.
   - 플랜 화면의 두 지도는 `PlanPage`의 `mapLocked` 하나를 함께 쓴다(지도를 바꿔도 그대로). home · 국외 보기의 지도는 저마다 따로 정한다. 고정 상태는 기억하지 않는다.
   - 켤지 물을 손짓(`asksToMove`)은 `scripts/map-test.mjs`가 시험한다. 터치 스크롤 · 두 손가락은 실제 폰이나 터치 흉내(CDP `Emulation.setTouchEmulationEnabled` + `Input.dispatchTouchEvent`)로 본다.
-- 세계지도(`public/geo/world/countries.json`, 2026-12-19, 자료는 경계 연구 방이 만들고 고침): Natural Earth 1:10m 나라 경계(한국 시각, 퍼블릭 도메인) 244개를 줄인 것. 속성은 code(ISO 두 글자 소문자) · name(한국어) · nameEn · center · bbox. 경로와 꼴이 바뀌면 `WORLD_GEO`(services/geo.ts)와 map-test를 함께 고친다.
-  - 행정구역 지도(`RegionMap`)는 지도 틀(경계 파일 전체)에서 반 폭씩 더 넓힌 범위(끌어서 닿는 곳)에 드는 다른 나라 땅을 `.foreign`(`--sunken`과 `--map-sea`를 섞은 색)으로 깐다. 자세히 그린 나라는 `GEO_COUNTRY`(경계 파일 → 나라 코드)로 알아 세계지도에서 뺀다.
+- 세계지도(2026-12-19): Natural Earth 1:10m 나라 경계(한국 시각, 퍼블릭 도메인) 244개를 지도 자료 저장소가 줄인 것(받기는 위 「지도 자료」). 쓰는 판은 자세한 판(`WORLD_LOD`, 화면 폭 경도 20°까지). 속성은 code(ISO 두 글자 소문자) · name(한국어, 짧은 이름이 있으면 shortName) · nameEn · center · bbox. 꼴이 바뀌면 `scripts/map-test.mjs`를 함께 고친다.
+  - 행정구역 지도(`RegionMap`)는 지도 틀(경계 자료 전체)에서 반 폭씩 더 넓힌 범위(끌어서 닿는 곳)에 드는 다른 나라 땅을 `.foreign`(`--sunken`과 `--map-sea`를 섞은 색)으로 깐다. 자세히 그린 나라는 `coveredCountry`(1단계 경계 열쇠 → 나라 코드)로 알아 세계지도에서 뺀다.
   - 자세한 경계와 세계지도 경계는 맞닿는 곳에서 수 km씩 어긋난다(한국 · 북한 사이 대개 2 ~ 8km). 그 틈에 바다색이 보이지 않게 자세히 그린 나라의 세계지도 땅(`.seam`)을 이웃 나라 테두리 양쪽 10km 띠(SVG mask) 안에서만 자세한 경계 밑에 깐다.
   - 이웃 나라 이름은 보기가 바뀔 때마다 지금 보이는 가장 넓은 조각의 무게중심에 놓는다(그 조각 안이고 자세한 구역 밖일 때만, 다른 구역 이름보다 나중 차례).
-  - 지도에 그릴 한국 약속이 없는 일본 여행은 일본 경계만 받고(`PlanPage`의 geoUrl) 한국은 세계지도 땅으로 그린다.
+  - 지도에 그릴 한국 약속이 없는 일본 여행은 일본 경계만 받고(`PlanPage`의 geoKey) 한국은 세계지도 땅으로 그린다.
 - 장소 이름 자리(`components/callouts.ts`, 2026-12-19): 점에서 6가지 거리(30 ~ 140px) × 14방향 후보 중, 점 · 이동선 · 놓인 이름 · 끌줄을 덮지 않고 끌줄이 다른 점 · 이름을 지나지 않는 자리에서 비용(거리 · 왼쪽 · 기울기 · 끌줄 엇갈림과 가까움 · 이동선 가로지름 · 자기 이동선 방향 · 처음 보기 밖 · 이웃 점 쪽)이 가장 작은 곳을 고른다. 놓을 곳이 없으면 그 이름은 뺀다(풍선 글은 남음).
   - 재생 · 강조한 점이 먼저, 그다음 붐비는 점부터 고른다. 일정 · 날짜를 고르거나 올리면 그 약속의 이름만 놓고 나머지 점은 비켜 갈 장애물로만 쓴다. 구역 이름(`pickAreaLabels`)도 놓인 장소 이름 · 점 · 끌줄을 피한다.
   - 끌줄 · 밑줄은 `.leader`(`--alert`, 1px, non-scaling-stroke). 글자 폭은 canvas로 재고(`labelWidth`), 웹 글꼴을 다 받은 뒤에만 기억한다.
@@ -66,10 +77,10 @@
   - `place`(장소 이름)는 사람이 보기 좋은 이름(예: 광화문역), `address`는 지도에서 찾을 주소(예: 서울특별시 종로구 세종대로 172). 한 칸에 섞어 적지 않는다. 화면에는 「이름(장소 이름)」으로 보인다.
   - `scope` · `regionCode` · `sigunguCode`는 저장할 때 정한다. 사용자가 고르지 않는다(`src/services/regionLookup.ts`). 차례는
     ① 검색 결과의 나라 코드(kr이 아니면 국외, jp면 일본 경계로 도도부현까지) → ② 검색 결과의 행정구역 이름(「제주특별자치도」, 「용산구」 …) →
-    ③ 경계 자료에 없는 먼 섬 표(독도 · 가거도 · 거문도 · 추자도) → ④ 경계 자료(점이 든 구역, 바닷가는 가장 가까운 구역.
+    ③ 줄인 경계에서 빠지기 쉬운 먼 섬 표(독도 · 가거도 · 거문도 · 추자도) → ④ 경계 자료(점이 든 구역, 바닷가는 가장 가까운 구역.
     나라 코드 없이 가장 가까운 경계에서 약 25km 넘게 떨어지면 국내가 아니다 → 일본 경계 안(또는 25km 안)이면 일본, 아니면 국외).
   - 일본 일정은 scope 국외 · regionCode `jp40`(도도부현) · country 「일본」. 시정촌은 저장하지 않고 플랜 지도가 경계로 정한다. 일본 자료 전에 저장한 국외 일정(지역 코드 없음)은 상자에서 다시 저장할 때 다시 정한다.
-  - 지역 판정을 고치면 `node scripts/region-test.mjs`(public/geo의 실제 경계 파일로, 공개된 장소 좌표만)를 돌린다.
+  - 지역 판정을 고치면 `node scripts/region-test.mjs`(지도 자료 저장소의 실제 경계 파일로, 공개된 장소 좌표만)를 돌린다.
   - 일정을 고칠 때 핀을 옮기지 않으면 저장해 둔 지역을 그대로 쓴다. 핀을 옮기면 행정구역 이름(②)은 버리고 다시 정한다
     (검색 자리에서 조금 옮긴 것이면 나라 코드 ①은 그대로 쓴다).
   - 지역 코드는 통계청 옛 17개 시도 경계를 따른다. 2026-07-01 출범한 전남광주통합특별시도 광주(24) · 전남(36)으로 나눠 본다.

@@ -1,18 +1,23 @@
-/** 행정경계 자료(public/geo). 지도 그리기와 좌표 → 지역 판정이 함께 쓴다. */
+import { createGeoStore, type GeoStore, type GeoStoreOptions } from './geo-store';
+
+/**
+ * 행정경계 자료. 지도 그리기와 좌표 → 지역 판정이 함께 쓴다.
+ * 국내 · 일본 경계, 세계지도, 큰길(services/roads.ts)은 앱에 묶지 않고 지도 자료 저장소(geo)에서 받는다(GEO_BASE · geoStore).
+ */
 export interface GeoFeature {
   properties: {
     /**
      * 행정 코드. 국내는 통계청 코드(11 서울, 11010 종로구), 일본은 전국지방공공단체 코드 앞에 jp를 붙인 것
-     * (jp40 후쿠오카현, jp40133 福岡市中央区). 국내 파일에는 kostatCode로 적혀 있어 읽을 때 옮긴다.
+     * (jp40 후쿠오카현, jp40133 福岡市中央区), 세계지도는 ISO 두 글자 소문자(kr · jp).
      */
     code: string;
     name: string;
     shortName?: string;
-    /** 일본 시정촌: 든 도도부현 코드(jp40) */
+    /** 든 큰 구역의 코드: 서울 자치구는 11, 일본 시정촌은 jp40, 시도 · 도도부현은 나라 코드 */
     parent?: string;
     /**
      * 행정 단계: 0 나라 · 1 광역(시도 · 도도부현 · 주) · 2 기초(시군구 · 시정촌). 이름표를 배율에 따라 고를 때 쓴다.
-     * 비어 있으면 그리는 쪽이 정한다(큰 구역 1, 자세한 구역 2)
+     * 지도는 그린 큰 구역의 단계를 광역(1)으로 센다(서울 자치구 지도의 구 이름은 광역 크기). 비어 있으면 큰 구역 1, 자세한 구역 2
      */
     level?: number;
     center: [number, number];
@@ -21,49 +26,159 @@ export interface GeoFeature {
   geometry: { type: 'Polygon' | 'MultiPolygon'; coordinates: number[][][] | number[][][][] };
 }
 
-export const PROVINCES_GEO = '/geo/skorea-provinces-geo.json';
-export const SEOUL_GU_GEO = '/geo/seoul-gu-geo.json';
-/**
- * 일본 도도부현 47개. 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)를 간략화한 가공본을
- * scripts/japan-geo.mjs로 옮긴 것(독도는 없다). 이 자료를 그린 화면에는 JAPAN_GEO_CREDIT를 적는다.
+/*
+ * 경계 자료 열쇠 「나라/단계[/든 광역[/판]]」: 자료 저장소의 묶음 목록(manifest)에서 그 단계 · 광역 · 판의 파일을 고른다.
+ * 판을 적지 않으면 자세한 판(detail).
  */
-export const JAPAN_PREFS_GEO = '/geo/japan-prefs-geo.json';
-/** 일본 도도부현 하나의 시정촌 경계(jp40 → /geo/japan-munis/40.json). 들른 현 것만 받는다 */
-export const japanMunisGeo = (prefCode: string) => `/geo/japan-munis/${prefCode.replace(/^jp/, '')}.json`;
+/** 국내 시도 17개(통계청 행정동 경계를 합친 것). 광주 · 전남은 2026-07 통합 전 경계로 나뉘어 있다 */
+export const PROVINCES_GEO = 'kr/1';
+/** 서울 자치구 25개. 서울 지도는 크게 보므로 더 자세한 판(fine) */
+export const SEOUL_GU_GEO = 'kr/2/11/fine';
+/**
+ * 일본 도도부현 47개. 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)를 간략화한 가공본
+ * (독도는 없다). 이 자료를 그린 화면에는 JAPAN_GEO_CREDIT를 적는다.
+ */
+export const JAPAN_PREFS_GEO = 'jp/1';
+/** 일본 도도부현 하나의 시정촌 경계(jp40 → jp/2/jp40). 들른 현 것만 받는다 */
+export const japanMunisGeo = (prefCode: string) => `jp/2/${prefCode}`;
 /** 일본 경계를 그린 화면에 적는 출처(이용 규약이 정한 꼴: 출처와 가공했음을 함께) */
 export const JAPAN_GEO_CREDIT = '出典：「国土数値情報（行政区域データ）」（国土交通省）をもとに加工';
+/** 국내 경계의 출처(WebApp Common GUI 「지도 자료」의 「출처 표기」). 앱 정보에 적는다 */
+export const KOREA_GEO_CREDIT = '행정구역: 통계청 SGIS(공공누리 제1유형) · 가공 vuski/admdongkor(CC BY 4.0)';
+
+/** 경계 자료 열쇠를 나눈다 */
+export function parseGeoKey(key: string) {
+  const [country, level, parent, lod] = key.split('/');
+  return { country, level: Number(level), parent: parent || undefined, lod: lod || 'detail' };
+}
+
+/** 경계 자료가 나라 하나를 통째로 덮으면(1단계) 그 나라 코드. 그 나라는 세계지도 대신 이 자료로 자세히 그린다 */
+export function coveredCountry(key: string) {
+  const { country, level } = parseGeoKey(key);
+  return level === 1 ? country : undefined;
+}
+
 /**
- * 세계지도(나라 244개): Natural Earth 1:10m 나라 경계(한국 시각, 퍼블릭 도메인)를 지도 자료 저장소(geo)의 tools/build-world.mjs로
- * 화면 폭 경도 20° 안쪽에 맞게 줄인 것(점 사이 약 2.3km). 행정구역 지도에 이웃 나라 땅을 흐리게 깐다.
- * 코드는 ISO 두 글자 소문자(kr · kp · jp · cn …), 이름은 한국어(name)와 영어(nameEn).
+ * 지도 자료 저장소(GitHub 공개 저장소 iseohyun/geo)의 GitHub Pages. 자료 목록(catalog.json)과 거기 적힌 파일만 받는다
+ * (WebApp Common GUI 「지도 자료」의 「자료 저장소」). 주소는 이곳 한 군데에만 둔다.
  */
-export const WORLD_GEO = '/geo/world/countries.json';
-/** 경계 파일이 나라 하나를 통째로 덮으면 그 나라 코드. 그 나라는 세계지도 대신 이 파일로 자세히 그린다 */
-export const GEO_COUNTRY: Record<string, string> = { [PROVINCES_GEO]: 'kr', [JAPAN_PREFS_GEO]: 'jp' };
+export const GEO_BASE = 'https://iseohyun.github.io/geo/';
 
-const cache = new Map<string, Promise<GeoFeature[]>>();
+type GeoCaches = NonNullable<GeoStoreOptions['cachesImpl']>;
 
-export function loadGeo(url: string): Promise<GeoFeature[]> {
-  let p = cache.get(url);
-  if (!p) {
-    p = fetch(url)
-      .then((r) => {
-        if (!r.ok) throw new Error(`경계 자료를 받지 못했습니다 (${r.status})`);
-        return r.json();
-      })
-      .then((g) => {
-        const features = g.features as GeoFeature[];
-        for (const f of features) {
-          const props = f.properties as GeoFeature['properties'] & { kostatCode?: string };
-          if (!props.code && props.kostatCode) props.code = props.kostatCode;
+/** Cache Storage를 메모리에 흉내 낸 것(창을 닫으면 사라짐). 받기 모듈이 쓰는 만큼만(match · put · keys · delete) */
+export function memoryCacheStorage(): GeoCaches {
+  const stores = new Map<string, Map<string, { body: ArrayBuffer; headers: [string, string][] }>>();
+  const urlOf = (r: RequestInfo | URL) => (typeof r === 'string' ? r : r instanceof URL ? r.href : r.url);
+  return {
+    async open(name: string) {
+      let s = stores.get(name);
+      if (!s) stores.set(name, (s = new Map()));
+      const m = s;
+      const cache = {
+        async match(r: RequestInfo | URL) {
+          const hit = m.get(urlOf(r));
+          return hit ? new Response(hit.body, { headers: hit.headers }) : undefined;
+        },
+        async put(r: RequestInfo | URL, res: Response) {
+          m.set(urlOf(r), { body: await res.arrayBuffer(), headers: [...res.headers] });
+        },
+        async keys() {
+          return [...m.keys()].map((url) => new Request(url));
+        },
+        async delete(r: RequestInfo | URL) {
+          return m.delete(urlOf(r));
+        },
+      };
+      return cache as unknown as Cache;
+    },
+    async delete(name: string) {
+      return stores.delete(name);
+    },
+  };
+}
+
+/**
+ * 받은 자료를 둘 곳: Cache Storage. 없거나(보안 연결이 아닌 주소) 열지 못하면(저장을 막은 창) 메모리에 두고,
+ * 저장하다 실패하면(공간이 모자람) 저장만 건너뛴다. 어느 쪽이든 받은 자료로는 그대로 그린다.
+ */
+export function safeCacheStorage(real: GeoCaches | undefined): GeoCaches {
+  const memory = memoryCacheStorage();
+  let broken = !real;
+  const guard = (c: Cache) =>
+    ({
+      match: c.match.bind(c),
+      keys: c.keys.bind(c),
+      delete: c.delete.bind(c),
+      put: (r: RequestInfo | URL, res: Response) =>
+        c.put(r, res).catch((err: unknown) => console.warn('[plans] 지도 자료를 저장하지 못했습니다(받은 자료로 그립니다)', err)),
+    }) as unknown as Cache;
+  return {
+    async open(name: string) {
+      if (!broken) {
+        try {
+          return guard(await real!.open(name));
+        } catch (err) {
+          broken = true;
+          console.warn('[plans] Cache Storage를 쓸 수 없어 지도 자료를 메모리에 둡니다', err);
         }
-        return features;
-      });
-    // 실패한 요청은 기억하지 않아 다음에 다시 받는다.
-    p.catch(() => cache.delete(url));
-    cache.set(url, p);
-  }
-  return p;
+      }
+      return memory.open(name);
+    },
+    async delete(name: string) {
+      const inMemory = await memory.delete(name);
+      if (broken) return inMemory;
+      return real!.delete(name).catch(() => inMemory);
+    },
+  };
+}
+
+/**
+ * 자료 저장소에서 받는 곳(geo-store.js). 파일은 ?v=<hash>로 받아 hash가 목록과 같을 때만 Cache Storage(geo-v1)에 두고,
+ * 새 판을 받지 못하면 저장한 옛 판을 쓴다. 받지 못한 파일은 30초 동안 다시 묻지 않고, 연결이 돌아오면(online) 바로 다시 묻는다.
+ * 미리 받기(설정 「지도 미리 받기」 · 「지금 받기」)는 아직 없어서 끈다('never'). 지금 그릴 것은 이 값과 상관없이 바로 받는다.
+ * 시험은 fetchImpl · cachesImpl 등을 바꿔 만든다.
+ */
+export const makeGeoStore = (options: Partial<GeoStoreOptions> = {}): GeoStore =>
+  createGeoStore({
+    base: GEO_BASE,
+    getMode: () => 'never',
+    cachesImpl: safeCacheStorage(typeof caches === 'undefined' ? undefined : caches),
+    ...options,
+  });
+
+let store: GeoStore | null = null;
+/** 앱이 함께 쓰는 받는 곳(경계 · 세계지도 · 큰길). 처음 쓸 때 만든다 */
+export const geoStore = () => (store ??= makeGeoStore());
+
+/**
+ * 세계지도에서 쓰는 판: 자세한 판(나라 244개, 화면 폭 경도 20°까지 맞게 줄임, 점 사이 약 2.3km).
+ * 자료는 Natural Earth 1:10m 나라 경계(한국 시각, 퍼블릭 도메인)를 자료 저장소가 줄인 것이다.
+ * 코드는 ISO 두 글자 소문자(kr · kp · jp · cn …), 이름은 한국어(name · shortName)와 영어(nameEn).
+ */
+export const WORLD_LOD = 'detail';
+
+/** 세계지도. 행정구역 지도에 이웃 나라 땅을 흐리게 깐다. 받은 자료는 받기 모듈이 메모리에 두고 함께 쓰므로 고치지 않는다 */
+export function loadWorld(): Promise<GeoFeature[]> {
+  return geoStore().world(WORLD_LOD).then((g) => g.features as GeoFeature[]);
+}
+
+/**
+ * 경계 자료(열쇠 하나)의 구역들. 받은 자료는 받기 모듈이 메모리에 두고 함께 쓰므로 고치지 않는다.
+ * 받지 못하면(처음인데 연결이 없음 · 자료 저장소에 닿지 않음) 원인은 콘솔에 남기고 읽기 쉬운 오류를 던진다.
+ */
+export function loadGeo(key: string): Promise<GeoFeature[]> {
+  const { country, level, parent, lod } = parseGeoKey(key);
+  return geoStore()
+    .admin(country, { level, parent, lod })
+    .then((g) => {
+      if (!g) throw new Error(`자료 목록에 ${key} 경계가 없습니다`);
+      return g.features as GeoFeature[];
+    })
+    .catch((err: unknown) => {
+      console.warn('[plans] 경계 자료를 받지 못했습니다', key, err);
+      throw new Error('지도 자료를 받지 못했습니다. 인터넷 연결을 확인해 주세요.');
+    });
 }
 
 /** 다각형 목록(Polygon이면 하나, MultiPolygon이면 여럿). 각 다각형의 첫 고리가 바깥, 나머지는 구멍. */

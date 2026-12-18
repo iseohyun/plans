@@ -1,24 +1,27 @@
 /**
  * 좌표 → 지역 판정 시험(regionLookup.ts · geo.ts)과 지역 이름(regions.ts의 regionLabel · planFocus.ts의 areaOf).
- * 경계 자료는 public/geo의 실제 파일을 읽는다(fetch를 파일 읽기로 바꿈). 네트워크 · Firebase는 쓰지 않는다.
+ * 경계 자료는 지도 자료 저장소의 실제 파일을 읽는다: 옆 폴더의 geo 저장소(또는 GEO_DIR)를 그 Pages 주소처럼 읽는
+ * 가짜 fetch(geo-fake.mjs)로 앱과 같은 길을 지난다. 네트워크 · Firebase는 쓰지 않는다. 자료 저장소가 없으면 그 시험만 건너뛴다.
  *   node scripts/region-test.mjs
  * 좌표는 모두 공개된 장소(역 · 공항 · 관광지)다. 집 주소 같은 개인 자리는 넣지 않는다.
  */
 import { build } from 'esbuild';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { findGeoDir, geoServer, readGeoJson, skipNote } from './geo-fake.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = await build({
   stdin: {
     contents: [
       "export { lookupRegion } from './src/services/regionLookup.ts';",
-      "export { loadGeo, pickFeature, japanMunisGeo, inSouthKorea } from './src/services/geo.ts';",
+      'export { loadGeo, pickFeature, inSouthKorea, GEO_BASE, PROVINCES_GEO, SEOUL_GU_GEO, JAPAN_PREFS_GEO, japanMunisGeo }',
+      "  from './src/services/geo.ts';",
       "export { isOverseasTarget, appFor } from './src/services/mapApp.ts';",
       "export { abroadOf } from './src/types/plan.ts';",
-      "export { regionLabel, japanPrefShort, isJapanRegion } from './src/constants/regions.ts';",
+      "export { regionLabel, japanPrefShort, isJapanRegion, PROVINCES, SEOUL_GU } from './src/constants/regions.ts';",
       "export { areaOf } from './src/components/planFocus.ts';",
       "export { draftFrom, entryInputFrom } from './src/components/EntryForm.tsx';",
     ].join('\n'),
@@ -45,16 +48,12 @@ const dir = mkdtempSync(join(tmpdir(), 'plans-region-test-'));
 const file = join(dir, 'bundle.mjs');
 writeFileSync(file, out.outputFiles[0].text);
 
-// 경계 자료 받기 → public 아래 파일 읽기
-const fetched = [];
-globalThis.fetch = async (url) => {
-  const path = join(root, 'public', String(url));
-  fetched.push(String(url));
-  const ok = existsSync(path);
-  return { ok, status: ok ? 200 : 404, json: async () => JSON.parse(readFileSync(path, 'utf8')) };
-};
 const M = await import(pathToFileURL(file).href);
 rmSync(dir, { recursive: true, force: true });
+// 경계 자료 받기 → 지도 자료 저장소 폴더의 파일 읽기(앱의 받는 곳은 전역 fetch를 쓴다. Cache Storage는 없어 메모리에 둔다)
+const geoDir = findGeoDir();
+const srv = geoDir ? geoServer(geoDir, M.GEO_BASE) : null;
+if (srv) globalThis.fetch = srv.fetch;
 
 let pass = 0;
 let fail = 0;
@@ -68,6 +67,8 @@ const check = (label, got, want) => {
   }
 };
 
+if (!srv) console.log(skipNote('경계 자료로 지역 판정'));
+else {
 // [이름, 위도, 경도, 힌트, 기대(scope · regionCode · country)]
 const places = [
   ['서울시청', 37.5663, 126.9779, {}, { scope: 'domestic', regionCode: '11', sigunguCode: '11020' }],
@@ -75,6 +76,11 @@ const places = [
   ['제주공항', 33.5104, 126.4914, {}, { scope: 'domestic', regionCode: '39' }],
   ['독도', 37.2417, 131.8661, {}, { scope: 'domestic', regionCode: '37' }],
   ['울릉도', 37.4844, 130.9057, {}, { scope: 'domestic', regionCode: '37' }],
+  ['마라도', 33.1176, 126.2669, {}, { scope: 'domestic', regionCode: '39' }],
+  ['백령도', 37.9687, 124.7166, {}, { scope: 'domestic', regionCode: '23' }],
+  ['흑산도', 34.6838, 125.4334, {}, { scope: 'domestic', regionCode: '36' }],
+  ['광주송정역(통합 전 광주)', 35.1374, 126.793, {}, { scope: 'domestic', regionCode: '24' }],
+  ['목포역(통합 전 전남)', 34.7915, 126.3868, {}, { scope: 'domestic', regionCode: '36' }],
   ['하카타역', 33.5902, 130.4207, {}, { scope: 'overseas', regionCode: 'jp40', country: '일본' }],
   ['도쿄역', 35.6812, 139.7671, {}, { scope: 'overseas', regionCode: 'jp13', country: '일본' }],
   ['하네다공항', 35.5494, 139.7798, {}, { scope: 'overseas', regionCode: 'jp13', country: '일본' }],
@@ -94,9 +100,9 @@ const places = [
 for (const [name, lat, lng, hints, want] of places) check(`지역 · ${name}`, await M.lookupRegion(lat, lng, hints), want);
 
 // 국내만 찍으면 일본 자료는 받지 않는다
-fetched.length = 0;
+const mark = srv.log.length;
 await M.lookupRegion(36.35, 127.38);
-check('대전은 일본 자료를 받지 않음', fetched.filter((u) => u.includes('japan')), []);
+check('대전은 일본 자료를 받지 않음', srv.log.slice(mark).filter((u) => u.startsWith('countries/jp/')), []);
 
 // 시정촌(지도가 경로 약속이 든 곳을 칠할 때)
 const munis = async (pref, lat, lng) => M.pickFeature(await M.loadGeo(M.japanMunisGeo(pref)), lng, lat)?.feature.properties.name;
@@ -104,12 +110,28 @@ check('시정촌 · 하카타역', await munis('jp40', 33.5902, 130.4207), '福�
 check('시정촌 · 도쿄역', await munis('jp13', 35.6812, 139.7671), '千代田区');
 const kariwa = (await M.loadGeo(M.japanMunisGeo('jp15'))).find((f) => f.properties.code === 'jp15504');
 check('시정촌 · 가시와자키 안에 박힌 가리와 조각', await munis('jp15', kariwa.properties.center[1], kariwa.properties.center[0]), '刈羽村');
-check('도도부현 수', (await M.loadGeo('/geo/japan-prefs-geo.json')).length, 47);
-const dokdo = (await M.loadGeo('/geo/japan-prefs-geo.json')).filter((f) => {
+const prefs = await M.loadGeo(M.JAPAN_PREFS_GEO);
+check('도도부현 코드', prefs.map((f) => f.properties.code).sort(), Array.from({ length: 47 }, (_, i) => `jp${String(i + 1).padStart(2, '0')}`));
+const dokdo = prefs.filter((f) => {
   const [x0, y0, x1, y1] = f.properties.bbox;
   return x0 <= 131.87 && x1 >= 131.86 && y0 <= 37.25 && y1 >= 37.23 && M.pickFeature([f], 131.8661, 37.2417).distance === 0;
 });
 check('일본 자료에 독도 없음', dokdo.length, 0);
+
+// 국내 경계: 코드가 앱(regions.ts)과 같고, 독도는 경북 구역 안
+const provinces = await M.loadGeo(M.PROVINCES_GEO);
+check('시도 코드가 앱과 같음', provinces.map((f) => f.properties.code).sort(), M.PROVINCES.map(([c]) => c).sort());
+check('서울 자치구 코드가 앱과 같음', (await M.loadGeo(M.SEOUL_GU_GEO)).map((f) => f.properties.code).sort(), M.SEOUL_GU.map(([c]) => c).sort());
+const dokdoKr = M.pickFeature(provinces, 131.8661, 37.2417);
+check('독도는 국내 자료의 경북 구역 안', [dokdoKr?.code, dokdoKr?.distance], ['37', 0]);
+
+// 열쇠마다 받는 파일(묶음 목록에서 단계 · 광역 · 판으로 고름). 서울 자치구는 더 자세한 판
+const files = srv.log.filter((u) => u.includes('?v=')).map((u) => u.replace(/\?v=.*$/, ''));
+const krDir = readGeoJson(geoDir, 'catalog.json').countries.kr.admin.manifest.replace(/manifest\.json$/, '');
+check('받은 파일 · 시도 · 서울 자치구', [`${krDir}provinces.json`, `${krDir}seoul-gu.json`].map((f) => files.includes(f)), [true, true]);
+check('받은 파일 · 도도부현 · 시정촌', ['countries/jp/adm1.json', 'countries/jp/adm2/jp40.json'].map((f) => files.includes(f)), [true, true]);
+check('받은 파일 · 같은 파일은 한 번', files.length, new Set(files).size);
+}
 
 // 코드 · 이름
 check('일본 코드', ['jp01', 'jp47', 'jp00', 'jp48', 'jp40133', '40', ''].map(M.isJapanRegion), [true, true, false, false, false, false, false]);

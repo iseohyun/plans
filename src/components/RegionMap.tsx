@@ -4,7 +4,7 @@ import { DOT_R, LINE_PX, overlaps, placeCallouts, segHitsBox, type Box, type Seg
 import { dayFramePoints } from './playFrame';
 import { asksToMove, useMapLock, type LockedGesture } from './mapLock';
 import { LockButton, LockToast, refocusRemote } from './MapLockParts';
-import { GEO_COUNTRY, WORLD_GEO, clipRing, contains, inRing, loadGeo, pickFeature, polygonsOf, type GeoFeature } from '../services/geo';
+import { clipRing, contains, coveredCountry, inRing, loadGeo, loadWorld, pickFeature, polygonsOf, type GeoFeature } from '../services/geo';
 import { ROADS_CREDIT, loadRoadArea, roadLinesIn } from '../services/roads';
 import styles from './RegionMap.module.css';
 
@@ -38,6 +38,40 @@ function fitPoints(pts: number[][], maxZoom: number): View {
   return clampView({ w, x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2 }, maxZoom);
 }
 
+/** 처음 보기 범위에서 뺄 작은 조각(km²). 독도(약 0.19km²) 같은 먼 바위섬이 지도를 작게 만들지 않게 */
+const HOME_MIN_KM2 = 1;
+
+/**
+ * 처음 보기: HOME_MIN_KM2보다 작은 조각을 뺀 범위에 여백 PAD를 두고 맞춘 보기. 뺀 조각이 없으면 전체(HOME).
+ * pt는 [경도, 위도] → 지도 좌표(전체 범위로 맞춘 것).
+ */
+function homeView(features: GeoFeature[], pt: (c: number[]) => number[]): View {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  let skipped = false;
+  for (const f of features) {
+    for (const [outer] of polygonsOf(f)) {
+      let twice = 0;
+      let lat = 0;
+      for (let i = 0, j = outer.length - 1; i < outer.length; j = i++) {
+        twice += (outer[j][0] - outer[i][0]) * (outer[j][1] + outer[i][1]);
+        lat += outer[i][1];
+      }
+      const km2 = (Math.abs(twice) / 2) * 111.32 * 110.57 * Math.cos(((lat / outer.length) * Math.PI) / 180);
+      if (km2 < HOME_MIN_KM2) {
+        skipped = true;
+        continue;
+      }
+      for (const c of outer) {
+        const [x, y] = pt(c);
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
+    }
+  }
+  if (!skipped || !(x1 > x0 && y1 > y0)) return HOME;
+  const w = W / Math.max(1, Math.min((W - PAD * 2) / (x1 - x0), (H - PAD * 2) / (y1 - y0)));
+  return { w, x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - (w * H) / W / 2 };
+}
+
 /** 재생에서 그날 경로로 지도를 옮기는 시간(ms). 다 옮긴 뒤 점이 움직인다 */
 const GLIDE_MS = 800;
 
@@ -46,6 +80,27 @@ function zoomAt(v: View, factor: number, px: number, py: number, maxZoom: number
   const w = Math.min(W, Math.max(W / maxZoom, v.w / factor));
   const r = w / v.w;
   return clampView({ w, x: px - (px - v.x) * r, y: py - (py - v.y) * r }, maxZoom);
+}
+
+/** 받지 못한 지도 자료를 다시 받을 때까지(ms). 받기 모듈도 받지 못한 파일을 이만큼 다시 묻지 않는다 */
+const RETRY_MS = 30_000;
+/**
+ * 받지 못한 동안(failed) 연결이 돌아오거나(online) RETRY_MS가 지날 때마다 1씩 느는 수.
+ * 받는 효과의 의존 값에 넣으면 그때 다시 받는다(WebApp Common GUI 「지도」의 「실패 기억」)
+ */
+function useRetry(failed: boolean) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!failed) return;
+    const again = () => setN((v) => v + 1);
+    const timer = window.setTimeout(again, RETRY_MS);
+    window.addEventListener('online', again);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', again);
+    };
+  }, [failed, n]);
+  return n;
 }
 
 interface Props {
@@ -57,13 +112,16 @@ interface Props {
   onLockedChange?: (locked: boolean) => void;
   /** 지도 리모컨 맨 아래(지도 바꾸기 · 크게 보기)에 더할 단추 */
   remoteBottom?: React.ReactNode;
-  /** public/geo 아래 경계 파일. 여럿이면 한 지도에 함께 그린다(국내 시도 + 일본 도도부현) */
-  geoUrl: string | string[];
   /**
-   * 그 위에 가는 선으로 더 그릴 자세한 경계(일본 시정촌, 들른 현 것만). 경로 약속이 든 구역을 칠하고,
+   * 경계 자료 열쇠(services/geo.ts의 PROVINCES_GEO 등, 지도 자료 저장소에서 받는다). 여럿이면 한 지도에 함께 그린다
+   * (국내 시도 + 일본 도도부현). 받지 못하면 「연결되면 받습니다」를 보이고, 연결이 돌아오면(또는 30초마다) 다시 받는다.
+   */
+  geoKey: string | string[];
+  /**
+   * 그 위에 가는 선으로 더 그릴 자세한 경계의 열쇠(일본 시정촌, 들른 현 것만). 경로 약속이 든 구역을 칠하고,
    * 이 경계를 받은 큰 구역(parent)은 바탕만 둔다. 못 받으면 빼고 그린다.
    */
-  detailUrls?: string[];
+  detailKeys?: string[];
   /** 행정 코드 → 건수 */
   counts: Record<string, number>;
   selected?: string;
@@ -230,7 +288,7 @@ const VISITED_FILL = 'color-mix(in srgb, var(--accent) 22%, var(--surface))';
  * 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기 · ＋/− 버튼으로 확대하고, 끌어서 옮긴다.
  * 선 굵기와 이름 크기는 확대해도 화면에서 같은 크기로 둔다.
  */
-export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, locked, onLockedChange, remoteBottom, actualPaths, routeLines = true }: Props) {
+export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, locked, onLockedChange, remoteBottom, actualPaths, routeLines = true }: Props) {
   const lock = useMapLock(locked, onLockedChange);
   /** 고정이 풀려 있어 끌기 · 휠 · 두 손가락 확대를 받는지 */
   const interactive = !lock.locked;
@@ -266,32 +324,30 @@ export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick
   const ptrs = useRef(new Map<number, { sx: number; sy: number; x: number; y: number }>());
   const moved = useRef(false);
 
-  const mainKey = (typeof geoUrl === 'string' ? [geoUrl] : geoUrl).join('|');
-  const detailKey = (detailUrls ?? []).join('|');
+  const mainKey = (typeof geoKey === 'string' ? [geoKey] : geoKey).join('|');
+  const detailKey = (detailKeys ?? []).join('|');
+  // 다른 지도로 바뀌면 앞 지도의 받기 실패는 지운다. 같은 지도를 다시 받을 때(retry)는 받을 때까지 그대로 둔다
+  useEffect(() => setError(null), [mainKey, detailKey]);
+  const retry = useRetry(!!error);
   useEffect(() => {
     let alive = true;
     setGeo(null);
     setHover(null);
     setView(HOME);
     setHome(HOME);
-    const detail = detailKey
-      ? detailKey.split('|').map((u) =>
-          loadGeo(u).catch((err: Error) => {
-            // 자세한 경계를 못 받아도 지도는 그린다(그 현은 통째로 칠한다)
-            console.error('[plans] 자세한 경계 자료 읽기 실패', err);
-            return [] as GeoFeature[];
-          }))
-      : [];
-    Promise.all([Promise.all(mainKey.split('|').map((u) => loadGeo(u))), Promise.all(detail)])
-      .then(([main, sub]) => alive && setGeo({ main: main.flat(), detail: sub.flat() }))
-      .catch((err: Error) => {
-        console.error('[plans] 경계 자료 읽기 실패', err);
-        if (alive) setError(err.message);
-      });
+    // 자세한 경계를 못 받아도 지도는 그린다(그 현은 통째로 칠한다. 원인은 loadGeo가 콘솔에)
+    const detail = detailKey ? detailKey.split('|').map((k) => loadGeo(k).catch(() => [] as GeoFeature[])) : [];
+    Promise.all([Promise.all(mainKey.split('|').map((k) => loadGeo(k))), Promise.all(detail)])
+      .then(([main, sub]) => {
+        if (!alive) return;
+        setError(null);
+        setGeo({ main: main.flat(), detail: sub.flat() });
+      })
+      .catch((err: Error) => alive && setError(err.message));
     return () => {
       alive = false;
     };
-  }, [mainKey, detailKey]);
+  }, [mainKey, detailKey, retry]);
 
   const shapes = useMemo(() => {
     if (!geo) return null;
@@ -308,10 +364,14 @@ export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick
     const pt = ([lng, lat]: number[]) => [ox + (lng - x0) * k * scale, oy + (y1 - lat) * scale];
     /** 지도 좌표 → [경도, 위도] */
     const unpt = ([x, y]: number[]) => [x0 + (x - ox) / (k * scale), y1 - (y - oy) / scale];
-    // 가장 크게 볼 배율: 한국 지도는 MAX_ZOOM, 일본이 들어간 넓은 지도는 화면 폭이 경도 MIN_VIEW_DEG쯤 될 때까지.
+    // 처음 보기: 아주 작은 조각(HOME_MIN_KM2 미만, 독도 같은 먼 바위섬)은 빼고 그 범위에 맞춘다(사용자 결정, 2026-12-19).
+    // 좌표는 전체 범위로 두므로 줄이거나 끌면 그 섬까지 닿는다. 배율은 처음 보기를 1배로 센다.
+    const home = homeView(main, pt);
+    const hz = W / home.w;
+    // 가장 크게 볼 배율: 한국 지도는 처음 보기의 MAX_ZOOM배, 일본이 들어간 넓은 지도는 화면 폭이 경도 MIN_VIEW_DEG쯤 될 때까지.
     // 크게 볼수록 좌표를 더 자세히 적는다(소수 한 자리면 40배에서 4px씩 어긋난다)
-    const maxZoom = Math.max(MAX_ZOOM, W / (k * scale) / MIN_VIEW_DEG);
-    const digits = maxZoom > MAX_ZOOM ? 2 : 1;
+    const maxZoom = Math.max(MAX_ZOOM * hz, W / (k * scale) / MIN_VIEW_DEG);
+    const digits = maxZoom > MAX_ZOOM * hz ? 2 : 1;
     const ring = (r: number[][]) =>
       r.map((c, i) => { const [x, y] = pt(c); return `${i ? 'L' : 'M'}${x.toFixed(digits)},${y.toFixed(digits)}`; }).join('') + 'Z';
     const draw = (f: GeoFeature) => {
@@ -322,7 +382,10 @@ export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick
     };
     /** 자세한 경계를 받은 큰 구역(일본 도도부현 코드) */
     const detailed = new Set(detail.flatMap((f) => (f.properties.parent ? [f.properties.parent] : [])));
-    return { list: main.map(draw), details: detail.map(draw), detailed, pt, unpt, maxZoom, digits, scale };
+    // 이름표 단계: 이 지도의 큰 구역을 광역(1)으로 센다(서울 자치구 지도의 구 이름은 광역 크기). 단계가 없으면 큰 구역 1, 자세한 구역 2
+    const top = main.reduce((m, f) => Math.min(m, f.properties.level ?? 1), 9);
+    const labelLevel = (f: GeoFeature, sub: boolean) => Math.max(1, (f.properties.level ?? top + (sub ? 1 : 0)) - top + 1);
+    return { list: main.map(draw), details: detail.map(draw), detailed, labelLevel, pt, unpt, maxZoom, digits, scale, home: clampView(home, maxZoom) };
   }, [geo]);
   const zoomCap = shapes?.maxZoom ?? MAX_ZOOM;
   const zoomCapRef = useRef(zoomCap);
@@ -330,16 +393,26 @@ export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick
 
   // 이웃 나라 땅(세계지도): 이 지도가 자세히 그리지 않는 나라만, 끌어서 닿을 수 있는 범위로 잘라 흐리게 깐다.
   // 자세히 그린 나라(한국 · 일본)와 이웃 나라 사이에 두 자료가 어긋나 생긴 틈은 국경 가까이에서만 그 나라의 세계지도 땅으로 메운다.
+  // 세계지도는 지도 자료 저장소에서 받는다. 받지 못하면(연결 없음 · 처음 받기 전) 이웃 나라 땅 없이 그리고, 연결이 돌아오면 다시 받는다.
   const [world, setWorld] = useState<GeoFeature[]>([]);
+  const [worldFailed, setWorldFailed] = useState(false);
+  const worldRetry = useRetry(worldFailed);
   useEffect(() => {
     let alive = true;
-    loadGeo(WORLD_GEO)
-      .then((w) => alive && setWorld(w))
-      .catch((err: Error) => console.error('[plans] 세계지도 읽기 실패', err));
+    loadWorld()
+      .then((w) => {
+        if (!alive) return;
+        setWorld(w);
+        setWorldFailed(false);
+      })
+      .catch((err: Error) => {
+        console.warn('[plans] 세계지도를 받지 못했습니다(이웃 나라 땅 없이 그립니다)', err);
+        if (alive) setWorldFailed(true);
+      });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [worldRetry]);
   const seamMask = `seam${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const worldLayer = useMemo(() => {
     if (!shapes || !geo || !world.length) return null;
@@ -350,7 +423,7 @@ export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick
     const [rw, rn] = unpt([-0.6 * W, -0.6 * H]);
     const [re, rs] = unpt([1.6 * W, 1.6 * H]);
     const reach = [rw, rs, re, rn];
-    const covered = new Set(mainKey.split('|').map((u) => GEO_COUNTRY[u]).filter(Boolean));
+    const covered = new Set(mainKey.split('|').map(coveredCountry).filter(Boolean));
     const near = world.filter((f) => covered.has(f.properties.code)).map((f) => f.properties.bbox.map((v, i) => v + (i < 2 ? -0.2 : 0.2)));
     const meets = (b: number[], r: number[]) => b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1];
     let foreign = '';
@@ -409,7 +482,7 @@ export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick
   const routeKey = route?.map((r) => `${r.lat},${r.lng}`).join('|') ?? '';
   useEffect(() => {
     if (!shapes) return;
-    const fit = spots.length ? fitPoints(spots.map((o) => [o.x, o.y]), shapes.maxZoom) : HOME;
+    const fit = spots.length ? fitPoints(spots.map((o) => [o.x, o.y]), shapes.maxZoom) : shapes.home;
     setHome(fit);
     setView(fit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -760,16 +833,16 @@ export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick
   /** 강조한 약속이 든 자세한 구역(일본 시정촌). 그 큰 구역(현)은 테두리 대신 이것을 굵게 */
   const markedDetail = new Set(route?.filter((r) => r.on).flatMap((r) => stopDetail.get(r.id) ?? []));
 
-  // 배율에 맞는 지역 이름: 큰 구역(단계가 없으면 1)과 자세한 구역(단계가 없으면 2)에서 고른다
+  // 배율에 맞는 지역 이름: 큰 구역과 자세한 구역에서 고른다(단계는 shapes.labelLevel)
   const areaLabels = shapes
     ? pickAreaLabels(
         [
           ...shapes.list.map(({ f, c, box }) => ({
-            code: f.properties.code, text: f.properties.shortName ?? f.properties.name, level: f.properties.level ?? 1, c, box,
+            code: f.properties.code, text: f.properties.shortName ?? f.properties.name, level: shapes.labelLevel(f, false), c, box,
             visited: visited.has(f.properties.code), count: route ? undefined : counts[f.properties.code],
           })),
           ...shapes.details.map(({ f, c, box }) => ({
-            code: f.properties.code, text: f.properties.shortName ?? f.properties.name, level: f.properties.level ?? 2, c, box,
+            code: f.properties.code, text: f.properties.shortName ?? f.properties.name, level: shapes.labelLevel(f, true), c, box,
             visited: visited.has(f.properties.code),
           })),
           ...foreignLabels,
@@ -788,7 +861,8 @@ export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick
     return parent ? `${parent.properties.shortName ?? parent.properties.name} · ${f.properties.name}` : f.properties.name;
   };
 
-  if (error) return <div className={styles.card}><p className={styles.msg}>{error}</p></div>;
+  // 받은 적 없는 경계를 받지 못함(연결 없음 · 자료 저장소에 닿지 않음): 원인은 loadGeo가 콘솔에 남긴다
+  if (error) return <div className={styles.card}><p className={styles.msg}>지도 자료를 받지 못했습니다. 연결되면 받습니다.</p></div>;
   if (!shapes) return <div className={styles.card}><p className={styles.msg}>지도를 불러오는 중…</p></div>;
   // 약속 사이 구간: 앞뒤가 실제와 맞은 구간은 실제로 지나간 길을, 아니면 찾아 둔 큰길을 따라 꺾은선(없으면 곧은 선)
   const segs = routeLines && route

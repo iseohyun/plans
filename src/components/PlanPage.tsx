@@ -763,8 +763,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false }: {
         ) : (
           <div className={styles.regionWrap}>
             <RegionMap
-              geoUrl={jpPrefs.length ? (homeStops ? [PROVINCES_GEO, JAPAN_PREFS_GEO] : JAPAN_PREFS_GEO) : PROVINCES_GEO}
-              detailUrls={jpPrefs.map(japanMunisGeo)}
+              geoKey={jpPrefs.length ? (homeStops ? [PROVINCES_GEO, JAPAN_PREFS_GEO] : JAPAN_PREFS_GEO) : PROVINCES_GEO}
+              detailKeys={jpPrefs.map(japanMunisGeo)}
               counts={counts}
               marked={marked}
               route={route}
@@ -780,7 +780,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false }: {
             />
             {formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
             {overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
-            {jpPrefs.length > 0 && <p className={styles.mapNote}>일본 경계 {JAPAN_GEO_CREDIT}</p>}
+            {jpPrefs.length > 0 && <p className={styles.mapNote}>일본 경계 <span lang="ja">{JAPAN_GEO_CREDIT}</span></p>}
           </div>
         )}
       </div>

@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BUILD_TAG, SEMVER } from '../version';
 import { checkUpdate, type UpdateResult } from '../services/update';
+import { JAPAN_GEO_CREDIT, KOREA_GEO_CREDIT } from '../services/geo';
+import { ROADS_CREDIT } from '../services/roads';
+import { loadJapaneseFont } from '../services/fonts';
 import page from './Page.module.css';
 import styles from './AboutPage.module.css';
 
@@ -8,6 +11,8 @@ export function AboutPage() {
   /** 「새 업데이트 확인」 결과(누르기 전 null) */
   const [result, setResult] = useState<UpdateResult | { kind: 'error'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // 일본 경계 출처(数 · 値 …)가 네모로 보이지 않게 일본어 글꼴을 붙인다
+  useEffect(() => loadJapaneseFont(), []);
   const check = async () => {
     setBusy(true);
     try {
@@ -52,7 +57,15 @@ export function AboutPage() {
           <dt>정식 버전</dt><dd>v{SEMVER}</dd>
           <dt>빌드 표시</dt><dd>{BUILD_TAG}</dd>
           <dt>화면 틀</dt><dd>WebApp Common GUI v0.5.9</dd>
-          <dt>지도</dt><dd>행정경계 자료(Korea Events와 같은 자료), © OpenStreetMap 기여자</dd>
+          <dt>지도</dt>
+          <dd>
+            지도 자료 저장소{' '}
+            <a href="https://github.com/iseohyun/geo" target="_blank" rel="noreferrer">iseohyun/geo</a>에서 받습니다.
+            <br />국내 {KOREA_GEO_CREDIT}
+            <br />일본 행정구역: <span lang="ja">{JAPAN_GEO_CREDIT}</span>
+            <br />이웃 나라 땅: Made with Natural Earth
+            <br />{ROADS_CREDIT} · 거리 지도 © OpenStreetMap 기여자
+          </dd>
           <dt>주소 검색</dt>
           <dd>
             Nominatim(OpenStreetMap). 「찾기」를 눌렀을 때만 검색어를 보냅니다.{' '}

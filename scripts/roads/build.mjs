@@ -1,7 +1,9 @@
 /**
  * 큰길 길 찾기 자료 만들기: OSM 큰길 원본을 「교차로 = 마디, 교차로 사이 길 = 줄기」 그래프로 바꿔
- * 1°×1° 칸 파일(public/roads/<위도>_<경도>.json)과 목록(index.json)으로 쓴다.
- * 앱(src/services/roads.ts)은 플랜이 지나는 칸만 받아 브라우저 안에서 길을 찾는다(플랜 좌표를 바깥으로 보내지 않음).
+ * 1°×1° 칸 파일(<출력 폴더>/<위도>_<경도>.json)과 목록(index.json)으로 쓴다.
+ * 앱(src/services/roads.ts)은 이 칸을 지도 자료 저장소(geo)에서 플랜이 지나는 곳만 받아 브라우저 안에서 길을 찾는다
+ * (플랜 좌표를 바깥으로 보내지 않음). 출력 폴더는 저장소 밖 임시 폴더의 public/roads로 주고 geo 저장소로 옮긴다
+ * (.agents/rules/project_architecture.md 「지도 자료」).
  *
  * 쓰는 법: node --max-old-space-size=8192 scripts/roads/build.mjs <출력 폴더> --waysgz <파일> [--waysgz <파일>]...
  *   --waysgz: {way id: [종류(m t p ml tl pl s sl), [[경도, 위도], …]]} 꼴의 .json.gz(scripts/roads/pbf-ways.mjs가 OSM 추출본에서 큰길만 골라 둔 것)

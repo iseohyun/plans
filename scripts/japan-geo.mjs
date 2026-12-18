@@ -1,11 +1,13 @@
 /**
- * 일본 행정경계(도도부현 · 시정촌)를 plans 경계 자료(public/geo) 모양으로 옮긴다.
+ * 일본 행정경계(도도부현 · 시정촌)를 경계 자료 모양으로 옮긴다. 앱은 이 파일을 묶지 않고 지도 자료 저장소(geo)에서 받으므로,
+ * 저장소 밖 임시 폴더에 만들어 geo 저장소로 옮긴다(.agents/rules/project_architecture.md 「지도 자료」).
  *
  * 원본: 국토수치정보 행정구역 데이터(N03, 2026-01-01 기준, 일본 국토교통성, CC BY 4.0)를 간략화 · 병합한 가공본.
  *   가공본 폴더에는 japan.js(`window.JAPAN_PREFS = {코드: {name, rings}}`, 도도부현 47개)와
  *   munis/NN.js(`window.JAPAN_MUNIS = Object.assign(…, {코드: {name, rings}})`, 도도부현마다 시정촌)가 있어야 한다.
- * 쓰는 법: node scripts/japan-geo.mjs <가공본 폴더>
- * 만드는 것: public/geo/japan-prefs-geo.json, public/geo/japan-munis/01.json … 47.json
+ * 쓰는 법: node scripts/japan-geo.mjs <가공본 폴더> <출력 폴더>
+ * 만드는 것: <출력 폴더>/japan-prefs-geo.json, <출력 폴더>/japan-munis/01.json … 47.json
+ *   geo 저장소의 tools/import-plans.mjs는 「plans 모양 폴더」의 public/geo를 읽으므로, 출력 폴더를 <임시 폴더>/public/geo로 준다.
  *
  * - 코드 앞에 jp를 붙인다(jp40 후쿠오카현, jp40133 福岡市中央区). 국내 시도 코드(11 서울 …)와 섞이지 않게.
  * - 도도부현 이름은 한국어(src/constants/regions.ts의 JAPAN_PREF_SHORT와 같은 이름), 시정촌 이름은 원본(일본어) 그대로.
@@ -17,15 +19,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
 
-const src = process.argv[2];
-if (!src) {
-  console.error('쓰는 법: node scripts/japan-geo.mjs <가공본 폴더(japan.js · munis/가 있는 곳)>');
+const [src, outArg] = process.argv.slice(2);
+if (!src || !outArg) {
+  console.error('쓰는 법: node scripts/japan-geo.mjs <가공본 폴더(japan.js · munis/가 있는 곳)> <출력 폴더>');
   process.exit(1);
 }
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.join(root, 'public', 'geo');
+const out = path.resolve(outArg);
 
 /** 도도부현 한국어 짧은 이름(코드 01~47 차례) */
 const SHORT = ('홋카이도 아오모리 이와테 미야기 아키타 야마가타 후쿠시마 이바라키 도치기 군마 사이타마 지바 도쿄 가나가와 니가타 '

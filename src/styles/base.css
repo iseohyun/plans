@@ -13,6 +13,9 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* 일본어로 적은 글(lang="ja": 일본 경계 출처 등)은 일본어 글꼴을 먼저 쓴다. 설정에서 고른 글꼴 목록(--font-body)에는 일본어 글꼴이 없어
+   맑은 고딕에 없는 일본 한자(数 · 内 …)가 네모로 보인다. Noto Sans JP(웹 글꼴)는 그런 글을 보일 때 붙인다(services/fonts.ts) */
+:lang(ja) { font-family: 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', 'Hiragino Sans', 'Noto Sans JP', var(--font-body); }
 button { cursor: pointer; }
 
 .ico {

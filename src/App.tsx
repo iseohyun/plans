@@ -271,7 +271,7 @@ function MapTab({ sel, rows, onSel, openId }: { sel: ViewSel; rows: EntryRow[]; 
   if (sel.kind === 'loc' && sel.key === 'seoul') {
     const counts: Record<string, number> = {};
     for (const r of rows) if (r.sigunguCode) counts[r.sigunguCode] = (counts[r.sigunguCode] ?? 0) + 1;
-    return <RegionMap geoUrl={SEOUL_GU_GEO} counts={counts} marked={opened.flatMap((r) => (r.sigunguCode ? [r.sigunguCode] : []))} />;
+    return <RegionMap geoKey={SEOUL_GU_GEO} counts={counts} marked={opened.flatMap((r) => (r.sigunguCode ? [r.sigunguCode] : []))} />;
   }
   const counts: Record<string, number> = {};
   for (const r of rows) if (r.scope === 'domestic' && r.regionCode) counts[r.regionCode] = (counts[r.regionCode] ?? 0) + 1;
@@ -279,7 +279,7 @@ function MapTab({ sel, rows, onSel, openId }: { sel: ViewSel; rows: EntryRow[]; 
   return (
     <>
       <RegionMap
-        geoUrl={PROVINCES_GEO}
+        geoKey={PROVINCES_GEO}
         counts={counts}
         marked={opened.flatMap((r) => (r.scope === 'domestic' && r.regionCode ? [r.regionCode] : []))}
         onPick={(code) => code === SEOUL_CODE && onSel({ kind: 'loc', key: 'seoul' })}
