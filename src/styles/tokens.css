@@ -94,3 +94,7 @@
 /* plans 앱: 거리 지도(OSM 조각) 바탕. 조각은 테마와 상관없이 밝으므로 한 값만 둔다.
    지도가 옮겨 가는 동안 아직 그리지 못한 조각 자리에 이 색이 비친다(어두운 배경이면 검은 상자로 보임). */
 :root { --map-bg: #ece9e2; }
+
+/* plans 앱: 일본 일정의 일본 한자(数 · 内 · 区 …)는 맑은 고딕에 없고, 한국어 Windows 기본 상태에는 일본어 글꼴도 없어 네모로 보인다.
+   한국어 글꼴 뒤에 일본어 글꼴을 둔다. Noto Sans JP(웹 글꼴)는 일본 일정이 있을 때만 붙인다(services/fonts.ts). */
+:root { --font-body: 'IBM Plex Sans KR', 'Malgun Gothic', '맑은 고딕', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif; }

@@ -21,9 +21,25 @@ const GU_NAME: Record<string, string> = Object.fromEntries(SEOUL_GU);
 /** 서울 자치구 이름(예: 11010 → 종로구). 모르는 코드면 빈 글자 */
 export const seoulGuName = (code?: string) => GU_NAME[code ?? ''] ?? '';
 
-/** 일정의 지역을 짧게: 「서울 강남구」, 「부산」, 「일본」, 「국외」. 위치가 없으면 빈 글자 */
+/**
+ * 일본 도도부현 47개의 한국어 짧은 이름(전국지방공공단체 코드 01~47 차례). 일본 지역 코드는 앞에 jp를 붙인다(jp40 후쿠오카).
+ * 경계 자료(public/geo/japan-prefs-geo.json, scripts/japan-geo.mjs)와 같은 이름.
+ */
+const JAPAN_PREF_SHORT = ('홋카이도 아오모리 이와테 미야기 아키타 야마가타 후쿠시마 이바라키 도치기 군마 사이타마 지바 도쿄 가나가와 니가타 '
+  + '도야마 이시카와 후쿠이 야마나시 나가노 기후 시즈오카 아이치 미에 시가 교토 오사카 효고 나라 와카야마 돗토리 시마네 '
+  + '오카야마 히로시마 야마구치 도쿠시마 가가와 에히메 고치 후쿠오카 사가 나가사키 구마모토 오이타 미야자키 가고시마 오키나와').split(' ');
+
+/** 일본 도도부현 코드(jp01 ~ jp47)인지 */
+export const isJapanRegion = (code?: string) => /^jp(0[1-9]|[1-3]\d|4[0-7])$/.test(code ?? '');
+/** 일본 도도부현 짧은 이름(예: jp40 → 후쿠오카). 일본 코드가 아니면 빈 글자 */
+export const japanPrefShort = (code?: string) => (isJapanRegion(code) ? JAPAN_PREF_SHORT[Number(code!.slice(2)) - 1] : '');
+
+/** 일정의 지역을 짧게: 「서울 강남구」, 「부산」, 「일본 후쿠오카」, 「미국」, 「국외」. 위치가 없으면 빈 글자 */
 export function regionLabel(e: { scope?: string; regionCode?: string; sigunguCode?: string; country?: string }) {
-  if (e.scope === 'overseas') return e.country || '국외';
+  if (e.scope === 'overseas') {
+    const pref = japanPrefShort(e.regionCode);
+    return pref ? `${e.country || '일본'} ${pref}` : e.country || '국외';
+  }
   if (e.scope === 'domestic') {
     return [PROVINCE_NAME[e.regionCode ?? ''], GU_NAME[e.sigunguCode ?? '']].filter(Boolean).join(' ') || '국내';
   }

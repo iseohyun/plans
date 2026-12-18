@@ -469,6 +469,11 @@ export function PlanTimeline({
               >
                 <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg>
                 <span className={styles.stayName}>{s.name}</span>
+                {s.src?.gone ? (
+                  <span className={`${styles.actualTag} ${styles.actualMiss}`} title="원본 일정에서 빠진 숙박입니다">원본에서 빠짐</span>
+                ) : s.src?.pend ? (
+                  <span className={`${styles.actualTag} ${styles.actualOff}`} title="원본도 바뀌고 내가 고친 숙박입니다">원본 바뀜</span>
+                ) : null}
               </button>
               {stayAreaOf(s) && <span className={styles.stayArea}>{stayAreaOf(s)}</span>}
             </div>
@@ -680,7 +685,7 @@ export function PlanTimeline({
             <button
               className={styles.entryBtn}
               onClick={() => (e.transport && !editable && onOpenTransport ? onOpenTransport(e) : toggle(f))}
-              title={[entryTitle(e), e.address].filter(Boolean).join(' · ')}
+              title={[entryTitle(e), e.memo, e.address].filter(Boolean).join(' · ')}
               aria-pressed={isSel}
               {...hoverProps(f)}
             >
@@ -697,6 +702,12 @@ export function PlanTimeline({
                 <span className={`${styles.time} ${styles.timeRange} ${styles.timeActual}`} title="위치 기록으로 본 실제 머문 시각">
                   <span>{span.start}</span>
                   {span.end && <span className={styles.timeEnd}>~{span.end}</span>}
+                </span>
+              ) : e.end && e.time ? (
+                // 끝 시각이 있는 일정: 교통편처럼 시작 아래 줄에 「~끝」
+                <span className={`${styles.time} ${styles.timeRange}`}>
+                  <span>{e.time}</span>
+                  <span className={styles.timeEnd}>~{e.end}</span>
                 </span>
               ) : (
                 <span className={styles.time}>{e.time || '종일'}</span>
@@ -726,10 +737,22 @@ export function PlanTimeline({
               ) : a?.kind === 'cancelled' ? (
                 // 실제로는 안 한 계획: 취소선만
                 <span className={styles.title}><del className={styles.planDel}>{entryTitle(e)}</del></span>
+              ) : e.memo ? (
+                // 메모가 있으면 이름 아래 흐린 줄(첫 줄만, 전체는 마우스를 올리면)
+                <span className={`${styles.title} ${styles.withMemo}`}>
+                  <span className={styles.trRoute}>{entryTitle(e)}</span>
+                  <span className={styles.memoLine}>{e.memo.split('\n')[0]}</span>
+                </span>
               ) : (
                 <span className={styles.title}>{entryTitle(e)}</span>
               )}
               {!hasPoint(e) && !e.transport && <span className={styles.noPoint}>위치 없음</span>}
+              {/* 다른 곳에서 가져온 일정: 원본도 바뀌고 내가 고친 것 · 원본에서 빠진 것(출처 줄의 「고르기」에서 정한다) */}
+              {e.src?.gone ? (
+                <span className={`${styles.actualTag} ${styles.actualMiss}`} title="원본 일정에서 빠졌습니다. 위 출처 줄의 「고르기」에서 지우거나 남겨 둡니다">원본에서 빠짐</span>
+              ) : e.src?.pend ? (
+                <span className={`${styles.actualTag} ${styles.actualOff}`} title="원본도 바뀌고 내가 고친 일정입니다. 위 출처 줄의 「고르기」에서 정합니다">원본 바뀜</span>
+              ) : null}
               {(() => {
                 if (!a) return null;
                 const km = (x: number) => (x < 10 ? x.toFixed(1) : String(Math.round(x)));

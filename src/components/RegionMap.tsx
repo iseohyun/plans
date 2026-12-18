@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { LEVEL_FILL, levelOf, levelRanges } from './levels';
-import { loadGeo, polygonsOf, type GeoFeature } from '../services/geo';
+import { loadGeo, pickFeature, polygonsOf, type GeoFeature } from '../services/geo';
 import styles from './RegionMap.module.css';
 
 const W = 480;
 const H = 530;
 const PAD = 24;
-/** 가장 크게 볼 때의 배율 */
+/** 가장 크게 볼 때의 배율(한국 지도). 일본이 들어간 넓은 지도는 화면 폭이 경도 MIN_VIEW_DEG쯤 될 때까지 키운다 */
 const MAX_ZOOM = 12;
+const MIN_VIEW_DEG = 0.7;
 /** 이만큼(px) 움직여야 끌기로 본다. 덜 움직이면 누르기(구역 고르기) */
 const DRAG_PX = 4;
 
@@ -15,18 +16,18 @@ const DRAG_PX = 4;
 interface View { x: number; y: number; w: number }
 const HOME: View = { x: 0, y: 0, w: W };
 
-/** 너무 작거나 크지 않게, 화면 가운데가 지도 밖으로 나가지 않게 */
-function clampView(v: View): View {
-  const w = Math.min(W, Math.max(W / MAX_ZOOM, v.w));
+/** 너무 작거나 크지 않게, 화면 가운데가 지도 밖으로 나가지 않게. maxZoom은 이 지도에서 가장 크게 볼 배율 */
+function clampView(v: View, maxZoom: number): View {
+  const w = Math.min(W, Math.max(W / maxZoom, v.w));
   const h = (w * H) / W;
   return { w, x: Math.min(W - w / 2, Math.max(-w / 2, v.x)), y: Math.min(H - h / 2, Math.max(-h / 2, v.y)) };
 }
 
 /** (px, py) 자리를 그대로 둔 채 factor배 확대한다 */
-function zoomAt(v: View, factor: number, px: number, py: number): View {
-  const w = Math.min(W, Math.max(W / MAX_ZOOM, v.w / factor));
+function zoomAt(v: View, factor: number, px: number, py: number, maxZoom: number): View {
+  const w = Math.min(W, Math.max(W / maxZoom, v.w / factor));
   const r = w / v.w;
-  return clampView({ w, x: px - (px - v.x) * r, y: py - (py - v.y) * r });
+  return clampView({ w, x: px - (px - v.x) * r, y: py - (py - v.y) * r }, maxZoom);
 }
 
 interface Props {
@@ -35,8 +36,13 @@ interface Props {
   /** 지도 리모컨 맨 위(손바닥) · 맨 아래(지도 바꾸기 · 크게 보기)에 더할 단추 */
   remoteTop?: React.ReactNode;
   remoteBottom?: React.ReactNode;
-  /** public/geo 아래 경계 파일 */
-  geoUrl: string;
+  /** public/geo 아래 경계 파일. 여럿이면 한 지도에 함께 그린다(국내 시도 + 일본 도도부현) */
+  geoUrl: string | string[];
+  /**
+   * 그 위에 가는 선으로 더 그릴 자세한 경계(일본 시정촌, 들른 현 것만). 경로 약속이 든 구역을 칠하고,
+   * 이 경계를 받은 큰 구역(parent)은 바탕만 둔다. 못 받으면 빼고 그린다.
+   */
+  detailUrls?: string[];
   /** 행정 코드 → 건수 */
   counts: Record<string, number>;
   selected?: string;
@@ -72,6 +78,7 @@ export interface RouteStop {
   label: string;
   /** 올렸을 때 보일 긴 글 */
   title: string;
+  /** 국내 시도(11) 또는 일본 도도부현(jp40) */
   regionCode?: string;
   on: boolean;
   /** 앞 약속에서 여기까지 실제로 지나간 길(계획 보기에서 앞뒤가 실제와 맞은 구간). 없으면 곧은 선 */
@@ -122,8 +129,6 @@ function placeLabels(spots: { x: number; y: number; lines: string[] }[], zoom: n
   });
 }
 
-/** 경로에 맞춰 볼 때 가장 크게 볼 배율 */
-const FIT_MAX_ZOOM = MAX_ZOOM;
 /** 경로에 맞출 때 사방에 남길 몫(보이는 폭에 대한 비율). 번호 · 장소 글이 잘리지 않게 */
 const FIT_MARGIN = 0.12;
 /** 경로 보기에서 들른 구역의 바탕 */
@@ -135,10 +140,10 @@ const VISITED_FILL = 'color-mix(in srgb, var(--accent) 22%, var(--surface))';
  * 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기 · ＋/− 버튼으로 확대하고, 끌어서 옮긴다.
  * 선 굵기와 이름 크기는 확대해도 화면에서 같은 크기로 둔다.
  */
-export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, interactive = true, remoteTop, remoteBottom, actualPaths, routeLines = true }: Props) {
+export function RegionMap({ geoUrl, detailUrls, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, interactive = true, remoteTop, remoteBottom, actualPaths, routeLines = true }: Props) {
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
-  const [features, setFeatures] = useState<GeoFeature[] | null>(null);
+  const [geo, setGeo] = useState<{ main: GeoFeature[]; detail: GeoFeature[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<GeoFeature | null>(null);
   const [hoverStop, setHoverStop] = useState<RouteStop[] | null>(null);
@@ -152,14 +157,24 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
   const ptrs = useRef(new Map<number, { sx: number; sy: number; x: number; y: number }>());
   const moved = useRef(false);
 
+  const mainKey = (typeof geoUrl === 'string' ? [geoUrl] : geoUrl).join('|');
+  const detailKey = (detailUrls ?? []).join('|');
   useEffect(() => {
     let alive = true;
-    setFeatures(null);
+    setGeo(null);
     setHover(null);
     setView(HOME);
     setHome(HOME);
-    loadGeo(geoUrl)
-      .then((f) => alive && setFeatures(f))
+    const detail = detailKey
+      ? detailKey.split('|').map((u) =>
+          loadGeo(u).catch((err: Error) => {
+            // 자세한 경계를 못 받아도 지도는 그린다(그 현은 통째로 칠한다)
+            console.error('[plans] 자세한 경계 자료 읽기 실패', err);
+            return [] as GeoFeature[];
+          }))
+      : [];
+    Promise.all([Promise.all(mainKey.split('|').map((u) => loadGeo(u))), Promise.all(detail)])
+      .then(([main, sub]) => alive && setGeo({ main: main.flat(), detail: sub.flat() }))
       .catch((err: Error) => {
         console.error('[plans] 경계 자료 읽기 실패', err);
         if (alive) setError(err.message);
@@ -167,12 +182,13 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
     return () => {
       alive = false;
     };
-  }, [geoUrl]);
+  }, [mainKey, detailKey]);
 
   const shapes = useMemo(() => {
-    if (!features) return null;
+    if (!geo) return null;
+    const { main, detail } = geo;
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const f of features) {
+    for (const f of main) {
       const [a, b, c, d] = f.properties.bbox;
       x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d);
     }
@@ -181,13 +197,34 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
     const ox = (W - (x1 - x0) * k * scale) / 2;
     const oy = (H - (y1 - y0) * scale) / 2;
     const pt = ([lng, lat]: number[]) => [ox + (lng - x0) * k * scale, oy + (y1 - lat) * scale];
+    // 가장 크게 볼 배율: 한국 지도는 MAX_ZOOM, 일본이 들어간 넓은 지도는 화면 폭이 경도 MIN_VIEW_DEG쯤 될 때까지.
+    // 크게 볼수록 좌표를 더 자세히 적는다(소수 한 자리면 40배에서 4px씩 어긋난다)
+    const maxZoom = Math.max(MAX_ZOOM, W / (k * scale) / MIN_VIEW_DEG);
+    const digits = maxZoom > MAX_ZOOM ? 2 : 1;
     const ring = (r: number[][]) =>
-      r.map((c, i) => { const [x, y] = pt(c); return `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`; }).join('') + 'Z';
-    const list = features.map((f) => {
-      return { f, d: polygonsOf(f).map((p) => p.map(ring).join('')).join(''), c: pt(f.properties.center) };
-    });
-    return { list, pt };
-  }, [features]);
+      r.map((c, i) => { const [x, y] = pt(c); return `${i ? 'L' : 'M'}${x.toFixed(digits)},${y.toFixed(digits)}`; }).join('') + 'Z';
+    const draw = (f: GeoFeature) => ({ f, d: polygonsOf(f).map((p) => p.map(ring).join('')).join(''), c: pt(f.properties.center) });
+    /** 자세한 경계를 받은 큰 구역(일본 도도부현 코드) */
+    const detailed = new Set(detail.flatMap((f) => (f.properties.parent ? [f.properties.parent] : [])));
+    return { list: main.map(draw), details: detail.map(draw), detailed, pt, maxZoom, digits };
+  }, [geo]);
+  const zoomCap = shapes?.maxZoom ?? MAX_ZOOM;
+  const zoomCapRef = useRef(zoomCap);
+  zoomCapRef.current = zoomCap;
+
+  // 경로 약속이 든 자세한 구역(일본 시정촌): 일정에 적어 두지 않으므로 그린 경계로 정한다
+  const stopKey = route?.map((r) => `${r.id}@${r.lat},${r.lng}@${r.regionCode ?? ''}`).join('|') ?? '';
+  const stopDetail = useMemo(() => {
+    const out = new Map<string, string>();
+    if (!geo || !shapes || !route) return out;
+    for (const r of route) {
+      if (!r.regionCode || !shapes.detailed.has(r.regionCode)) continue;
+      const hit = pickFeature(geo.detail.filter((f) => f.properties.parent === r.regionCode), r.lng, r.lat);
+      if (hit) out.set(r.id, hit.code);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geo, shapes, stopKey]);
 
   // 경로의 약속 자리(지도 좌표). 같은 자리에 다시 온 약속은 한 점에 모아 날짜를 줄줄이 적는다.
   const spots = useMemo(() => {
@@ -211,9 +248,9 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
       const xs = spots.map((o) => o.x);
       const ys = spots.map((o) => o.y);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const w = Math.min(W, Math.max(W / FIT_MAX_ZOOM, (x1 - x0) / (1 - FIT_MARGIN * 2), ((y1 - y0) * W) / H / (1 - FIT_MARGIN * 2)));
+      const w = Math.min(W, Math.max(W / shapes.maxZoom, (x1 - x0) / (1 - FIT_MARGIN * 2), ((y1 - y0) * W) / H / (1 - FIT_MARGIN * 2)));
       const h = (w * H) / W;
-      fit = clampView({ w, x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2 });
+      fit = clampView({ w, x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2 }, shapes.maxZoom);
     }
     setHome(fit);
     setView(fit);
@@ -240,7 +277,7 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
       const u = toUser(e.clientX, e.clientY);
       if (!u) return;
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      setView((v) => zoomAt(v, Math.exp(-dy * 0.002), u.x, u.y));
+      setView((v) => zoomAt(v, Math.exp(-dy * 0.002), u.x, u.y, zoomCapRef.current));
     };
     svg.addEventListener('wheel', onWheel, { passive: false });
     return () => svg.removeEventListener('wheel', onWheel);
@@ -280,8 +317,8 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
       const u = toUser(after.mx, after.my);
       if (!u || !before.d) return;
       setView((v) => {
-        const z = zoomAt(v, after.d / before.d, u.x, u.y);
-        return clampView({ ...z, x: z.x - (after.mx - before.mx) * u.per, y: z.y - (after.my - before.my) * u.per });
+        const z = zoomAt(v, after.d / before.d, u.x, u.y, zoomCap);
+        return clampView({ ...z, x: z.x - (after.mx - before.mx) * u.per, y: z.y - (after.my - before.my) * u.per }, zoomCap);
       });
       return;
     }
@@ -296,7 +333,7 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
     const dy = e.clientY - p.y;
     p.x = e.clientX;
     p.y = e.clientY;
-    if (u) setView((v) => clampView({ ...v, x: v.x - dx * u.per, y: v.y - dy * u.per }));
+    if (u) setView((v) => clampView({ ...v, x: v.x - dx * u.per, y: v.y - dy * u.per }, zoomCap));
   };
 
   const onPointerUp = (e: RPointerEvent<SVGSVGElement>) => {
@@ -305,7 +342,7 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
   };
 
   /** 버튼 확대 · 축소: 보이는 범위의 가운데를 기준으로 */
-  const zoomBy = (factor: number) => setView((v) => zoomAt(v, factor, v.x + v.w / 2, v.y + (v.w * H) / W / 2));
+  const zoomBy = (factor: number) => setView((v) => zoomAt(v, factor, v.x + v.w / 2, v.y + (v.w * H) / W / 2, zoomCap));
 
   const max = Math.max(0, ...Object.values(counts));
   const ranges = levelRanges(max);
@@ -315,7 +352,15 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
   const layout = placeLabels(spots.map((o, i) => ({ x: o.x, y: o.y, lines: labelLines[i] })), zoom);
   /** 재생 중인 약속의 경로 차례(없으면 -1) */
   const cur = playId && route ? route.findIndex((r) => r.id === playId) : -1;
-  const visited = new Set(route?.map((r) => r.regionCode).filter(Boolean));
+  const visited = new Set([...(route?.map((r) => r.regionCode).filter(Boolean) ?? []), ...stopDetail.values()]);
+  /** 강조한 약속이 든 자세한 구역(일본 시정촌). 그 큰 구역(현)은 테두리 대신 이것을 굵게 */
+  const markedDetail = new Set(route?.filter((r) => r.on).flatMap((r) => stopDetail.get(r.id) ?? []));
+
+  /** 올린 구역의 이름. 자세한 구역(시정촌)은 큰 구역 이름을 앞에: 「후쿠오카 · 福岡市博多区」 */
+  const areaTip = (f: GeoFeature) => {
+    const parent = f.properties.parent ? shapes?.list.find((x) => x.f.properties.code === f.properties.parent)?.f : undefined;
+    return parent ? `${parent.properties.shortName ?? parent.properties.name} · ${f.properties.name}` : f.properties.name;
+  };
 
   if (error) return <div className={styles.card}><p className={styles.msg}>{error}</p></div>;
   if (!shapes) return <div className={styles.card}><p className={styles.msg}>지도를 불러오는 중…</p></div>;
@@ -325,7 +370,7 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
       <div className={styles.body}>
         <div className={styles.controls}>
           {remoteTop}
-          <button className={styles.ctl} title="확대" aria-label="확대" onClick={() => zoomBy(1.6)} disabled={view.w <= W / MAX_ZOOM + 0.01}>
+          <button className={styles.ctl} title="확대" aria-label="확대" onClick={() => zoomBy(1.6)} disabled={view.w <= W / zoomCap + 0.01}>
             <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-plus" /></svg>
           </button>
           <button className={styles.ctl} title="축소" aria-label="축소" onClick={() => zoomBy(1 / 1.6)} disabled={view.w >= W}>
@@ -367,12 +412,15 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
           onDoubleClick={(e) => {
             if (!interactiveRef.current) return;
             const u = toUser(e.clientX, e.clientY);
-            if (u) setView((v) => zoomAt(v, e.shiftKey ? 1 / 2 : 2, u.x, u.y));
+            if (u) setView((v) => zoomAt(v, e.shiftKey ? 1 / 2 : 2, u.x, u.y, zoomCap));
           }}
         >
           {shapes.list.map(({ f, d }) => {
-            const code = f.properties.kostatCode;
-            const fill = route ? (visited.has(code) ? VISITED_FILL : LEVEL_FILL[0]) : LEVEL_FILL[levelOf(counts[code] ?? 0, max)];
+            const code = f.properties.code;
+            // 자세한 경계를 받은 구역은 바탕만: 들른 곳은 그 위 시정촌이 칠한다
+            const fill = route
+              ? (visited.has(code) && !shapes.detailed.has(code) ? VISITED_FILL : LEVEL_FILL[0])
+              : LEVEL_FILL[levelOf(counts[code] ?? 0, max)];
             return (
               <path
                 key={code}
@@ -385,33 +433,46 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
               />
             );
           })}
+          {shapes.details.map(({ f, d }) => (
+            <path
+              key={f.properties.code}
+              d={d}
+              className={`${styles.area} ${styles.areaSub}`}
+              style={{ fill: visited.has(f.properties.code) ? VISITED_FILL : LEVEL_FILL[0] }}
+              onMouseEnter={() => setHover(f)}
+              onMouseLeave={() => setHover(null)}
+            />
+          ))}
           {/*
             고른 권역 · 마우스를 올린 권역의 테두리는 모든 권역 위에 한 번 더 그린다.
             권역 path 안에서 굵게 하면 뒤에 그려진 이웃 권역이 맞닿은 경계를 덮어 테두리가 잘려 보인다.
           */}
           {shapes.list
-            .filter(({ f }) => selected === f.properties.kostatCode || marked?.includes(f.properties.kostatCode))
-            .map(({ f, d }) => <path key={`on${f.properties.kostatCode}`} d={d} className={`${styles.outline} ${styles.areaOn}`} />)}
-          {hover && shapes.list
+            .filter(({ f }) => selected === f.properties.code || (marked?.includes(f.properties.code) && !shapes.detailed.has(f.properties.code)))
+            .map(({ f, d }) => <path key={`on${f.properties.code}`} d={d} className={`${styles.outline} ${styles.areaOn}`} />)}
+          {shapes.details
+            .filter(({ f }) => markedDetail.has(f.properties.code))
+            .map(({ f, d }) => <path key={`on${f.properties.code}`} d={d} className={`${styles.outline} ${styles.areaOn}`} />)}
+          {hover && [...shapes.list, ...shapes.details]
             .filter(({ f }) => f === hover)
-            .map(({ f, d }) => <path key={`hv${f.properties.kostatCode}`} d={d} className={`${styles.outline} ${styles.areaHover}`} />)}
+            .map(({ f, d }) => <path key={`hv${f.properties.code}`} d={d} className={`${styles.outline} ${styles.areaHover}`} />)}
           {shapes.list.map(({ f, c }) => (
             <text
-              key={`t${f.properties.kostatCode}`}
+              key={`t${f.properties.code}`}
               x={c[0]}
               y={c[1]}
               className={`${styles.label} ${route ? styles.labelQuiet : ''}`}
               style={{ fontSize: 10.5 / zoom, strokeWidth: 3 / zoom }}
             >
               {f.properties.shortName ?? f.properties.name}
-              {!route && (counts[f.properties.kostatCode] ?? 0) > 0 && (
-                <tspan x={c[0]} dy={11 / zoom} className={styles.labelCount} style={{ fontSize: 9 / zoom }}>{counts[f.properties.kostatCode]}</tspan>
+              {!route && (counts[f.properties.code] ?? 0) > 0 && (
+                <tspan x={c[0]} dy={11 / zoom} className={styles.labelCount} style={{ fontSize: 9 / zoom }}>{counts[f.properties.code]}</tspan>
               )}
             </text>
           ))}
           {shapes && actualPaths?.map((pts, i) => (
             <path key={`act${i}`} className={styles.actualPath}
-              d={pts.map((p, j) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `${j ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`; }).join('')} />
+              d={pts.map((p, j) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `${j ? 'L' : 'M'}${x.toFixed(shapes.digits)},${y.toFixed(shapes.digits)}`; }).join('')} />
           ))}
           {routeLines && route?.slice(1).map((b, i) => {
             const a = route[i];
@@ -423,7 +484,7 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
             const cls = `${styles.seg} ${on ? '' : styles.dim} ${play}`;
             // 앞뒤가 실제와 맞은 구간: 실제로 지나간 길을 따라 꺾은선
             if (b.via?.length) {
-              const mid = b.via.map((p) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `L${x.toFixed(1)},${y.toFixed(1)}`; }).join('');
+              const mid = b.via.map((p) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `L${x.toFixed(shapes.digits)},${y.toFixed(shapes.digits)}`; }).join('');
               return <path key={`s${b.id}`} d={`M${x1},${y1}${mid}L${x2},${y2}`} className={`${cls} ${styles.segVia}`} />;
             }
             return <line key={`s${b.id}`} x1={x1} y1={y1} x2={x2} y2={y2} className={cls} />;
@@ -469,8 +530,8 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
             {hoverStop
               ? hoverStop.map((r) => `${r.n}. ${r.title}`).join(' / ')
               : route
-                ? hover!.properties.name
-                : `${hover!.properties.name} · ${counts[hover!.properties.kostatCode] ?? 0}건`}
+                ? areaTip(hover!)
+                : `${hover!.properties.name} · ${counts[hover!.properties.code] ?? 0}건`}
           </div>
         )}
         {!route && showLegend && (

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
 import { lookupRegion, type RegionInfo } from '../services/regionLookup';
 import { regionLabel } from '../constants/regions';
-import { MEAL_LABEL, type MealKind } from '../types/plan';
+import { MEAL_LABEL, hasPoint, type EntryInput, type MealKind, type PlanEntry } from '../types/plan';
 import type { LatLng } from './PlanMap';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
@@ -12,6 +12,10 @@ export interface Draft {
   name: string;
   date: string;
   time: string;
+  /** 끝 시각(선택). 타임라인 시각 칸 둘째 줄에 「~11:30」 */
+  end: string;
+  /** 메모(선택). 타임라인 이름 아래 흐린 줄 */
+  memo: string;
   /** 장소 이름(예: 광화문역). 타임라인에 「이름(장소 이름)」으로 보인다 */
   place: string;
   /** 타임라인에 세로로 적는 지역 이름(예: 종로, 서현). 비우면 주소에서 정한다 */
@@ -33,7 +37,63 @@ export interface Draft {
   region?: RegionInfo;
 }
 
-export const emptyDraft = (date = ''): Draft => ({ name: '', date, time: '', place: '', area: '', meal: '', moveMin: '', moveBy: '', address: '', point: null });
+export const emptyDraft = (date = ''): Draft => ({
+  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', moveMin: '', moveBy: '', address: '', point: null,
+});
+
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/** 저장된 일정 → 상자 값 */
+export function draftFrom(e: PlanEntry): Draft {
+  return {
+    name: e.name,
+    date: e.date,
+    time: e.time ?? '',
+    end: e.end ?? '',
+    memo: e.memo ?? '',
+    place: e.place ?? '',
+    area: e.area ?? '',
+    meal: e.meal ?? '',
+    moveMin: e.move?.min != null ? String(e.move.min) : '',
+    moveBy: e.move?.by ?? '',
+    address: e.address ?? '',
+    point: hasPoint(e) ? { lat: e.lat, lng: e.lng } : null,
+    country: e.country,
+    // 저장해 둔 지역을 그대로 쓴다. 국외인데 지역 코드가 없으면(일본 경계 자료 전에 저장한 일정) 저장할 때 다시 정한다
+    region: hasPoint(e) && e.scope && (e.scope === 'domestic' || e.regionCode)
+      ? { scope: e.scope, regionCode: e.regionCode, sigunguCode: e.sigunguCode }
+      : undefined,
+  };
+}
+
+/**
+ * 상자 값 → 저장할 일정. 빈 칸도 undefined로 늘 보낸다(보내지 않은 칸은 saveEntry가 예전 값을 지킨다).
+ * region은 resolveRegion의 결과. 가져온 일정은 이 다듬기(앞뒤 빈칸 · 좌표 6자리)와 같게 만들어 둔다(services/feedMap.ts).
+ */
+export function entryInputFrom(draft: Draft, region: RegionInfo | null): EntryInput {
+  const p = draft.point;
+  return {
+    name: draft.name.trim(),
+    date: draft.date,
+    time: draft.time || undefined,
+    // 끝 시각은 시작 시각이 있고 다를 때만
+    end: draft.time && draft.end && draft.end !== draft.time ? draft.end : undefined,
+    memo: draft.memo.replace(/\r\n?/g, '\n').trim() || undefined,
+    place: draft.place.trim() || undefined,
+    area: draft.area.trim() || undefined,
+    meal: draft.meal || undefined,
+    move: draft.moveMin.trim() || draft.moveBy.trim()
+      ? { ...(draft.moveMin.trim() ? { min: Number(draft.moveMin) } : {}), ...(draft.moveBy.trim() ? { by: draft.moveBy.trim() } : {}) }
+      : undefined,
+    address: draft.address.trim() || undefined,
+    lat: p ? round6(p.lat) : undefined,
+    lng: p ? round6(p.lng) : undefined,
+    scope: region?.scope,
+    regionCode: region?.regionCode,
+    sigunguCode: region?.sigunguCode,
+    country: region?.scope === 'overseas' ? draft.country || region.country || undefined : undefined,
+  };
+}
 
 /** 위치를 지운 양식 */
 export const withoutPoint = (d: Draft): Draft => ({
@@ -60,10 +120,12 @@ interface Props {
   onClose: () => void;
   /** 고칠 때만: 이 일정 지우기(한 번 더 묻는다) */
   onRemove?: () => void;
+  /** 다른 곳(출처)에서 가져온 일정을 고칠 때 */
+  sourced?: boolean;
 }
 
 /** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
-export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove }: Props) {
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, sourced }: Props) {
   const [results, setResults] = useState<GeoResult[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -79,7 +141,7 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
     resolveRegion({ point, countryCode, adminNames, region })
       .then((info) => {
         if (!alive || !info) return;
-        setWhere(info.scope === 'overseas' ? country || '국외' : regionLabel(info));
+        setWhere(regionLabel({ ...info, country: country || info.country }));
       })
       .catch((err) => {
         console.warn('[plans] 지역 판정 실패', err);
@@ -137,10 +199,14 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           <span>날짜 <span className={styles.req}>(꼭)</span></span>
           <input type="date" value={draft.date} onChange={(e) => set('date', e.target.value)} required />
         </label>
-        <label>
-          시간
-          <input type="time" value={draft.time} onChange={(e) => set('time', e.target.value)} />
-        </label>
+        <div className={styles.timeRange}>
+          <span>시간 <span className={styles.req}>(~ 끝은 선택)</span></span>
+          <div>
+            <input type="time" value={draft.time} onChange={(e) => set('time', e.target.value)} aria-label="시작 시각" />
+            ~
+            <input type="time" value={draft.end} onChange={(e) => set('end', e.target.value)} aria-label="끝 시각" />
+          </div>
+        </div>
         <div className={`${styles.wide} ${styles.seg}`} role="radiogroup" aria-label="식사">
           {(['', 'breakfast', 'lunch', 'dinner', 'snack'] as const).map((m) => (
             <button
@@ -168,6 +234,15 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           장소 이름
           <input value={draft.place} onChange={(e) => set('place', e.target.value)} placeholder="예: 광화문역, 숙소" maxLength={100} />
         </label>
+        <label className={styles.wide}>
+          <span>메모 <span className={styles.req}>(선택 · 이름 아래 흐린 줄)</span></span>
+          <textarea rows={2} value={draft.memo} onChange={(e) => set('memo', e.target.value)} maxLength={1000} placeholder="예: 입장권은 현장 구매" />
+        </label>
+        {sourced && (
+          <p className={`${styles.wide} ${styles.note}`}>
+            다른 곳에서 가져온 일정입니다. 여기서 고치면 원본이 바뀌어도 덮지 않고, 그때 어느 값을 쓸지 고르게 합니다.
+          </p>
+        )}
         {/* 앞 일정에서 여기까지 오는 길: 타임라인에서 두 일정 사이에 「21분 3호선」 한 줄 */}
         <div className={`${styles.wide} ${styles.placeField}`}>
           <span className={styles.placeLabel}>여기까지 이동 <span className={styles.req}>(선택 · 앞 일정과 사이에 한 줄)</span></span>

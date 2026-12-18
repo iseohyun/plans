@@ -43,6 +43,29 @@ export interface PlanEntry {
   moveAfter?: Move;
   /** 식사면 그 끼니. 타임라인에 수저 그림이 붙는다 */
   meal?: MealKind;
+  /** 끝 시각 HH:MM(선택). 타임라인 시각 칸 둘째 줄에 「~11:30」. 교통편은 transport.arriveTime을 쓴다 */
+  end?: string;
+  /** 메모(선택). 타임라인 이름 아래 흐린 줄, 일정 상자에서 고친다. 교통편은 transport.memo를 쓴다 */
+  memo?: string;
+  /** 다른 곳(출처)에서 가져온 일정이면 그 표시(services/feedMerge.ts) */
+  src?: ItemSrc;
+}
+
+/**
+ * 가져온 일정 · 숙박의 출처 표시. 원본이 바뀌었는지(r)와 내가 고쳤는지(h)를 지문으로 견준다.
+ * 지문은 services/feedMap.ts가 만든다(원본 항목 · plans 칸 값을 정렬한 JSON의 해시).
+ */
+export interface ItemSrc {
+  /** 원본 항목 번호(일정, 예: 「12」) 또는 열쇠(숙박, 「h:숙소 키@체크인 날짜」) */
+  id: string;
+  /** 가져올 때 원본의 지문 */
+  r: string;
+  /** 가져올 때 plans 칸 값의 지문. 지금 값의 지문과 다르면 내가 고친 것 */
+  h: string;
+  /** 원본도 바뀌고 나도 고친 경우: 원본의 새 값. 사람이 고를 때까지 둔다 */
+  pend?: { r: string; h: string; v: Record<string, unknown> };
+  /** 원본에서 빠짐. 지울지는 사람이 정한다 */
+  gone?: boolean;
 }
 
 /** 일정 사이 이동 요약: 걸린 시간(분)과 수단(3호선, 버스 146, 도보 …) */
@@ -171,6 +194,8 @@ export interface Stay {
   breakfast?: boolean;
   /** 취소 · 환불 규정 */
   cancelPolicy?: string;
+  /** 다른 곳(출처)에서 가져온 숙박이면 그 표시 */
+  src?: ItemSrc;
 }
 
 export type StayInput = Omit<Stay, 'id'>;
@@ -191,6 +216,47 @@ export interface Plan {
   stays: Stay[];
   /** 실제 동선(myLore 위치 기록에서 가져옴). 계획(entries)과 따로 두고 계획은 바꾸지 않는다 */
   actual?: ActualTrack;
+  /** 다른 곳(예: 회사 관리 앱)에서 복사해 온 플랜이면 그 출처. 확인 위치(비밀 주소)는 sources 문서에 따로 */
+  source?: PlanSource;
+}
+
+/**
+ * 플랜의 출처: 어디의 어느 플랜을 몇 판까지 가져왔는지. 원본이 바뀌면 바뀐 것만 더 가져온다(설계: services/feedMerge.ts).
+ * 확인 위치(토큰이 든 읽기 주소)는 비밀 값이라 여기 두지 않고 `plans/{uid}/sources/{planId}`(SourceDoc)에 둔다.
+ */
+export interface PlanSource {
+  /** 원본이 알려 준 출처 이름(관리 앱 주소 이름) */
+  host: string;
+  /** 원본 플랜 id · 코드 · 제목 · 상태(가져올 때) */
+  planId: string;
+  code?: string;
+  title?: string;
+  status?: string;
+  /** 가져온 원본 일정 판 번호와 그 판이 바뀐 때 */
+  version: number;
+  changedAt?: string;
+  /** 마지막으로 가져온 때(ISO) */
+  importedAt: string;
+  /** 가져온 적 있는 원본 항목(일정 번호 · 숙박 열쇠). 내가 지운 것을 되살리지 않으려고 */
+  seen: string[];
+}
+
+/** `plans/{uid}/sources/{planId}`: 확인 위치와 가져온 변경 기록. 주인만 읽고 쓴다 */
+export interface SourceDoc {
+  /** 확인 위치: 토큰이 든 읽기 주소(비밀 값) */
+  url: string;
+  /** 마지막으로 확인한 때(ISO)와 결과(ok: 닿음, gone: 원본에 닿지 않음 — 주소 끊김 · 배정 빠짐 · 플랜 지움) */
+  checkedAt?: string;
+  reach?: 'ok' | 'gone';
+  /** 가져온 변경 기록(새것이 앞, 100개까지) */
+  log?: SourceLog[];
+}
+
+export interface SourceLog {
+  /** 가져온 때(ISO)와 원본 판 */
+  at: string;
+  v: number;
+  lines: string[];
 }
 
 /** 실제로 머문 곳 하나(150m 안에 10분 넘게). 집 근처는 좌표 없이 이름 「집」만 */

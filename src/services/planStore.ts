@@ -8,9 +8,25 @@ import {
   runTransaction,
   serverTimestamp,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { compareEntries, compareStays, type ActualTrack, type EntryInput, type Plan, type PlanEntry, type Stay, type StayInput } from '../types/plan';
+import type { Feed } from './feed';
+import type { MappedFeed } from './feedMap';
+import { CHOICE_LABEL, decideEntry, decideStay, entryLabel, mergeFeed, stayLabel, type Choice, type MergeResult, type RegionOf } from './feedMerge';
+import {
+  compareEntries,
+  compareStays,
+  type ActualTrack,
+  type EntryInput,
+  type Plan,
+  type PlanEntry,
+  type PlanSource,
+  type SourceDoc,
+  type SourceLog,
+  type Stay,
+  type StayInput,
+} from '../types/plan';
 
 /**
  * 플랜 저장소. 화면은 이 파일의 함수만 부른다.
@@ -18,6 +34,8 @@ import { compareEntries, compareStays, type ActualTrack, type EntryInput, type P
  */
 const plansCol = (uid: string) => collection(db, 'plans', uid, 'plans');
 const planDoc = (uid: string, planId: string) => doc(db, 'plans', uid, 'plans', planId);
+/** 다른 곳에서 가져온 플랜의 확인 위치(비밀 주소) · 가져온 변경 기록. 플랜과 같은 id, 주인만 읽고 쓴다 */
+const sourceDoc = (uid: string, planId: string) => doc(db, 'plans', uid, 'sources', planId);
 
 export function subscribePlans(uid: string, onData: (plans: Plan[]) => void, onError: (err: Error) => void) {
   return onSnapshot(
@@ -25,13 +43,14 @@ export function subscribePlans(uid: string, onData: (plans: Plan[]) => void, onE
     (snap) =>
       onData(
         snap.docs.map((d) => {
-          const data = d.data() as { title?: string; entries?: PlanEntry[]; stays?: Stay[]; actual?: ActualTrack };
+          const data = d.data() as { title?: string; entries?: PlanEntry[]; stays?: Stay[]; actual?: ActualTrack; source?: PlanSource };
           return {
             id: d.id,
             title: data.title ?? '(제목 없음)',
             entries: [...(data.entries ?? [])].sort(compareEntries),
             stays: [...(data.stays ?? [])].sort(compareStays),
             ...(data.actual ? { actual: data.actual } : {}),
+            ...(data.source ? { source: data.source } : {}),
           };
         }),
       ),
@@ -53,8 +72,12 @@ export function renamePlan(uid: string, planId: string, title: string) {
   return updateDoc(planDoc(uid, planId), { title, updatedAt: serverTimestamp() });
 }
 
-export function deletePlan(uid: string, planId: string) {
-  return deleteDoc(planDoc(uid, planId));
+/** 플랜을 지운다. 가져온 플랜이면 확인 위치(비밀 주소) 문서도 지운다 */
+export async function deletePlan(uid: string, planId: string, hasSource = false) {
+  await deleteDoc(planDoc(uid, planId));
+  if (hasSource) {
+    await deleteDoc(sourceDoc(uid, planId)).catch((err) => console.warn('[plans] 출처 문서를 지우지 못했습니다', err));
+  }
 }
 
 /** 일정 배열은 최신 값을 읽어서 고친 뒤 쓴다(두 기기에서 동시에 고쳐도 서로 덮어쓰지 않게). */
@@ -85,14 +108,14 @@ function checkDocSize(data: unknown) {
   }
 }
 
-function newId() {
+export function newId() {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** 상자가 그 칸을 보내지 않으면 지키는 칸 */
-const KEEP_KEYS = ['move', 'moveAfter', 'meal'] as const;
+/** 상자가 그 칸을 보내지 않으면 지키는 칸(출처 표시 src는 어느 상자도 보내지 않으므로 늘 남는다) */
+const KEEP_KEYS = ['move', 'moveAfter', 'meal', 'end', 'memo', 'src'] as const;
 
 /** entryId가 있으면 그 일정을 바꾸고, 없으면 새로 넣는다. */
 export function saveEntry(uid: string, planId: string, input: EntryInput, entryId?: string) {
@@ -144,7 +167,9 @@ export function saveStay(uid: string, planId: string, input: StayInput, stayId?:
     if (!stayId) return [...stays, { ...input, id: newId() }];
     const i = stays.findIndex((s) => s.id === stayId);
     if (i < 0) throw new Error('고칠 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
-    stays[i] = { ...input, id: stayId };
+    // 가져온 숙박의 출처 표시는 상자에 없으므로 그대로 지킨다
+    const src = stays[i].src;
+    stays[i] = { ...input, id: stayId, ...(src ? { src } : {}) };
     return stays;
   });
 }
@@ -179,6 +204,158 @@ export async function patchActual(uid: string, planId: string, change: (a: Actua
     const next = change(structuredClone(cur));
     checkDocSize({ ...snap.data(), actual: next });
     tx.update(ref, { actual: next, updatedAt: serverTimestamp() });
+  });
+}
+
+/* ---------- 다른 곳에서 가져온 플랜(출처) ---------- */
+
+/** 가져온 변경 기록: 새것을 앞에, 100개까지. 한 번에 60줄까지 */
+function withLog(log: SourceLog[] | undefined, at: string, v: number, lines: string[]): SourceLog[] {
+  const prev = log ?? [];
+  return lines.length ? [{ at, v, lines: lines.slice(0, 60) }, ...prev].slice(0, 100) : prev;
+}
+
+function checkLimits(entries: PlanEntry[], stays: Stay[]) {
+  if (entries.length > MAX_ENTRIES) throw new Error(`일정은 한 플랜에 ${MAX_ENTRIES}개까지 넣을 수 있습니다.`);
+  if (stays.length > MAX_STAYS) throw new Error(`숙박은 한 플랜에 ${MAX_STAYS}개까지 넣을 수 있습니다.`);
+}
+
+/** 가져온 일정으로 새 플랜을 만든다. 플랜 문서와 출처 문서(확인 위치 · 기록)를 한 번에 쓴다 */
+export async function createPlanFromFeed(uid: string, title: string, url: string, merged: MergeResult): Promise<string> {
+  const entries = merged.entries.slice().sort(compareEntries);
+  const stays = merged.stays.slice().sort(compareStays);
+  checkLimits(entries, stays);
+  const ref = doc(plansCol(uid));
+  const data = { title, entries, stays, source: merged.source, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+  checkDocSize(data);
+  const batch = writeBatch(db);
+  batch.set(ref, data);
+  const at = merged.source.importedAt;
+  const sdoc: SourceDoc = { url, checkedAt: at, reach: 'ok', log: withLog([], at, merged.source.version, merged.lines) };
+  batch.set(sourceDoc(uid, ref.id), { ...sdoc, updatedAt: serverTimestamp() });
+  await batch.commit();
+  return ref.id;
+}
+
+/**
+ * 원본의 판을 이 플랜에 합친다(처음 가져오기 · 업데이트 모두). 트랜잭션 안의 최신 값으로 견준다.
+ * url을 주면 확인 위치를 그것으로 둔다(있는 플랜에 처음 가져올 때). 다른 기기가 이미 이 판을 합쳤으면 null.
+ */
+export async function applyFeed(
+  uid: string,
+  planId: string,
+  feed: Feed,
+  mapped: MappedFeed,
+  regionOf: RegionOf,
+  opts: { url?: string; force?: boolean } = {},
+): Promise<MergeResult | null> {
+  const ref = planDoc(uid, planId);
+  const sref = sourceDoc(uid, planId);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const ssnap = await tx.get(sref);
+    if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
+    const data = snap.data();
+    const prev = data.source as PlanSource | undefined;
+    if (prev && !opts.force && prev.planId === feed.id && prev.version >= feed.version) return null;
+    if (prev && prev.planId !== feed.id) throw new Error('이 플랜은 다른 원본 플랜에 이어져 있습니다. 「연결 끊기」 뒤에 가져와 주세요.');
+    const merged = mergeFeed({
+      entries: (data.entries as PlanEntry[] | undefined) ?? [],
+      stays: (data.stays as Stay[] | undefined) ?? [],
+      source: prev,
+      feed,
+      mapped,
+      regionOf,
+      newId,
+      now: new Date().toISOString(),
+    });
+    const entries = merged.entries.slice().sort(compareEntries);
+    const stays = merged.stays.slice().sort(compareStays);
+    checkLimits(entries, stays);
+    checkDocSize({ ...data, entries, stays, source: merged.source });
+    tx.update(ref, { entries, stays, source: merged.source, updatedAt: serverTimestamp() });
+    const old = ssnap.exists() ? (ssnap.data() as SourceDoc) : null;
+    const at = merged.source.importedAt;
+    const sdoc: SourceDoc = { url: opts.url ?? old?.url ?? '', checkedAt: at, reach: 'ok', log: withLog(old?.log, at, feed.version, merged.lines) };
+    tx.set(sref, { ...sdoc, updatedAt: serverTimestamp() });
+    return merged;
+  });
+}
+
+/** 출처 문서(확인 위치 · 마지막 확인 · 기록)를 지켜본다. 없으면 null */
+export function subscribeSourceDoc(uid: string, planId: string, onData: (d: SourceDoc | null) => void, onError: (err: Error) => void) {
+  return onSnapshot(sourceDoc(uid, planId), (s) => onData(s.exists() ? (s.data() as SourceDoc) : null), onError);
+}
+
+/** 확인만 하고 바뀐 것이 없을 때(그대로 · 원본에 닿지 않음): 마지막 확인 때와 결과만 적는다 */
+export function markSourceChecked(uid: string, planId: string, reach: 'ok' | 'gone') {
+  return updateDoc(sourceDoc(uid, planId), { checkedAt: new Date().toISOString(), reach, updatedAt: serverTimestamp() });
+}
+
+/** 출처 연결 끊기: 출처 정보와 일정 · 숙박의 출처 표시만 지우고 일정은 남긴다. 확인 위치 문서도 지운다 */
+export async function detachSource(uid: string, planId: string) {
+  const ref = planDoc(uid, planId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
+    const strip = <T extends { src?: unknown }>(x: T): T => {
+      const y = { ...x };
+      delete y.src;
+      return y;
+    };
+    const data = snap.data();
+    tx.update(ref, {
+      entries: ((data.entries as PlanEntry[] | undefined) ?? []).map(strip),
+      stays: ((data.stays as Stay[] | undefined) ?? []).map(strip),
+      source: deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+    tx.delete(sourceDoc(uid, planId));
+  });
+}
+
+/**
+ * 고르기: 원본도 바뀌고 내가 고친 일정(원본 값으로 · 내 값 그대로), 원본에서 빠진 일정(지우기 · 남겨 두기).
+ * kind는 일정(entry) · 숙박(stay), id는 plans 쪽 id. 고른 것도 가져온 변경 기록에 남긴다.
+ */
+export async function decideSourced(uid: string, planId: string, kind: 'entry' | 'stay', id: string, choice: Choice, regionOf: RegionOf) {
+  const ref = planDoc(uid, planId);
+  const sref = sourceDoc(uid, planId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const ssnap = await tx.get(sref);
+    if (!snap.exists()) throw new Error('플랜을 찾지 못했습니다.');
+    const data = snap.data();
+    let label = '';
+    const at = new Date().toISOString();
+    if (kind === 'entry') {
+      const entries = ((data.entries as PlanEntry[] | undefined) ?? []).slice();
+      const i = entries.findIndex((e) => e.id === id);
+      if (i < 0) throw new Error('그 일정을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
+      label = entryLabel(entries[i]);
+      const next = decideEntry(entries[i], choice, regionOf);
+      if (next) entries[i] = next;
+      else entries.splice(i, 1);
+      const sorted = entries.sort(compareEntries);
+      checkDocSize({ ...data, entries: sorted });
+      tx.update(ref, { entries: sorted, updatedAt: serverTimestamp() });
+    } else {
+      const stays = ((data.stays as Stay[] | undefined) ?? []).slice();
+      const i = stays.findIndex((s) => s.id === id);
+      if (i < 0) throw new Error('그 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
+      label = stayLabel(stays[i]);
+      const next = decideStay(stays[i], choice);
+      if (next) stays[i] = next;
+      else stays.splice(i, 1);
+      const sorted = stays.sort(compareStays);
+      checkDocSize({ ...data, stays: sorted });
+      tx.update(ref, { stays: sorted, updatedAt: serverTimestamp() });
+    }
+    if (ssnap.exists()) {
+      const old = ssnap.data() as SourceDoc;
+      const v = (data.source as PlanSource | undefined)?.version ?? 0;
+      tx.update(sref, { log: withLog(old.log, at, v, [`고름 · ${label}: ${CHOICE_LABEL[choice]}`]), updatedAt: serverTimestamp() });
+    }
   });
 }
 

@@ -15,6 +15,8 @@ import { PlanScreenSettings } from './components/SettingsParts';
 import { useLayer } from './services/layers';
 import { SettingsPage } from './components/SettingsPage';
 import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
+import { loadJapaneseFont } from './services/fonts';
+import { isJapanRegion } from './constants/regions';
 import { compareEntries, defaultPlan, type EntryRow } from './types/plan';
 import {
   SEOUL_CODE, YEARS, matchesSel, parseSel, selId, selLabel, type ViewSel,
@@ -110,6 +112,10 @@ export default function App() {
         .sort(compareEntries),
     [plans],
   );
+  // 일본 일정(또는 다른 곳에서 가져온 플랜)이 있으면 일본어 글꼴을 붙인다. 일본 한자가 네모로 보이지 않게
+  useEffect(() => {
+    if (plans.some((p) => p.source || p.entries.some((e) => isJapanRegion(e.regionCode)))) loadJapaneseFont();
+  }, [plans]);
   /** 보고 있는 플랜(플랜 화면일 때만) */
   const currentPlan = user && route.page === 'plan' ? plans.find((p) => p.id === route.planId) : undefined;
   const visible = useMemo(() => rows.filter((r) => matchesSel(r, route.sel)), [rows, route.sel]);

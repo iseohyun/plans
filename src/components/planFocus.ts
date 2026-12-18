@@ -1,4 +1,4 @@
-import { provinceShort, seoulGuName } from '../constants/regions';
+import { japanPrefShort, provinceShort, seoulGuName } from '../constants/regions';
 import { hasPoint, type PlanEntry, type Stay } from '../types/plan';
 
 /**
@@ -17,14 +17,14 @@ export const sameFocus = (a: Focus, b: Focus) =>
 
 /**
  * 타임라인에 적는 지역 이름: 「경기」처럼 넓지 않게, 누구나 아는 동네 이름으로.
- * ① 사람이 정한 area → ② 국외는 나라 → ③ 서울은 자치구(종로 · 서초) →
+ * ① 사람이 정한 area → ② 국외는 나라(일본은 도도부현: 후쿠오카 · 도쿄) → ③ 서울은 자치구(종로 · 서초) →
  * ④ 그 밖은 주소의 동 · 읍 · 면(서현1동 → 서현, 영통동 → 영통) → ⑤ 구(영통구 → 영통) → ⑥ 시 · 군(경주시 → 경주) → ⑦ 시도.
  * 위치도 주소도 없으면 null(앞 일정의 지역을 따른다).
  */
 export function areaOf(e: PlanEntry): string | null {
   const own = e.area?.trim();
   if (own) return own;
-  if (e.scope === 'overseas') return e.country || '국외';
+  if (e.scope === 'overseas') return japanPrefShort(e.regionCode) || e.country || '국외';
   const gu = seoulGuName(e.sigunguCode);
   if (gu) return gu.replace(/구$/, '');
   // Nominatim 주소(「서현동, 분당구, 성남시, 경기도, …」)나 사람이 적은 주소(「경기도 성남시 분당구 …」) 모두

@@ -1,21 +1,24 @@
-import { loadGeo, polygonsOf, PROVINCES_GEO, SEOUL_GU_GEO, type GeoFeature } from './geo';
+import { JAPAN_PREFS_GEO, loadGeo, pickFeature, PROVINCES_GEO, SEOUL_GU_GEO } from './geo';
 import { SEOUL_GU } from '../constants/regions';
 import type { Scope } from '../types/plan';
 
 /**
- * 좌표로 국내 / 국외와 시도 · 서울 자치구를 정한다. 차례는 이렇다.
- * 1. 검색 결과가 알려 준 나라 코드가 kr이 아니면 국외.
+ * 좌표로 국내 / 국외와 시도 · 서울 자치구(일본이면 도도부현)를 정한다. 차례는 이렇다.
+ * 1. 검색 결과가 알려 준 나라 코드가 kr이 아니면 국외. jp이면 일본 경계 자료로 도도부현까지 정한다.
  * 2. 검색 결과의 행정구역 이름(「제주특별자치도」, 「용산구」 …)이 있으면 그것으로 정한다.
  * 3. 경계 자료에 없는 먼 섬(ISLANDS)이면 그 섬의 시도.
  * 4. 경계 자료 안에서 점이 든 구역(점-다각형 판정).
  * 5. 해안선을 단순화한 자료라 바닷가 점이 구역 밖에 떨어지면 가장 가까운 구역. 단 나라 코드 없이(지도에서 직접 찍음)
- *    가장 가까운 경계에서 NEAR_DEG보다 멀면 국외로 본다.
+ *    가장 가까운 경계에서 NEAR_DEG보다 멀면 국내가 아니다. 그때 일본 경계 자료 안(또는 NEAR_DEG 안)이면 일본, 아니면 국외.
  * 지도에서 찍은 좌표로 주소를 되묻지는 않는다(개인정보를 바깥 서버로 보내지 않기 위해).
  */
 export interface RegionInfo {
   scope: Scope;
+  /** 국내는 시도 코드(11), 일본은 jp를 붙인 도도부현 코드(jp40) */
   regionCode?: string;
   sigunguCode?: string;
+  /** 경계 자료로 나라를 알았을 때 그 이름(일본). 검색 결과의 나라 이름이 있으면 그쪽을 쓴다 */
+  country?: string;
 }
 
 export interface LookupHints {
@@ -25,7 +28,7 @@ export interface LookupHints {
   adminNames?: string[];
 }
 
-/** 약 25km. 이보다 멀리 바다에 찍힌 점은(나라 코드가 없으면) 국외로 본다. */
+/** 약 25km. 이보다 멀리 바다에 찍힌 점은(나라 코드가 없으면) 그 나라로 보지 않는다. */
 const NEAR_DEG = 0.25;
 
 /**
@@ -49,58 +52,35 @@ const ISLANDS: { name: string; code: string; bbox: [number, number, number, numb
   { name: '추자도', code: '39', bbox: [126.22, 33.90, 126.38, 34.00] },
 ];
 
-function inRing(x: number, y: number, ring: number[][]) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-function contains(f: GeoFeature, x: number, y: number) {
-  const [x0, y0, x1, y1] = f.properties.bbox;
-  if (x < x0 || x > x1 || y < y0 || y > y1) return false;
-  return polygonsOf(f).some((poly) => inRing(x, y, poly[0]) && !poly.slice(1).some((hole) => inRing(x, y, hole)));
-}
-
-/** 점에서 구역 경계의 가장 가까운 꼭짓점까지 거리(도 단위, 경도는 위도에 맞춰 줄임) */
-function distanceTo(f: GeoFeature, x: number, y: number) {
-  const k = Math.cos((y * Math.PI) / 180);
-  let best = Infinity;
-  for (const poly of polygonsOf(f)) {
-    for (const [px, py] of poly[0]) {
-      const d = ((px - x) * k) ** 2 + (py - y) ** 2;
-      if (d < best) best = d;
-    }
-  }
-  return Math.sqrt(best);
-}
-
-function pick(features: GeoFeature[], x: number, y: number): { code: string; distance: number } | null {
-  const hit = features.find((f) => contains(f, x, y));
-  if (hit) return { code: hit.properties.kostatCode, distance: 0 };
-  let best: { code: string; distance: number } | null = null;
-  for (const f of features) {
-    const d = distanceTo(f, x, y);
-    if (!best || d < best.distance) best = { code: f.properties.kostatCode, distance: d };
-  }
-  return best;
-}
-
 async function withSeoulGu(regionCode: string, lat: number, lng: number, names: string[]): Promise<RegionInfo> {
   const info: RegionInfo = { scope: 'domestic', regionCode };
   if (regionCode !== '11') return info;
   const byName = names.map((n) => GU_BY_NAME.get(n)).find(Boolean);
-  const gu = byName ? { code: byName } : pick(await loadGeo(SEOUL_GU_GEO), lng, lat);
+  const gu = byName ? { code: byName } : pickFeature(await loadGeo(SEOUL_GU_GEO), lng, lat);
   if (gu) info.sigunguCode = gu.code;
   return info;
+}
+
+/**
+ * 일본 도도부현. near면 경계에서 NEAR_DEG 안일 때만(지도에서 찍은 점), 아니면(검색이 일본이라고 알려 줌) 가장 가까운 현.
+ * 일본 경계 자료를 받지 못하면 현 없이 둔다(일정 저장을 막지 않는다. 다음에 고쳐 저장할 때 다시 정한다).
+ */
+async function japanRegion(lat: number, lng: number, near: boolean): Promise<RegionInfo | null> {
+  let pref;
+  try {
+    pref = pickFeature(await loadGeo(JAPAN_PREFS_GEO), lng, lat);
+  } catch (err) {
+    console.error('[plans] 일본 경계 자료 읽기 실패', err);
+    return null;
+  }
+  if (!pref || (near && pref.distance > NEAR_DEG)) return null;
+  return { scope: 'overseas', regionCode: pref.code, country: '일본' };
 }
 
 export async function lookupRegion(lat: number, lng: number, hints: LookupHints = {}): Promise<RegionInfo> {
   const { countryCode } = hints;
   const names = hints.adminNames ?? [];
+  if (countryCode === 'jp') return (await japanRegion(lat, lng, false)) ?? { scope: 'overseas' };
   if (countryCode && countryCode !== 'kr') return { scope: 'overseas' };
 
   const byName = names.map((n) => PROVINCE_BY_NAME.get(n)).find(Boolean);
@@ -109,7 +89,7 @@ export async function lookupRegion(lat: number, lng: number, hints: LookupHints 
   const island = ISLANDS.find(({ bbox: [x0, y0, x1, y1] }) => lng >= x0 && lng <= x1 && lat >= y0 && lat <= y1);
   if (island) return { scope: 'domestic', regionCode: island.code };
 
-  const province = pick(await loadGeo(PROVINCES_GEO), lng, lat);
-  if (!province || (!countryCode && province.distance > NEAR_DEG)) return { scope: 'overseas' };
+  const province = pickFeature(await loadGeo(PROVINCES_GEO), lng, lat);
+  if (!province || (!countryCode && province.distance > NEAR_DEG)) return (await japanRegion(lat, lng, true)) ?? { scope: 'overseas' };
   return withSeoulGu(province.code, lat, lng, names);
 }

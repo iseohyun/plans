@@ -103,6 +103,9 @@
 .trText { display: inline-flex; flex-direction: column; min-width: 0; }
 .trRoute { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trVehicle { font-weight: 400; font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+/* 메모가 있는 일정: 이름 아래 줄에 메모 첫 줄(흐리게) */
+.title.withMemo { display: flex; flex-direction: column; line-height: 1.25; }
+.memoLine { font-size: 0.76rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 일정 사이 이동 요약: 시각 자리에 걸린 시간, 내역 자리에 수단. 흐리고 작게 */
 .moveRow { pointer-events: none; }
 .moveLine { flex: 0 0 22px; border-top: 1px dashed var(--line); margin-right: 8px; }

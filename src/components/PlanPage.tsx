@@ -4,9 +4,10 @@ import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeS
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
 import { MoveSheet } from './MoveSheet';
 import type { GeoResult } from '../services/geocode';
-import { MEAL_LABEL, hasPoint, mealAt, type ActualTrack, type ActualVisit, type EntryInput, type Plan, type PlanEntry, type Stay } from '../types/plan';
-import { PROVINCES_GEO } from '../services/geo';
-import { EntryForm, emptyDraft, resolveRegion, type Draft } from './EntryForm';
+import { MEAL_LABEL, hasPoint, mealAt, type ActualTrack, type ActualVisit, type Plan, type PlanEntry, type Stay } from '../types/plan';
+import { JAPAN_GEO_CREDIT, JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
+import { isJapanRegion } from '../constants/regions';
+import { EntryForm, draftFrom, emptyDraft, entryInputFrom, resolveRegion, type Draft } from './EntryForm';
 import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
 import { StayView } from './StayView';
@@ -14,20 +15,25 @@ import { TransportForm, emptyTransport, transportDraftFrom, transportInputFrom, 
 import { TransportView } from './TransportView';
 import { StayForm, emptyStay, stayDraftFrom, stayInputFrom, type StayDraft } from './StayForm';
 import { PlanTimeline } from './PlanTimeline';
+import { FeedImport } from './FeedImport';
+import { SourceBar } from './SourceBar';
 import { RegionMap, type RouteStop } from './RegionMap';
 import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
 import remote from './RegionMap.module.css';
 
+/** 행정경계 지도에 그리는 일정: 국내와 일본(도도부현을 아는 것). 그 밖의 국외는 거리 지도에서만 */
+const onRegionMap = (e: PlanEntry) => e.scope === 'domestic' || isJapanRegion(e.regionCode);
+
 /**
- * 행정경계 지도에 그릴 이동 경로: 국내 약속(이어진 일정은 한 약속)을 차례대로.
+ * 행정경계 지도에 그릴 이동 경로: 국내 · 일본 약속(이어진 일정은 한 약속)을 차례대로.
  * 번호는 거리 지도와 같게 모든 약속 중의 차례, 글은 장소 이름(없으면 일정 이름)만. 날짜는 지도 위 줄에 보인다.
  */
 function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]>): RouteStop[] {
   const out: RouteStop[] = stopsOf(entries)
     .map((s, i) => ({ s, n: i + 1 }))
-    .filter(({ s }) => hasPoint(s.root) && s.root.scope === 'domestic')
+    .filter(({ s }) => hasPoint(s.root) && onRegionMap(s.root))
     .map(({ s, n }) => {
       const e = s.root;
       const where = (e.place || e.name).trim();
@@ -120,6 +126,8 @@ function NewPlan({ uid, onCreated }: { uid: string; onCreated: (id: string) => v
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 다른 곳(회사 관리 앱 등)의 읽기 주소로 일정을 복사해 만들기 */
+  const [importing, setImporting] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -152,30 +160,17 @@ function NewPlan({ uid, onCreated }: { uid: string; onCreated: (id: string) => v
         <p className={page.muted}>만든 뒤 그 플랜에 일정(날짜 · 시간 · 위치 · 이름)을 넣습니다.</p>
         <div className={page.row}>
           <button className={page.btnPrimary} disabled={busy}>{busy ? '만드는 중…' : '만들기'}</button>
+          {!importing && (
+            <button type="button" className={page.btn} onClick={() => setImporting(true)} title="회사 관리 앱 같은 곳의 읽기 주소로 일정을 복사해 만들기">
+              다른 곳 일정 가져오기
+            </button>
+          )}
           {error && <span className={page.error}>{error}</span>}
         </div>
       </form>
+      {importing && <FeedImport uid={uid} target="new" onDone={onCreated} onClose={() => setImporting(false)} />}
     </div>
   );
-}
-
-const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
-
-function draftFrom(e: PlanEntry): Draft {
-  return {
-    name: e.name,
-    date: e.date,
-    time: e.time ?? '',
-    place: e.place ?? '',
-    area: e.area ?? '',
-    meal: e.meal ?? '',
-    moveMin: e.move?.min != null ? String(e.move.min) : '',
-    moveBy: e.move?.by ?? '',
-    address: e.address ?? '',
-    point: hasPoint(e) ? { lat: e.lat, lng: e.lng } : null,
-    country: e.country,
-    region: hasPoint(e) && e.scope ? { scope: e.scope, regionCode: e.regionCode, sigunguCode: e.sigunguCode } : undefined,
-  };
 }
 
 type MapMode = 'street' | 'region';
@@ -206,6 +201,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
   const [step, setStep] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 편집 모드의 「+ 가져오기」 상자(다른 곳 일정을 이 플랜에 복사) */
+  const [importOpen, setImportOpen] = useState(false);
   /** 실제 동선(위치 기록)과 계획을 맞춰 본 결과. 계획은 바꾸지 않고 화면에만 겹친다 */
   const actualMatch = useMemo(
     () => (plan.actual ? matchActual(plan.entries, plan.stays, plan.actual) : null),
@@ -387,7 +384,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
     if (!confirm(`「${plan.title}」 플랜과 일정 ${plan.entries.length}개를 모두 지울까요? 되돌릴 수 없습니다.`)) return;
     onBack();
     try {
-      await deletePlan(uid, plan.id);
+      await deletePlan(uid, plan.id, !!plan.source);
     } catch (err) {
       console.error('[plans] 플랜 지우기 실패', err);
       alert(`플랜을 지우지 못했습니다: ${describeError(err)}`);
@@ -486,28 +483,10 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
     setError(null);
     if (!draft.date) return setError('날짜를 골라 주세요.');
     if (!draft.name.trim()) return setError('이름을 적어 주세요.');
+    if (draft.end && !draft.time) return setError('끝 시각을 넣으려면 시작 시각도 적어 주세요.');
     setBusy(true);
     try {
-      const p = draft.point;
-      const region = await resolveRegion(draft);
-      const input: EntryInput = {
-        name: draft.name.trim(),
-        date: draft.date,
-        time: draft.time || undefined,
-        place: draft.place.trim() || undefined,
-        area: draft.area.trim() || undefined,
-        meal: draft.meal || undefined,
-        move: draft.moveMin.trim() || draft.moveBy.trim()
-          ? { ...(draft.moveMin.trim() ? { min: Number(draft.moveMin) } : {}), ...(draft.moveBy.trim() ? { by: draft.moveBy.trim() } : {}) }
-          : undefined,
-        address: draft.address.trim() || undefined,
-        lat: p ? round6(p.lat) : undefined,
-        lng: p ? round6(p.lng) : undefined,
-        scope: region?.scope,
-        regionCode: region?.regionCode,
-        sigunguCode: region?.sigunguCode,
-        country: region?.scope === 'overseas' ? draft.country || undefined : undefined,
-      };
+      const input = entryInputFrom(draft, await resolveRegion(draft));
       await saveEntry(uid, plan.id, input, editingId ?? undefined);
       // 고친 뒤에는 상자를 닫고, 새로 넣은 뒤에는 같은 날짜로 다음 일정을 받는다.
       if (editingId) closeForm();
@@ -690,8 +669,10 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
     const counts: Record<string, number> = {};
     for (const e of plan.entries) if (e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
     const marked = plan.entries.filter((e) => inFocus(e, focus) && e.regionCode).map((e) => e.regionCode!);
-    const overseas = plan.entries.filter((e) => e.scope === 'overseas').length;
+    const overseas = plan.entries.filter((e) => e.scope === 'overseas' && !onRegionMap(e)).length;
     const route = routeOf(plan.entries, focus, actualView ? undefined : legs);
+    // 일본 약속이 있으면 일본 도도부현과 들른 현의 시정촌 경계를 함께 그린다
+    const jpPrefs = [...new Set(route.flatMap((r) => (isJapanRegion(r.regionCode) ? [r.regionCode!] : [])))].sort();
     // 지도 리모컨에 더하는 단추: 손바닥(켜져 있을 때만 끌기 · 확대), 지도 바꾸기, 크게 보기
     const handBtn = (
       <button className={`${remote.ctl} ${mapMove ? remote.ctlOn : ''}`} onClick={() => setMapMove((v) => !v)}
@@ -756,7 +737,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
         ) : (
           <div className={styles.regionWrap}>
             <RegionMap
-              geoUrl={PROVINCES_GEO}
+              geoUrl={jpPrefs.length ? [PROVINCES_GEO, JAPAN_PREFS_GEO] : PROVINCES_GEO}
+              detailUrls={jpPrefs.map(japanMunisGeo)}
               counts={counts}
               marked={marked}
               route={route}
@@ -772,6 +754,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
             />
             {formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
             {overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
+            {jpPrefs.length > 0 && <p className={styles.mapNote}>일본 경계 {JAPAN_GEO_CREDIT}</p>}
           </div>
         )}
       </div>
@@ -793,6 +776,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
         onSubmit={submit}
         onClose={closeForm}
         onRemove={editingEntry ? () => remove(editingEntry) : undefined}
+        sourced={!!editingEntry?.src}
       />
     </div>
   ) : null;
@@ -863,6 +847,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
         </div>
       )}
       {error && !formOpen && <p className={page.error}>{error}</p>}
+      {/* 다른 곳에서 복사해 온 플랜: 출처 · 확인 · 고르기 · 기록. 열 때 저절로 한 번 확인한다 */}
+      {plan.source && <SourceBar uid={uid} plan={plan} editMode={editMode} />}
 
       <section className={styles.timeline} aria-label="타임라인">
         {/* 제목 글 · 지도 숨기기 없이 바로 타임라인. 편집 모드에서만 오른쪽에 + (새 일정) */}
@@ -880,6 +866,13 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
             {plan.actual && (
               <button className={`${page.btn} ${styles.smallBtn}`} onClick={dropActual} disabled={actualBusy} title="실제 동선 빼기(계획은 그대로)">
                 실제 동선 빼기
+              </button>
+            )}
+            {/* 다른 곳(회사 관리 앱 등)의 일정을 이 플랜에 복사. 이미 출처가 있으면 출처 줄의 「확인」으로 */}
+            {!plan.source && (
+              <button className={`${page.btn} ${styles.smallBtn} ${importOpen ? styles.iconOn : ''}`} onClick={() => setImportOpen((v) => !v)}
+                title="다른 곳 일정 가져오기(읽기 주소)" aria-pressed={importOpen}>
+                + 가져오기
               </button>
             )}
             <button
@@ -901,6 +894,9 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
             </button>
             </div>
           </div>
+        )}
+        {editMode && importOpen && !plan.source && (
+          <FeedImport uid={uid} target={{ planId: plan.id }} onDone={() => setImportOpen(false)} onClose={() => setImportOpen(false)} />
         )}
         <PlanTimeline
           entries={timelineEntries}

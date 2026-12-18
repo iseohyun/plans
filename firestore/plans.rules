@@ -7,7 +7,11 @@
 // - 플랜 하나가 문서 하나다: plans/{uid}/plans/{planId} = { title, entries: [일정…], stays?: [숙박 예약…], createdAt, updatedAt }
 //   숙박(stays의 원소) = { id, name, address?, checkIn, checkOut, 가격 · 예약번호 · 예약자 연락처 … } (src/types/plan.ts의 Stay)
 //   실제 동선(actual) = { source, from, to, importedAt, days: [하루 기록…], visits: [머문 곳…] } (src/types/plan.ts의 ActualTrack). 계획과 따로 둔다
-//   일정(entries의 원소) = { id, name, date, time?, address?, lat?, lng?, scope?, regionCode?, sigunguCode?, country? }
+//   일정(entries의 원소) = { id, name, date, time?, end?, memo?, address?, lat?, lng?, scope?, regionCode?, sigunguCode?, country?, src? }
+//   출처(source) = { host, planId, code?, title?, status?, version, changedAt?, importedAt, seen: [원본 번호…] } (src/types/plan.ts의 PlanSource).
+//     다른 곳(회사 관리 앱 등)에서 복사해 온 플랜만 있다. 일정 · 숙박의 src는 그 항목의 원본 번호와 지문
+// - 출처의 확인 위치(토큰이 든 읽기 주소)는 비밀 값이라 플랜 문서에 두지 않고 plans/{uid}/sources/{planId}에 따로 둔다
+//   = { url, checkedAt?, reach?: 'ok' | 'gone', log?: [가져온 변경 기록…] (100개까지), updatedAt }. 본인만 읽고 쓴다
 // - 본인 uid의 경로만 읽고 쓸 수 있다(request.auth.uid == uid).
 // - 그중에서도 관리자 명부(admins)에 있는 계정만 허용한다. Google 계정만 있으면 누구나 로그인할 수 있으므로,
 //   다른 사람이 이 프로젝트에 자기 데이터를 쌓지 못하게 막는다.
@@ -17,11 +21,23 @@
     match /plans/{uid}/plans/{planId} {
       allow read, delete: if request.auth != null && request.auth.uid == uid && isAdmin();
       allow create, update: if request.auth != null && request.auth.uid == uid && isAdmin()
-        && request.resource.data.keys().hasOnly(['title', 'entries', 'stays', 'actual', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['title', 'entries', 'stays', 'actual', 'source', 'createdAt', 'updatedAt'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
         && request.resource.data.entries is list && request.resource.data.entries.size() <= 500
         && (!('stays' in request.resource.data)
             || (request.resource.data.stays is list && request.resource.data.stays.size() <= 100))
-        && (!('actual' in request.resource.data) || request.resource.data.actual is map);
+        && (!('actual' in request.resource.data) || request.resource.data.actual is map)
+        && (!('source' in request.resource.data) || request.resource.data.source is map);
+    }
+
+    match /plans/{uid}/sources/{planId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid && isAdmin();
+      allow create, update: if request.auth != null && request.auth.uid == uid && isAdmin()
+        && request.resource.data.keys().hasOnly(['url', 'checkedAt', 'reach', 'log', 'updatedAt'])
+        && request.resource.data.url is string && request.resource.data.url.size() <= 1000
+        && (request.resource.data.url == '' || request.resource.data.url.matches('https://.+'))
+        && (!('reach' in request.resource.data) || request.resource.data.reach in ['ok', 'gone'])
+        && (!('log' in request.resource.data)
+            || (request.resource.data.log is list && request.resource.data.log.size() <= 100));
     }

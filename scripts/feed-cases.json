@@ -1,0 +1,226 @@
+{
+  "about": "다른 곳 일정 가져오기(services/feedMap.ts · feedMerge.ts) 시험 자료. 지어낸 플랜 · 장소만 쓴다. 돌리기: node scripts/feed-test.mjs. myLore 같은 다른 프로그램도 같은 규칙을 맞출 때 이 자료를 쓸 수 있다.",
+  "ops": {
+    "feed": "item(번호)+set · item+remove · add(항목) · place(키)+set · day(일차)+set · flight(차례)+set",
+    "user": "edit(출처 번호)+set · editTransport+set · delete · addOwn(일정) · decide+choice(theirs · mine · remove · keep)",
+    "check": "src(출처 번호) 또는 name(이름) · has(칸 값) · transport(교통편 칸 값) · lacks(없어야 할 칸) · pend · gone · absent · noSrc"
+  },
+  "feeds": {
+    "v1": {
+      "source": "admin.example.test",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "code": "ZZTEST",
+      "title": "시험 일정",
+      "group_name": "시험 일행",
+      "start_date": "2027-03-02",
+      "end_date": "2027-03-05",
+      "pax": 2,
+      "status": "confirmed",
+      "version": 1,
+      "changed_at": "2026-12-18T10:00:00+09:00",
+      "itinerary": {
+        "dates": ["2027-03-02", "2027-03-03", "2027-03-04", "2027-03-05"],
+        "places": {
+          "apt1": { "name": "가나 공항", "ja": "カナ空港", "lat": 35.1, "lon": 135.1 },
+          "apt2": { "name": "인천공항", "ja": "仁川空港", "lat": 37.4602, "lon": 126.4407 },
+          "sight1": { "name": "다라 사원", "ja": "ダラ寺", "lat": 35.0123456789, "lon": 135.7654321, "addr": "가상시 다라구 1-2" },
+          "rest1": { "name": "", "ja": "マバ食堂", "lat": 35.02, "lon": 135.76 },
+          "hotel1": { "name": "사아 호텔", "ja": "サアホテル", "lat": 35.03, "lon": 135.77, "tel": "+81-00-0000-0001", "hotel": true },
+          "hotel2": { "name": "자차 료칸", "ja": "ジャチャ旅館", "lat": 35.2, "lon": 135.9, "hotel": true, "tbd": "방 배정 미정" },
+          "meet1": { "name": "인천공항 1터미널 3층", "lat": 37.4483, "lon": 126.451, "offmap": true }
+        },
+        "items": [
+          { "id": 1, "d": 1, "s": "07:30", "kind": "meet", "title": "집합", "place": "meet1", "note": "여권 지참" },
+          { "id": 2, "d": 1, "s": "09:30", "e": "11:40", "kind": "flight", "title": "인천 → 가나", "from": "apt2", "to": "apt1" },
+          { "id": 3, "d": 1, "s": "12:30", "e": "13:40", "kind": "move", "title": "전용 버스", "from": "apt1", "to": "sight1", "km": 48, "min": 70 },
+          { "id": 4, "d": 1, "s": "14:00", "e": "15:30", "kind": "visit", "title": "다라 사원", "place": "sight1" },
+          { "id": 5, "d": 1, "s": "18:00", "kind": "meal", "meal": "석식", "title": "석식 · 현지식", "place": "rest1" },
+          { "id": 6, "d": 2, "s": "09:00", "e": "17:00", "kind": "free", "title": "자유 일정" },
+          { "id": 7, "d": 2, "s": "08:00", "kind": "task", "title": "인원 점검" },
+          { "id": 8, "d": 4, "s": "10:00", "e": "11:00", "kind": "move", "title": "", "from": "hotel2", "to": "apt1", "via": "sight1" },
+          { "id": 9, "d": 4, "s": "13:00", "e": "15:10", "kind": "flight", "title": "가나 → 인천", "from": "apt1", "to": "apt2" },
+          { "id": 10, "d": 9, "s": "10:00", "kind": "visit", "title": "날짜 없는 일정" }
+        ],
+        "days": [
+          { "d": 1, "hotel": "hotel1", "meals": ["", "", "현지식"], "summary": "도착 · 관광" },
+          { "d": 2, "hotel": "hotel1" },
+          { "d": 3, "hotel": "hotel2" },
+          { "d": 4, "hotel": null }
+        ],
+        "flights": [
+          { "airline": "가상항공", "no": "ZZ101", "from": "ICN", "to": "KNA", "date": "2027-03-02", "dep": "09:30", "arr": "11:40", "team": "A팀" },
+          { "airline": "가상항공", "no": "ZZ102", "from": "KNA", "to": "ICN", "date": "2027-03-05", "dep": "13:00", "arr": "15:10" }
+        ],
+        "meeting": { "date": "2027-03-02", "time": "07:30", "place": "인천공항", "confirmed": true }
+      }
+    },
+    "v2": {
+      "from": "v1",
+      "version": 2,
+      "ops": [
+        { "item": 1, "set": { "s": "07:00" } },
+        { "item": 3, "set": { "km": 50 } },
+        { "item": 4, "set": { "s": "14:30" } },
+        { "item": 5, "set": { "title": "석식 · 샤브샤브" } },
+        { "item": 6, "set": { "e": "16:00" } },
+        { "item": 7, "remove": true },
+        { "item": 9, "set": { "e": "15:30" } },
+        { "add": { "id": 11, "d": 2, "s": "19:00", "kind": "meal", "meal": "석식", "title": "석식", "place": "rest1" } },
+        { "place": "hotel1", "set": { "tel": "+81-00-0000-0002" } }
+      ]
+    },
+    "v3": {
+      "from": "v2",
+      "version": 3,
+      "ops": [
+        { "item": 5, "set": { "title": "석식 · 현지식" } },
+        { "place": "sight1", "set": { "lat": 35.0125, "lon": 135.7655 } },
+        { "item": 10, "set": { "d": 3 } },
+        { "item": 2, "remove": true },
+        { "item": 8, "remove": true },
+        { "day": 3, "set": { "hotel": "hotel1" } }
+      ]
+    },
+    "v4": {
+      "from": "v3",
+      "version": 4,
+      "ops": [
+        { "add": { "id": 8, "d": 4, "s": "10:00", "e": "11:00", "kind": "move", "title": "", "from": "hotel2", "to": "apt1", "via": "sight1" } },
+        { "add": { "id": 2, "d": 1, "s": "09:30", "e": "11:40", "kind": "flight", "title": "인천 → 가나", "from": "apt2", "to": "apt1" } }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "처음 가져오기: 칸 맞춤",
+      "steps": [
+        {
+          "feed": "v1",
+          "expect": {
+            "entries": 9,
+            "stays": 2,
+            "warnings": 1,
+            "lines": ["처음 가져옴"],
+            "check": [
+              { "src": "1", "has": { "name": "집합", "date": "2027-03-02", "time": "07:30", "place": "인천공항 1터미널 3층", "memo": "여권 지참" }, "lacks": ["lat", "lng", "end", "transport"] },
+              { "src": "2", "has": { "name": "인천공항 → 가나 공항 · 가상항공 ZZ101", "time": "09:30" }, "transport": { "kind": "flight", "carrier": "가상항공", "number": "ZZ101", "from": "인천공항", "to": "가나 공항", "arriveTime": "11:40", "memo": "팀: A팀" } },
+              { "src": "3", "transport": { "kind": "bus", "carrier": "전용 버스", "from": "가나 공항", "to": "다라 사원", "arriveTime": "13:40", "memo": "약 48km · 1시간 10분" } },
+              { "src": "4", "has": { "name": "다라 사원", "time": "14:00", "end": "15:30", "address": "가상시 다라구 1-2", "lat": 35.012346, "lng": 135.765432, "scope": "overseas" }, "lacks": ["place", "memo"] },
+              { "src": "5", "has": { "name": "석식 · 현지식", "place": "マバ食堂", "meal": "dinner" }, "lacks": ["address", "end"] },
+              { "src": "7", "has": { "name": "인원 점검", "time": "08:00" } },
+              { "src": "8", "has": { "name": "자차 료칸 → 가나 공항 · 버스" }, "transport": { "kind": "bus", "from": "자차 료칸", "to": "가나 공항", "via": [{ "place": "다라 사원" }], "arriveTime": "11:00", "memo": "장소 미정: 방 배정 미정" } },
+              { "src": "9", "transport": { "kind": "flight", "number": "ZZ102", "arriveTime": "15:10" } },
+              { "src": "10", "absent": true },
+              { "src": "h:hotel1@2027-03-02", "has": { "name": "사아 호텔", "checkIn": "2027-03-02", "checkOut": "2027-03-04", "phone": "+81-00-0000-0001", "address": "サアホテル" } },
+              { "src": "h:hotel2@2027-03-04", "has": { "name": "자차 료칸", "checkIn": "2027-03-04", "checkOut": "2027-03-05" } }
+            ]
+          }
+        },
+        { "roundTrip": true }
+      ]
+    },
+    {
+      "name": "업데이트: 자동 반영 · 고르기 · 빠짐 · 되살리지 않음",
+      "steps": [
+        { "feed": "v1" },
+        {
+          "user": [
+            { "edit": "1", "set": { "time": "07:00" } },
+            { "edit": "5", "set": { "memo": "예약 확인" } },
+            { "editTransport": "3", "set": { "ticketNo": "T-1" } },
+            { "delete": "6" },
+            { "addOwn": { "name": "개인 쇼핑", "date": "2027-03-03", "time": "20:00" } },
+            { "editTransport": "9", "set": { "number": "ZZ112" } },
+            { "edit": "h:hotel1@2027-03-02", "set": { "bookingNo": "B-1" } },
+            { "edit": "4", "set": { "area": "다라" } }
+          ]
+        },
+        {
+          "feed": "v2",
+          "expect": {
+            "counts": { "added": 1, "changed": 3, "pending": 2, "gone": 1, "back": 0 },
+            "entries": 10,
+            "stays": 2,
+            "lines": ["추가 ·", "바뀜 ·", "고르기 ·", "빠짐 ·"],
+            "check": [
+              { "src": "1", "has": { "time": "07:00" }, "pend": false },
+              { "src": "3", "transport": { "ticketNo": "T-1", "memo": "약 50km · 1시간 10분" }, "pend": false },
+              { "src": "4", "has": { "time": "14:30", "area": "다라" }, "pend": false },
+              { "src": "5", "has": { "name": "석식 · 현지식", "memo": "예약 확인" }, "pend": true },
+              { "src": "6", "absent": true },
+              { "src": "7", "gone": true },
+              { "src": "9", "transport": { "number": "ZZ112", "arriveTime": "15:10" }, "pend": true },
+              { "src": "11", "has": { "name": "석식", "date": "2027-03-03", "meal": "dinner" } },
+              { "name": "개인 쇼핑", "noSrc": true },
+              { "src": "h:hotel1@2027-03-02", "has": { "phone": "+81-00-0000-0002", "bookingNo": "B-1" }, "pend": false }
+            ]
+          }
+        },
+        {
+          "user": [
+            { "decide": "9", "choice": "mine" },
+            { "decide": "7", "choice": "keep" }
+          ],
+          "expect": {
+            "entries": 10,
+            "check": [
+              { "src": "9", "transport": { "number": "ZZ112", "arriveTime": "15:10" }, "pend": false },
+              { "name": "인원 점검", "noSrc": true }
+            ]
+          }
+        },
+        {
+          "feed": "v3",
+          "expect": {
+            "counts": { "added": 1, "changed": 2, "pending": 0, "gone": 3, "back": 0 },
+            "entries": 11,
+            "stays": 2,
+            "check": [
+              { "src": "5", "has": { "name": "석식 · 현지식", "memo": "예약 확인" }, "pend": false },
+              { "src": "4", "has": { "lat": 35.0125, "lng": 135.7655, "time": "14:30", "area": "다라" } },
+              { "src": "3", "transport": { "ticketNo": "T-1", "memo": "약 50km · 1시간 10분" }, "pend": false },
+              { "src": "10", "has": { "name": "날짜 없는 일정", "date": "2027-03-04" } },
+              { "src": "2", "gone": true },
+              { "src": "8", "gone": true },
+              { "src": "h:hotel1@2027-03-02", "has": { "checkOut": "2027-03-05", "bookingNo": "B-1" } },
+              { "src": "h:hotel2@2027-03-04", "gone": true }
+            ]
+          }
+        },
+        {
+          "user": [{ "decide": "2", "choice": "remove" }],
+          "expect": { "entries": 10, "check": [{ "src": "2", "absent": true }] }
+        },
+        {
+          "feed": "v4",
+          "expect": {
+            "counts": { "added": 0, "changed": 0, "pending": 0, "gone": 0, "back": 1 },
+            "entries": 10,
+            "check": [
+              { "src": "8", "gone": false },
+              { "src": "2", "absent": true }
+            ]
+          }
+        },
+        {
+          "feed": "v4",
+          "expect": { "counts": { "added": 0, "changed": 0, "pending": 0, "gone": 0, "back": 0 }, "entries": 10, "noLines": true }
+        }
+      ]
+    },
+    {
+      "name": "고르기: 원본 값으로",
+      "steps": [
+        { "feed": "v1" },
+        { "user": [{ "edit": "5", "set": { "memo": "예약 확인" } }] },
+        { "feed": "v2", "expect": { "check": [{ "src": "5", "pend": true }] } },
+        {
+          "user": [{ "decide": "5", "choice": "theirs" }],
+          "expect": { "check": [{ "src": "5", "has": { "name": "석식 · 샤브샤브" }, "lacks": ["memo"], "pend": false }] }
+        },
+        { "roundTrip": true },
+        { "feed": "v3", "expect": { "check": [{ "src": "5", "has": { "name": "석식 · 현지식" }, "pend": false }] } }
+      ]
+    }
+  ]
+}
