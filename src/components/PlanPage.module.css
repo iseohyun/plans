@@ -125,4 +125,8 @@
 .nearOk { color: var(--muted); }
 .nearNo { color: var(--danger, #b3261e); }
 .nearNote { margin: 0; font-size: 0.78rem; color: var(--muted); }
+/* 좁은 화면(960px 이하)은 고치는 상자 안에 상자를 겹치지 않는다(WebApp narrow-no-box): 위아래 점선만 */
+@media (max-width: 960px) {
+  .nearBox { padding: 8px 0; border-width: 1px 0; border-style: dashed; border-radius: 0; background: none; }
+}
 .mapBar > :first-child { flex: 1; min-width: 0; }

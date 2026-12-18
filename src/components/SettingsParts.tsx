@@ -1,11 +1,14 @@
 import type { CSSProperties } from 'react';
 import { MAP_APPS, useSettings, type MapApp, type Settings, type Theme } from '../services/settings';
+import { isDark } from '../services/themeColors';
+import { showToast } from '../services/toast';
 import styles from './Settings.module.css';
 
 /**
- * 테마: 디스크 여섯 개씩 두 줄(사용자 결정, 2026-12-18).
+ * 테마: 테마 아이콘 여섯 개씩 두 줄(사용자 결정, 2026-12-18 · 2026-12-19).
  * 1줄은 무채색 · 어두운 테마(시스템 · 밝게 · 어둡게 · 스톤 · 네이비 · 고대비), 2줄은 색이 있는 밝은 테마와 사용자 테마.
- * 시스템은 흰색 · 검정을 45°로 반씩, 색 테마 · 고대비 · 사용자는 바탕색 디스크 가운데에 강조색 점.
+ * 아이콘의 모양과 색은 WebApp Common GUI 공유 파일 styles/theme-icon.css(theme-icon):
+ * 밝은 테마는 흰 테두리, 어두운 테마는 어두운 테두리(지름의 1/8)에 테마색 알맹이, 시스템은 반반.
  */
 export const THEMES: { id: Theme; label: string }[] = [
   { id: 'system', label: '시스템' },
@@ -22,9 +25,25 @@ export const THEMES: { id: Theme; label: string }[] = [
   { id: 'custom', label: '사용자' },
 ];
 
-export function ThemeDiscs({ theme, onTheme }: { theme: Theme; onTheme: (t: Theme) => void }) {
-  // 사용자 테마 디스크는 지금 고른 세 색으로 그린다(현재 화면 설정 판은 포털이지만 같은 설정 문맥 안)
+/** 사용자 테마 아이콘의 테두리: 고른 바탕이 어두우면 어두운 테두리, 밝으면 흰 테두리(theme-icon.css의 두 값) */
+const RING_LIGHT = '#ffffff';
+const RING_DARK = '#141615';
+
+/**
+ * 테마 아이콘 고르기. 현재 화면 설정 판과 설정 페이지가 같이 쓴다.
+ * 바꾼 테마는 화면에 글을 남기지 않고 토스트로만 알린다(「테마: 퍼플」). customNote를 주면 사용자 테마일 때 뒤에 붙인다.
+ */
+export function ThemeIcons({ theme, onTheme, customNote }: { theme: Theme; onTheme: (t: Theme) => void; customNote?: string }) {
+  // 사용자 테마 아이콘은 지금 고른 바탕(테두리) · 강조(알맹이)로 그린다(현재 화면 설정 판은 포털이지만 같은 설정 문맥 안)
   const { customTheme } = useSettings();
+  const customStyle = {
+    '--theme-ring': isDark(customTheme.bg) ? RING_DARK : RING_LIGHT,
+    '--theme-core': customTheme.accent,
+  } as CSSProperties;
+  const pick = (t: (typeof THEMES)[number]) => {
+    onTheme(t.id);
+    showToast(`테마: ${t.label}${t.id === 'custom' && customNote ? ` · ${customNote}` : ''}`);
+  };
   return (
     <div className={styles.discs} role="radiogroup" aria-label="테마">
       {THEMES.map((t) => (
@@ -33,16 +52,12 @@ export function ThemeDiscs({ theme, onTheme }: { theme: Theme; onTheme: (t: Them
           type="button"
           role="radio"
           aria-checked={theme === t.id}
-          className={`${styles.discBtn} ${theme === t.id ? styles.discOn : ''}`}
-          onClick={() => onTheme(t.id)}
+          className={`theme-choice ${styles.discBtn}`}
+          onClick={() => pick(t)}
           title={t.label}
         >
-          <span
-            className={`${styles.disc} ${styles[`disc_${t.id}`]}`}
-            style={t.id === 'custom' ? ({ '--disc-bg': customTheme.bg, '--disc-dot': customTheme.accent } as CSSProperties) : undefined}
-            aria-hidden="true"
-          />
-          <span className={styles.discLabel}>{t.label}</span>
+          <span className="theme-icon" data-theme-icon={t.id} style={t.id === 'custom' ? customStyle : undefined} aria-hidden="true" />
+          <span className={`theme-name ${styles.discLabel}`}>{t.label}</span>
         </button>
       ))}
     </div>

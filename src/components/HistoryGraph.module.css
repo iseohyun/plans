@@ -1,4 +1,8 @@
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 20px; }
+/* 좁은 화면(960px 이하)은 상자를 걷고 해마다의 제목으로 가른다(WebApp narrow-no-box). 가로로 미는 칸(.scroll)은 그대로 */
+@media (max-width: 960px) {
+  .card { background: none; border: 0; border-radius: 0; padding: 0; }
+}
 .year + .year { margin-top: 20px; }
 .title { margin: 0 0 8px; font-size: 1rem; }
 .sub { font-weight: 400; color: var(--muted); font-size: 0.85rem; margin-left: 6px; }

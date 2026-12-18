@@ -1,7 +1,7 @@
 import { ACCENTS, DEFAULTS, FONTS, LANE_COLORS, TEXT_SIZES, type Settings, type TextSize } from '../services/settings';
 import { Icon } from './Icon';
 import { SeaPicker } from './SeaPicker';
-import { MapAppPicker, Seg, ThemeDiscs } from './SettingsParts';
+import { MapAppPicker, Seg, ThemeIcons } from './SettingsParts';
 import { ThemeEditor } from './ThemeEditor';
 import styles from './Settings.module.css';
 
@@ -23,7 +23,7 @@ export function SettingsPage({ settings, onChange, onBack }: { settings: Setting
       </div>
       <section className={styles.section}>
         <h3>테마</h3>
-        <ThemeDiscs theme={settings.theme} onTheme={(theme) => onChange({ theme })} />
+        <ThemeIcons theme={settings.theme} onTheme={(theme) => onChange({ theme })} />
         {/* 사용자 테마를 고르면 바로 아래에서 세 색을 고친다 */}
         {settings.theme === 'custom' && (
           <ThemeEditor value={settings.customTheme} onChange={(customTheme) => onChange({ customTheme })} />

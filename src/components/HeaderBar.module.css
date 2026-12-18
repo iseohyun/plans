@@ -25,9 +25,13 @@
 .iconOn:hover { background: var(--fg); }
 
 
+/* 토스트(WebApp 「화면」 「토스트」): 헤더 오른쪽 끝 바로 아래 6px(top · right는 HeaderBar가 띄울 때 잰다).
+   글자색 면 · 바탕색 글자 12px 굵게, 한 줄. 누를 수 없고 밑의 단추를 막지 않는다.
+   현재 화면 설정 판(--z-drawer)보다 위 */
+.toastSlot { position: fixed; z-index: calc(var(--z-drawer) + 1); pointer-events: none; }
 .toast {
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
-  background: var(--fg); color: var(--bg); padding: 8px 16px; border-radius: var(--r-pill);
-  font-size: 0.9rem;
+  display: block; max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--fg); color: var(--bg); padding: 4px 10px; border-radius: var(--r-md);
+  font-size: 12px; font-weight: 700; line-height: 1.5;
 }
 

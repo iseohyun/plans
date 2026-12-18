@@ -1,7 +1,9 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import styles from './HeaderBar.module.css';
 import type { Theme } from '../services/settings';
+import { onToast, showToast, TOAST_MS } from '../services/toast';
 import { QuickSettings } from './QuickSettings';
 import { ShareSheet, type ShareLinkProps } from './ShareSheet';
 
@@ -23,9 +25,39 @@ interface Props {
   shareLink?: ShareLinkProps;
 }
 
+/**
+ * 토스트(WebApp 「화면」 「토스트」): 헤더 오른쪽 끝 바로 아래(6px)에 한 줄, 1.6초. 새 글이 오면 바꿔 쓰고 시간을 다시 잰다.
+ * 현재 화면 설정 판 · 서랍보다 위에 떠야 해서 body에 그리고, 자리는 띄울 때 헤더의 끝에서 잰다
+ * (넓은 화면에서는 오른쪽 사이드바가 헤더 옆에 있어 화면 끝이 헤더 끝이 아니다).
+ * 읽어 주기 자리(role="status")는 늘 두고 글만 넣었다 뺀다.
+ */
+function Toast({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
+  const [shown, setShown] = useState<{ text: string; top: number; right: number } | null>(null);
+  useEffect(
+    () =>
+      onToast((text) => {
+        const r = anchor.current?.getBoundingClientRect();
+        const vw = document.documentElement.clientWidth;
+        // 헤더 아이콘 줄의 오른쪽 끝(헤더 오른쪽 안쪽 여백 12px)에 맞춘다
+        setShown({ text, top: (r?.bottom ?? 48) + 6, right: vw - (r?.right ?? vw) + 12 });
+      }),
+    [anchor],
+  );
+  useEffect(() => {
+    if (!shown) return;
+    const t = window.setTimeout(() => setShown(null), TOAST_MS);
+    return () => window.clearTimeout(t);
+  }, [shown]);
+  return createPortal(
+    <div className={styles.toastSlot} role="status" style={shown ? { top: shown.top, right: shown.right } : undefined}>
+      {shown && <span className={styles.toast}>{shown.text}</span>}
+    </div>,
+    document.body,
+  );
+}
+
 export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive, onHome, shareLink }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
 
   const headerRef = useRef<HTMLElement | null>(null);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
@@ -34,9 +66,7 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
   const closeShare = useCallback(() => setShareOpen(false), []);
   const shareDone = (msg: string) => {
     setShareOpen(false);
-    if (!msg) return;
-    setToast(msg);
-    setTimeout(() => setToast(null), 1800);
+    showToast(msg);
   };
 
   return (
@@ -91,7 +121,7 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
         }}
       />
       {shareOpen && <ShareSheet title={title} onClose={closeShare} onDone={shareDone} link={shareLink} />}
-      {toast && <div className={styles.toast} role="status">{toast}</div>}
+      <Toast anchor={headerRef} />
     </header>
   );
 }

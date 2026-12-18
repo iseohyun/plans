@@ -41,7 +41,8 @@
 
 ## CSS 스타일링 정책 (2026-12-04 결정)
 - **컴포넌트별 모듈형 CSS(CSS Modules)**. 컴포넌트마다 `이름.module.css`를 둔다.
-- 전역은 두 파일만: `src/styles/tokens.css`(Common GUI 토큰 + 앱 강조색), `src/styles/base.css`(초기화·글꼴·스크롤바·아이콘).
+- 전역은 세 파일만: `src/styles/tokens.css`(Common GUI 토큰 + 앱 강조색), `src/styles/base.css`(초기화·글꼴·스크롤바·아이콘), `src/styles/theme-icon.css`(WebApp Common GUI 공유 파일 「테마 아이콘」. 원본을 고치지 않고 그대로 복사하고, 원본이 바뀌면 다시 복사한다).
+- 테마 아이콘의 색은 지금 테마와 상관없이 늘 같으므로 `theme-icon.css`와 사용자 테마 아이콘의 테두리 두 색(`SettingsParts.tsx`)만 역할 토큰 대신 색 값을 쓴다.
 - 컴포넌트는 색 값을 직접 쓰지 않고 역할 토큰(`--bg`, `--fg`, `--accent` …)만 쓴다.
 
 ## 버전 관리와 캐시 버스팅 (2026-12-04 도입)
