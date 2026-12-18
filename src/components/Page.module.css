@@ -13,8 +13,11 @@
 .btnDanger:hover { background: var(--danger); opacity: 0.88; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 20px; margin-bottom: 16px; }
 .error { color: var(--alert); margin-top: 8px; }
-.kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0; }
+/* 항목 · 내용 표. 내용 칸은 0까지 줄고 긴 낱말(Nominatim(OpenStreetMap). · 메일 주소)도 끊어, 카드 밖으로 나가거나 가로로 밀리지 않는다 */
+.kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px 12px; margin: 0; }
 .kv dt { color: var(--muted); }
-.kv dd { margin: 0; }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* 좁은 화면: 항목 칸은 글자만큼만 */
+@media (max-width: 560px) { .kv { grid-template-columns: max-content minmax(0, 1fr); } }
 .gate { text-align: center; padding: 64px 16px; }
 .gate p { color: var(--muted); }

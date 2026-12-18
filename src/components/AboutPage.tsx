@@ -1,10 +1,51 @@
+import { useState } from 'react';
 import { BUILD_TAG, SEMVER } from '../version';
+import { checkUpdate, type UpdateResult } from '../services/update';
 import page from './Page.module.css';
+import styles from './AboutPage.module.css';
 
 export function AboutPage() {
+  /** 「새 업데이트 확인」 결과(누르기 전 null) */
+  const [result, setResult] = useState<UpdateResult | { kind: 'error'; message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const check = async () => {
+    setBusy(true);
+    try {
+      setResult(await checkUpdate());
+    } catch (err) {
+      console.warn('[plans] 새 판 확인 실패', err);
+      setResult({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className={page.page}>
-      <h2>문서 정보</h2>
+      <div className={styles.head}>
+        <h2 className={styles.title}>문서 정보</h2>
+        <button className={`${page.btn} ${styles.checkBtn}`} onClick={check} disabled={busy}>
+          {busy ? '확인 중…' : '새 업데이트 확인'}
+        </button>
+      </div>
+      {result && (
+        <div className={styles.status} role="status">
+          {result.kind === 'newer' ? (
+            <>
+              <span className={styles.newer}>새 버전({result.tag})이 있습니다.</span>
+              <button className={`${page.btnPrimary} ${styles.reloadBtn}`} onClick={() => location.reload()}>새로 고침</button>
+            </>
+          ) : result.kind === 'latest' ? (
+            <span className={page.muted}>최신 버전입니다({result.tag}).</span>
+          ) : result.kind === 'older' ? (
+            <span className={page.muted}>지금 판({BUILD_TAG})이 서버 판({result.tag})보다 새것입니다.</span>
+          ) : result.kind === 'unknown' ? (
+            <span className={page.muted}>개발 서버에서는 확인할 수 없습니다(배포한 사이트에서 확인해 주세요).</span>
+          ) : (
+            <span className={styles.fail}>확인하지 못했습니다: {result.message}</span>
+          )}
+        </div>
+      )}
       <div className={page.card}>
         <p>개인 이동 일정과 위치를 지도와 히스토리 그래프로 요약합니다. 일정은 로그인한 본인만 읽고 쓸 수 있습니다.</p>
         <dl className={page.kv}>
