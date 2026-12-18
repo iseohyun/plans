@@ -36,7 +36,7 @@ export function SettingsPage({ settings, onChange, onBack }: { settings: Setting
       </section>
       <section className={styles.section}>
         <h3>지도 앱</h3>
-        <p className={styles.muted} style={{ margin: 0 }}>위치를 누르면 이 앱으로 엽니다.</p>
+        <p className={styles.muted} style={{ margin: 0 }}>위치를 누르면 이 앱으로 엽니다. 해외 위치는 고른 앱과 상관없이 구글 지도로 엽니다(네이버 · 카카오는 해외 지도가 거의 없습니다).</p>
         <MapAppPicker mapApp={settings.mapApp} onMapApp={(mapApp) => onChange({ mapApp })} />
       </section>
       <section className={styles.section}>

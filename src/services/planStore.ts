@@ -11,6 +11,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { deleteSharesOfPlan } from './shareStore';
 import type { Feed } from './feed';
 import type { MappedFeed } from './feedMap';
 import { CHOICE_LABEL, decideEntry, decideStay, entryLabel, mergeFeed, stayLabel, type Choice, type MergeResult, type RegionOf } from './feedMerge';
@@ -72,12 +73,17 @@ export function renamePlan(uid: string, planId: string, title: string) {
   return updateDoc(planDoc(uid, planId), { title, updatedAt: serverTimestamp() });
 }
 
-/** 플랜을 지운다. 가져온 플랜이면 확인 위치(비밀 주소) 문서도 지운다 */
+/**
+ * 플랜을 지운다. 가져온 플랜이면 확인 위치(비밀 주소) 문서도, 공유 링크가 있으면 그 링크도 모두 지운다(끊음).
+ * 링크 지우기는 플랜 지우기와 함께 시작한다: 플랜만 지워지고 창이 닫혀 링크(사본)가 기한까지 남는 틈을 줄인다
+ */
 export async function deletePlan(uid: string, planId: string, hasSource = false) {
+  const shares = deleteSharesOfPlan(uid, planId).catch((err) => console.warn('[plans] 공유 링크를 지우지 못했습니다', err));
   await deleteDoc(planDoc(uid, planId));
   if (hasSource) {
     await deleteDoc(sourceDoc(uid, planId)).catch((err) => console.warn('[plans] 출처 문서를 지우지 못했습니다', err));
   }
+  await shares;
 }
 
 /** 일정 배열은 최신 값을 읽어서 고친 뒤 쓴다(두 기기에서 동시에 고쳐도 서로 덮어쓰지 않게). */

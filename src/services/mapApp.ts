@@ -2,7 +2,9 @@
  * 위치를 지도 앱으로 연다. 어느 앱으로 열지는 설정(헤더 톱니 → 지도 앱)에서 고른다.
  * 갤럭시(안드로이드)를 먼저 본다: 네이버 지도는 intent 주소(앱이 없으면 플레이 스토어),
  * 카카오맵 · 구글 지도는 웹 주소(앱이 있으면 앱이, 없으면 웹이 열린다).
+ * 해외 위치는 고른 앱과 상관없이 구글 지도로 연다(네이버 · 카카오는 해외 지도 · 검색이 거의 없다).
  */
+import { inSouthKorea } from './geo';
 import { loadSettings, type MapApp } from './settings';
 
 export interface MapTarget {
@@ -13,7 +15,19 @@ export interface MapTarget {
   address?: string;
   /** 이름으로 찾지 말고 좌표 자리를 연다(이름이 없거나 사람이 붙인 이름일 때) */
   byPoint?: boolean;
+  /** 해외 위치인지. 비우면 좌표로 정하고, 좌표도 없으면 국내로 본다 */
+  overseas?: boolean;
 }
+
+/** 해외 위치인지: 적어 준 값 → 좌표(남한 영역 밖) → 모르면 국내 */
+export function isOverseasTarget(t: MapTarget) {
+  if (t.overseas !== undefined) return t.overseas;
+  if (typeof t.lat === 'number' && typeof t.lng === 'number') return !inSouthKorea(t.lat, t.lng);
+  return false;
+}
+
+/** 실제로 열 앱: 해외 위치는 네이버 · 카카오를 골랐어도 구글 지도 */
+export const appFor = (app: MapApp, t: MapTarget): MapApp => (app !== 'google' && isOverseasTarget(t) ? 'google' : app);
 
 const APP_NAME = 'com.iseohyun.plans';
 const enc = encodeURIComponent;
@@ -42,9 +56,9 @@ export function mapUrl(app: MapApp, t: MapTarget, android = /Android/i.test(navi
   }
 }
 
-/** 설정에서 고른 지도 앱으로 연다 */
+/** 설정에서 고른 지도 앱으로 연다(해외 위치는 구글 지도) */
 export function openInMap(t: MapTarget) {
-  const url = mapUrl(loadSettings().mapApp, t);
+  const url = mapUrl(appFor(loadSettings().mapApp, t), t);
   if (url.startsWith('intent:')) window.location.href = url;
   else window.open(url, '_blank', 'noopener');
 }

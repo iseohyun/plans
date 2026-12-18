@@ -68,6 +68,38 @@ export interface ItemSrc {
   gone?: boolean;
 }
 
+/**
+ * 해외 여행 플랜인지와 어느 쪽인지. 위치가 있는 일정 중 해외가 국내보다 많거나 같으면 해외로 본다
+ * (국내 공항 출발처럼 국내 일정이 조금 섞여도). 해외 일정의 반 이상이 일본 지역 코드(jp40 …)면 'jp', 그 밖의 해외는 'world'.
+ */
+export function abroadOf(entries: Pick<PlanEntry, 'scope' | 'regionCode'>[]): 'jp' | 'world' | null {
+  let abroad = 0;
+  let home = 0;
+  let jp = 0;
+  for (const e of entries) {
+    if (e.scope === 'overseas') {
+      abroad++;
+      if (e.regionCode?.startsWith('jp')) jp++;
+    } else if (e.scope === 'domestic') home++;
+  }
+  if (!abroad || abroad < home) return null;
+  return jp * 2 >= abroad ? 'jp' : 'world';
+}
+
+/**
+ * 해외 여행 지도에서 뺄 국내 공항 일정: 국내 위치이면서 비행기 교통편이거나(출발 공항에 놓임)
+ * 이름 · 장소에 공항이 든 일정(김해공항 도착 · 인천공항 T1). 해외 쪽 공항은 그대로 둔다.
+ */
+export function isHomeAirport(e: Pick<PlanEntry, 'scope' | 'transport' | 'name' | 'place'>) {
+  if (e.scope !== 'domestic') return false;
+  return e.transport?.kind === 'flight' || /공항|airport|空港/i.test(`${e.name} ${e.place ?? ''}`);
+}
+
+/** 지도(거리 · 행정구역)와 재생에 쓸 일정: 해외 여행 플랜이면 국내 공항 일정을 뺀다 */
+export function mapEntriesOf<T extends PlanEntry>(entries: T[]): T[] {
+  return abroadOf(entries) ? entries.filter((e) => !isHomeAirport(e)) : entries;
+}
+
 /** 일정 사이 이동 요약: 걸린 시간(분)과 수단(3호선, 버스 146, 도보 …) */
 export type Move = { min?: number; by?: string };
 

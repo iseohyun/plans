@@ -12,7 +12,7 @@ import styles from './StayView.module.css';
  * 서랍을 끌어 올리면 나머지(사용자 결정, 2026-12-10).
  * 플랫폼을 누르면 예약 화면 주소 → 없으면 예약 화면 캡처 → 없으면 그 플랫폼. 전화번호를 누르면 전화 걸기.
  */
-export function StayView({ stay, onClose, onEdit }: { stay: Stay; onClose: () => void; /** 연필: 숙박 상자로 고치기 */ onEdit?: () => void }) {
+export function StayView({ stay, onClose, onEdit, overseas }: { stay: Stay; onClose: () => void; /** 연필: 숙박 상자로 고치기 */ onEdit?: () => void; /** 해외 숙소면 지도 앱을 구글 지도로 연다 */ overseas?: boolean }) {
   const [showPin, setShowPin] = useState(false);
   const [showCapture, setShowCapture] = useState(false);
   const s = stay;
@@ -63,7 +63,7 @@ export function StayView({ stay, onClose, onEdit }: { stay: Stay; onClose: () =>
     ['체크아웃', `${dayLabel(s.checkOut)}${s.checkOutBy ? ` ${s.checkOutBy}까지` : ''}`],
     ['박 수', `${nightsOf(s)}박`],
     ['주소', s.address && (
-      <button type="button" className={styles.link} onClick={() => openInMap({ name: s.name, address: s.address })}
+      <button type="button" className={styles.link} onClick={() => openInMap({ name: s.name, address: s.address, overseas })}
         title="지도 앱으로 열기">
         {s.address}
       </button>
@@ -92,7 +92,7 @@ export function StayView({ stay, onClose, onEdit }: { stay: Stay; onClose: () =>
         <div className={styles.head}>
           <h3 id={`stay-${s.id}`} className={styles.name}>{s.name}</h3>
           <button type="button" className={styles.iconBtn} title="지도 앱으로 열기" aria-label="숙소를 지도 앱으로 열기"
-            onClick={() => openInMap({ name: s.name, address: s.address || s.name })}>
+            onClick={() => openInMap({ name: s.name, address: s.address || s.name, overseas })}>
             <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
           </button>
           {onEdit && (

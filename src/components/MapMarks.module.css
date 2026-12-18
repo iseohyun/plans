@@ -29,15 +29,18 @@
 .route { stroke: var(--accent); fill: none; opacity: 0.3; transition: opacity var(--t-fast) ease; }
 .route.on { opacity: 1; stroke-width: 5; }
 
-/* 재생: 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색(--alert) */
+/* 재생: 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색(--alert).
+   경로 선은 늘 밝은 지도 조각 위라 --map-alert(어두운 테마에서도 진한 빨강). 번호 · 움직이는 점은 표면색 글자 · 테두리가 있어 --alert */
 .num.played span { background: var(--alert); opacity: 0.55; }
 .num.now span {
   background: var(--alert); opacity: 1; transform: scale(1.45);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--alert) 30%, transparent), 0 1px 3px var(--scrim);
 }
-.route.played { stroke: var(--alert); opacity: 0.45; }
-.route.now { stroke: var(--alert); opacity: 1; stroke-width: 6; }
+.route.played { stroke: var(--map-alert); opacity: 0.45; }
+.route.now { stroke: var(--map-alert); opacity: 1; stroke-width: 6; }
 
 /* 실제 동선(위치 기록): 계획 경로와 구별되게 점선 · 흐린 색 */
 .actualTrack { stroke: var(--accent); stroke-dasharray: 2 5; stroke-linecap: round; fill: none; opacity: 0.7; }
 .actualStop { stroke: var(--accent); fill: var(--surface); fill-opacity: 0.9; stroke-dasharray: 2 2; }
+/* 재생: 앞 약속에서 지금 약속까지 경로를 따라 움직이는 점 */
+.mover { fill: var(--alert); fill-opacity: 1; stroke: var(--surface); pointer-events: none; }

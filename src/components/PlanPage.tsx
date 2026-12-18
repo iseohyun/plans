@@ -4,7 +4,7 @@ import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeS
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
 import { MoveSheet } from './MoveSheet';
 import type { GeoResult } from '../services/geocode';
-import { MEAL_LABEL, hasPoint, mealAt, type ActualTrack, type ActualVisit, type Plan, type PlanEntry, type Stay } from '../types/plan';
+import { MEAL_LABEL, abroadOf, hasPoint, mapEntriesOf, mealAt, type ActualTrack, type ActualVisit, type Plan, type PlanEntry, type Stay } from '../types/plan';
 import { JAPAN_GEO_CREDIT, JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
 import { isJapanRegion } from '../constants/regions';
 import { EntryForm, draftFrom, emptyDraft, entryInputFrom, resolveRegion, type Draft } from './EntryForm';
@@ -18,6 +18,8 @@ import { PlanTimeline } from './PlanTimeline';
 import { FeedImport } from './FeedImport';
 import { SourceBar } from './SourceBar';
 import { RegionMap, type RouteStop } from './RegionMap';
+import { useRoadLegs } from './roadLegs';
+import { touchFirst } from './mapLock';
 import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
@@ -30,7 +32,7 @@ const onRegionMap = (e: PlanEntry) => e.scope === 'domestic' || isJapanRegion(e.
  * 행정경계 지도에 그릴 이동 경로: 국내 · 일본 약속(이어진 일정은 한 약속)을 차례대로.
  * 번호는 거리 지도와 같게 모든 약속 중의 차례, 글은 장소 이름(없으면 일정 이름)만. 날짜는 지도 위 줄에 보인다.
  */
-function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]>): RouteStop[] {
+function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]>, roads?: Map<string, LatLng[]>): RouteStop[] {
   const out: RouteStop[] = stopsOf(entries)
     .map((s, i) => ({ s, n: i + 1 }))
     .filter(({ s }) => hasPoint(s.root) && onRegionMap(s.root))
@@ -44,12 +46,18 @@ function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]
         lng: e.lng!,
         label: where.length > 12 ? `${where.slice(0, 12)}…` : where,
         title: `${entryTitle(e)} · ${s.members.map((m) => `${dayLabel(m.date)}${m.time ? ` ${m.time}` : ''}`).join(', ')}`,
+        date: e.date,
         regionCode: e.regionCode,
         on: stopInFocus(s, focus),
       };
     });
-  // 앞뒤 약속이 모두 실제와 맞으면 그 사이 선은 실제로 지나간 길로
-  if (legs) out.forEach((r, i) => { if (i > 0) r.via = legs.get(`${out[i - 1].id}>${r.id}`); });
+  // 앞뒤 약속이 모두 실제와 맞으면 그 사이 선은 실제로 지나간 길로, 아니면 찾아 둔 큰길을 따라
+  out.forEach((r, i) => {
+    if (i === 0) return;
+    const key = `${out[i - 1].id}>${r.id}`;
+    r.via = legs?.get(key);
+    if (!r.via?.length) r.road = roads?.get(key);
+  });
   return out;
 }
 
@@ -121,6 +129,14 @@ export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, o
   return <PlanEditor key={plan.id} uid={uid} plan={plan} editMode={editMode} view={view} onBack={onBack} />;
 }
 
+/**
+ * 공유받은 플랜(받은 사람 화면, 링크 #s/{열쇠}): 주인의 플랜 화면을 그대로 보이되 읽기만 한다.
+ * 저장할 곳이 없으므로(uid 없음) 고치는 단추는 모두 숨긴다. 실제 기록이 든 공유면 view로 계획 · 실제를 고른다
+ */
+export function PlanReadOnly({ plan, view }: { plan: Plan; view: PlanView }) {
+  return <PlanEditor key={plan.id} uid="" plan={plan} editMode={false} view={view} onBack={() => {}} readOnly />;
+}
+
 /** 헤더의 + 로 여는 화면: 플랜 제목만 받아 만든다. 일정은 만든 뒤에 넣는다. */
 function NewPlan({ uid, onCreated }: { uid: string; onCreated: (id: string) => void }) {
   const [title, setTitle] = useState('');
@@ -182,7 +198,15 @@ type MapMode = 'street' | 'region';
  * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도를 더 높게 그린다.
  * 타임라인 · 지도에서 일정이나 날짜에 마우스를 올리거나 고르면 양쪽에서 같이 진하게 보인다.
  */
-function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: Plan; editMode: boolean; view: PlanView; onBack: () => void }) {
+function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false }: {
+  uid: string;
+  plan: Plan;
+  editMode: boolean;
+  view: PlanView;
+  onBack: () => void;
+  /** 공유받은 플랜(받은 사람 화면): 고치는 단추 · 출처 줄을 모두 숨기고 보기만 한다 */
+  readOnly?: boolean;
+}) {
   const [title, setTitle] = useState(plan.title);
   const [titleBusy, setTitleBusy] = useState(false);
   const lastDate = plan.entries[plan.entries.length - 1]?.date ?? '';
@@ -192,8 +216,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
   const [mapLarge, setMapLarge] = useState(false);
   const { mapDefault } = useSettings();
   const [mapMode, setMapMode] = useState<MapMode>(mapDefault);
-  /** 지도 리모컨의 손바닥: 켜져 있을 때만 지도를 끌고 확대한다(기본은 멈춤, 화면 굴리기가 먼저) */
-  const [mapMove, setMapMove] = useState(false);
+  /** 지도 고정(리모컨의 자물쇠): 거리 · 행정경계 지도가 함께 쓴다. 터치 기기는 고정된 채, 마우스면 풀린 채로 시작한다 */
+  const [mapLocked, setMapLocked] = useState(touchFirst);
   const [hover, setHover] = useState<Focus>(null);
   const [selected, setSelected] = useState<Focus>(null);
   const [focusKey, setFocusKey] = useState(0);
@@ -269,8 +293,14 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
     });
   /** 실제 보기: 실제 동선이 있는 플랜에서 레일의 「실제」를 골랐을 때 */
   const actualView = view === 'actual' && !!plan.actual && !!actualMatch;
-  /** 계획 보기의 경로 중 실제로 지나간 길로 맞춘 구간 */
-  const legs = useMemo(() => legsOf(plan.entries, actualMatch, plan.actual), [plan.entries, actualMatch, plan.actual]);
+  /** 지도(거리 · 행정구역) · 재생에 쓸 일정: 해외 여행이면 국내 공항(출발 · 도착)은 빼고 그린다 */
+  const mapEntries = useMemo(() => mapEntriesOf(plan.entries), [plan.entries]);
+  /** 약속 사이 구간 중 실제로 지나간 길로 맞춘 것. 계획 보기는 선으로 그리고, 실제 보기는 재생 점만 이 길로 간다 */
+  const legs = useMemo(() => legsOf(mapEntries, actualMatch, plan.actual), [mapEntries, actualMatch, plan.actual]);
+  /** 약속 사이 큰길 경로(실제로 지나간 길이 없는 구간). 계획 보기는 선으로 그리고, 실제 보기는 재생 점만 이 길로 간다 */
+  const roads = useRoadLegs(mapEntries);
+  /** 해외 여행 플랜인지('jp' 일본 · 'world' 그 밖): 위치 찾기 안내 · 지도 앱(구글)에 쓴다 */
+  const abroad = useMemo(() => abroadOf(plan.entries), [plan.entries]);
   /** 실제 보기 지도의 머문 곳 고리: 계획에 없던 곳과 바뀐 일정으로 반영한 곳 */
   const actualStops = useMemo<ActualStop[]>(() => {
     if (!actualMatch || !plan.actual) return [];
@@ -318,7 +348,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
   /** 읽기 모드에서 펼친 숙박 예약 */
   const [stayViewId, setStayViewId] = useState<string | null>(null);
   const stayView = stayViewId ? plan.stays.find((x) => x.id === stayViewId) ?? null : null;
-  const playStops = stopsOf(plan.entries).filter((s) => hasPoint(s.root));
+  const playStops = stopsOf(mapEntries).filter((s) => hasPoint(s.root));
   const playStop = step != null ? playStops[Math.min(step, playStops.length - 1)] : undefined;
   // ◀ ▶ 로 고른 동안에는 그 약속만 강조한다(마우스를 올려도 바뀌지 않게).
   const focus: Focus = playStop ? { kind: 'entry', id: playStop.root.id } : (hover ?? selected);
@@ -668,18 +698,13 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
   const mapCard = (large: boolean) => {
     const counts: Record<string, number> = {};
     for (const e of plan.entries) if (e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
-    const marked = plan.entries.filter((e) => inFocus(e, focus) && e.regionCode).map((e) => e.regionCode!);
+    const marked = mapEntries.filter((e) => inFocus(e, focus) && e.regionCode).map((e) => e.regionCode!);
     const overseas = plan.entries.filter((e) => e.scope === 'overseas' && !onRegionMap(e)).length;
-    const route = routeOf(plan.entries, focus, actualView ? undefined : legs);
-    // 일본 약속이 있으면 일본 도도부현과 들른 현의 시정촌 경계를 함께 그린다
+    const route = routeOf(mapEntries, focus, legs, roads);
+    // 일본 약속이 있으면 일본 도도부현과 들른 현의 시정촌 경계를 함께 그린다. 국내 약속이 없으면(국내 공항을 뺀 일본 여행) 한국은 이웃 나라로만
     const jpPrefs = [...new Set(route.flatMap((r) => (isJapanRegion(r.regionCode) ? [r.regionCode!] : [])))].sort();
-    // 지도 리모컨에 더하는 단추: 손바닥(켜져 있을 때만 끌기 · 확대), 지도 바꾸기, 크게 보기
-    const handBtn = (
-      <button className={`${remote.ctl} ${mapMove ? remote.ctlOn : ''}`} onClick={() => setMapMove((v) => !v)}
-        aria-pressed={mapMove} title={mapMove ? '지도 고정하기' : '지도 움직이기(끌기 · 확대)'} aria-label="지도 움직이기">
-        <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-hand" /></svg>
-      </button>
-    );
+    const homeStops = route.some((r) => !isJapanRegion(r.regionCode));
+    // 지도 리모컨 맨 아래에 더하는 단추: 지도 바꾸기, 크게 보기(지도 고정 · 전체 보기는 지도가 그린다)
     const remoteBottom = (
       <>
         <span className={remote.ctlSep} aria-hidden="true" />
@@ -716,7 +741,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
         </div>
         {mapMode === 'street' ? (
           <PlanMap
-            entries={plan.entries}
+            entries={mapEntries}
             pick={formOpen ? draft.point : null}
             focusKey={focusKey}
             onPick={formOpen ? onPick : undefined}
@@ -726,18 +751,19 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
             onSelect={select}
             large={large}
             playId={playStop?.root.id ?? null}
-            interactive={mapMove}
-            remoteTop={handBtn}
+            locked={mapLocked}
+            onLockedChange={setMapLocked}
             remoteBottom={remoteBottom}
             actual={actualView ? plan.actual ?? null : null}
             actualStops={actualView ? actualStops : undefined}
-            legs={actualView ? undefined : legs}
+            legs={legs}
+            roads={roads}
             routeLines={!actualView}
           />
         ) : (
           <div className={styles.regionWrap}>
             <RegionMap
-              geoUrl={jpPrefs.length ? [PROVINCES_GEO, JAPAN_PREFS_GEO] : PROVINCES_GEO}
+              geoUrl={jpPrefs.length ? (homeStops ? [PROVINCES_GEO, JAPAN_PREFS_GEO] : JAPAN_PREFS_GEO) : PROVINCES_GEO}
               detailUrls={jpPrefs.map(japanMunisGeo)}
               counts={counts}
               marked={marked}
@@ -746,8 +772,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
               playId={playStop?.root.id ?? null}
               onRouteHover={(id) => setHover(id ? { kind: 'entry', id } : null)}
               onRouteSelect={(id) => select({ kind: 'entry', id })}
-              interactive={mapMove}
-              remoteTop={handBtn}
+              locked={mapLocked}
+              onLockedChange={setMapLocked}
               remoteBottom={remoteBottom}
               actualPaths={actualView ? actualPaths : undefined}
               routeLines={!actualView}
@@ -777,6 +803,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
         onClose={closeForm}
         onRemove={editingEntry ? () => remove(editingEntry) : undefined}
         sourced={!!editingEntry?.src}
+        abroad={abroad}
       />
     </div>
   ) : null;
@@ -848,7 +875,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
       )}
       {error && !formOpen && <p className={page.error}>{error}</p>}
       {/* 다른 곳에서 복사해 온 플랜: 출처 · 확인 · 고르기 · 기록. 열 때 저절로 한 번 확인한다 */}
-      {plan.source && <SourceBar uid={uid} plan={plan} editMode={editMode} />}
+      {plan.source && !readOnly && <SourceBar uid={uid} plan={plan} editMode={editMode} />}
 
       <section className={styles.timeline} aria-label="타임라인">
         {/* 제목 글 · 지도 숨기기 없이 바로 타임라인. 편집 모드에서만 오른쪽에 + (새 일정) */}
@@ -913,14 +940,15 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
           onEditStay={(st) => (editMode ? openStay(st.id, stayDraftFrom(st)) : viewStay(st))}
           editable={editMode}
           onOpenTransport={(e) => setTrViewId(e.id)}
-          onAddMeal={addMealAfter}
-          onSetMeal={setMeal}
-          onEditMove={openMove}
+          onAddMeal={readOnly ? undefined : addMealAfter}
+          onSetMeal={readOnly ? undefined : setMeal}
+          onEditMove={readOnly ? undefined : openMove}
           inline={inlineEditor}
           actual={actualView ? actualMatch : null}
           actualTrack={actualView ? plan.actual ?? null : null}
-          onVisitLabel={actualView ? setVisitLabel : undefined}
-          onEntryActual={actualView ? setEntryActual : undefined}
+          onVisitLabel={actualView && !readOnly ? setVisitLabel : undefined}
+          onEntryActual={actualView && !readOnly ? setEntryActual : undefined}
+          readOnly={readOnly}
         />
       </section>
 
@@ -947,8 +975,9 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
       {stayView && (
         <StayView
           stay={stayView}
+          overseas={!!abroadOf(plan.entries.filter((e) => e.date >= stayView.checkIn && e.date <= stayView.checkOut)) || (!plan.entries.some((e) => e.date >= stayView.checkIn && e.date <= stayView.checkOut && e.scope) && !!abroad)}
           onClose={closeStayView}
-          onEdit={() => {
+          onEdit={readOnly ? undefined : () => {
             setStayViewId(null);
             openStay(stayView.id, stayDraftFrom(stayView));
           }}
@@ -969,11 +998,11 @@ function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: 
         <TransportView
           entry={trView}
           onClose={closeTrView}
-          onEdit={() => {
+          onEdit={readOnly ? undefined : () => {
             setTrViewId(null);
             openTransport(trView.id, transportDraftFrom(trView));
           }}
-          onMemo={(where) => {
+          onMemo={readOnly ? undefined : (where) => {
             // 서랍을 닫고 메모 서랍을 연다(서랍 둘을 겹치지 않는다)
             setTrViewId(null);
             openMove(trView, where);

@@ -8,8 +8,9 @@ import { HistoryGraph } from './components/HistoryGraph';
 import { PlanList } from './components/PlanList';
 import { PlanPage } from './components/PlanPage';
 import { LoginPage } from './components/LoginPage';
+import { SharedPlanPage } from './components/SharedPlanPage';
 import { AboutPage } from './components/AboutPage';
-import { useAuthUser, usePlans } from './services/hooks';
+import { useAuthUser, useMyShares, usePlans } from './services/hooks';
 import { SettingsContext, applyLook, applyTheme, loadSettings, saveSettings, syncSystemBars, type Settings } from './services/settings';
 import { PlanScreenSettings } from './components/SettingsParts';
 import { useLayer } from './services/layers';
@@ -24,8 +25,8 @@ import {
 import page from './components/Page.module.css';
 import styles from './App.module.css';
 
-/** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에 */
-type PageId = 'home' | SidePage | 'plan';
+/** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에. share: 공유받은 플랜(#s/열쇠) */
+type PageId = 'home' | SidePage | 'plan' | 'share';
 const PAGES: PageId[] = ['home', 'login', 'about', 'settings', 'plan'];
 /** 예전 탭 주소(#map · #history · #list)는 한 화면(home)으로 */
 const OLD_TABS = ['map', 'history', 'list'];
@@ -35,14 +36,17 @@ interface Route {
   sel: ViewSel;
   /** page가 'plan'일 때: 'new' 또는 플랜 id */
   planId: string;
+  /** page가 'share'일 때: 공유 링크의 열쇠 */
+  token?: string;
 }
 
 /**
- * 주소: #화면/보기 (예: #home/seoul, #home/2026), 플랜은 #plan/new · #plan/플랜id.
+ * 주소: #화면/보기 (예: #home/seoul, #home/2026), 플랜은 #plan/new · #plan/플랜id, 공유받은 플랜은 #s/열쇠.
  * 플랜 화면의 주소에는 보기가 없으므로 앞에서 고른 보기를 그대로 둔다.
  */
 function readHash(prevSel: ViewSel): Route {
   const [p, s] = location.hash.replace(/^#/, '').split('/');
+  if (p === 's') return { page: 'share', sel: prevSel, planId: '', token: s ?? '' };
   const pageId = (PAGES.includes(p as PageId) && !OLD_TABS.includes(p) ? p : 'home') as PageId;
   if (pageId === 'plan') return { page: 'plan', sel: prevSel, planId: s || 'new' };
   return { page: pageId, sel: parseSel(s), planId: '' };
@@ -58,6 +62,10 @@ export default function App() {
   const [openId, setOpenId] = useState<string | null>(null);
   const { user, ready } = useAuthUser();
   const { plans, error, loaded } = usePlans(user?.uid ?? null);
+  /** 내가 만든 공유 링크. 플랜이 바뀌면 링크로 보이는 사본도 여기서 맞춘다(플랜을 오류 없이 받은 주인만) */
+  const shares = useMyShares(user?.uid ?? null, plans, loaded && !error);
+  /** 공유받은 플랜 화면의 제목(헤더) */
+  const [sharedTitle, setSharedTitle] = useState('');
   /** 주소 없이(#…) 들어왔으면 플랜을 다 읽은 뒤 기본 플랜(진행 중 · 가장 가까운)을 연다. 한 번만 */
   const landing = useRef(!location.hash.replace(/^#/, ''));
 
@@ -130,6 +138,8 @@ export default function App() {
     if (route.page === 'about') return <AboutPage />;
     if (route.page === 'settings') return <SettingsPage settings={settings} onChange={patchSettings} onBack={() => (history.length > 1 ? history.back() : go('home'))} />;
     if (!ready) return <p className={page.muted}>불러오는 중…</p>;
+    // 공유받은 플랜: 로그인 없이(정한 계정이면 그 계정으로) 읽기만
+    if (route.page === 'share') return <SharedPlanPage token={route.token ?? ''} user={user} onTitle={setSharedTitle} />;
     if (!user) {
       return (
         <div className={page.gate}>
@@ -191,7 +201,7 @@ export default function App() {
       <div className={styles.shell}>
         <div className={styles.column}>
           <HeaderBar
-            title={currentPlan?.title || 'Plans'}
+            title={(route.page === 'share' ? sharedTitle : currentPlan?.title) || 'Plans'}
             onMenu={toggleMenu}
             theme={settings.theme}
             onTheme={(theme) => setSettings((s) => ({ ...s, theme }))}
@@ -202,6 +212,7 @@ export default function App() {
             }}
             onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
             editActive={editMode}
+            shareLink={currentPlan && user ? { uid: user.uid, plan: currentPlan, shares: shares.filter((x) => x.planId === currentPlan.id) } : undefined}
             onHome={route.page === 'plan' ? () => {
               setDrawerOpen(false);
               go('home');

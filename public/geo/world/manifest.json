@@ -1,0 +1,72 @@
+{
+  "title": "세계지도(나라 경계)",
+  "source": {
+    "name": "Natural Earth",
+    "dataset": "ne_10m_admin_0_countries_kor (1:10m Cultural Vectors, Admin 0 – Countries, point of view: South Korea)",
+    "url": "https://www.naturalearthdata.com/",
+    "version": {
+      "version": "5.1.1",
+      "fetchedAt": "2026-12-18",
+      "bytes": 4915478
+    }
+  },
+  "license": {
+    "name": "Public Domain",
+    "url": "https://www.naturalearthdata.com/about/terms-of-use/"
+  },
+  "attribution": "Made with Natural Earth.",
+  "attributionNote": "퍼블릭 도메인이라 표기 의무는 없다. 표기한다면 이 문구.",
+  "worldview": "한국 시각(Natural Earth KOR point of view)",
+  "builtAt": "2026-12-18",
+  "tool": "scripts/geo/build-world.mjs",
+  "files": [
+    {
+      "file": "countries.json",
+      "level": 0,
+      "features": 244,
+      "bytes": 1596953,
+      "viewDeg": 20,
+      "toleranceM": 2319,
+      "digits": 2,
+      "note": "화면 폭 경도 20°까지(나라 몇 개를 함께 볼 때). 10°에서 1px 어긋남",
+      "droppedIslands": 552,
+      "keptOriginal": [
+        "scr",
+        "va"
+      ],
+      "krBorder": {
+        "with": "public/geo/kr/provinces.json",
+        "points": 322,
+        "km": 255.3,
+        "replaced": {
+          "points": 44,
+          "km": 204.4
+        },
+        "joinM": [
+          675,
+          1007
+        ],
+        "note": "Natural Earth의 북한 · 한국 공유 경계를 한국 자세한 경계의 북쪽 선으로 바꿔 끼움(줄이지 않음, 좌표도 그 파일 그대로). joinM은 NE 양 끝과 이은 거리",
+        "removed": {
+          "kp": 9,
+          "kr": 9
+        }
+      }
+    },
+    {
+      "file": "countries-lite.json",
+      "level": 0,
+      "features": 244,
+      "bytes": 615318,
+      "viewDeg": 60,
+      "toleranceM": 6958,
+      "digits": 2,
+      "note": "화면 폭 경도 60° 넘을 때(대륙 · 세계)",
+      "droppedIslands": 817,
+      "keptOriginal": [
+        "scr",
+        "va"
+      ]
+    }
+  ]
+}

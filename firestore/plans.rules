@@ -41,3 +41,43 @@
         && (!('log' in request.resource.data)
             || (request.resource.data.log is list && request.resource.data.log.size() <= 100));
     }
+
+    // 11. 일정 앱 공유 링크(plans.iseohyun.com/#s/{열쇠}): planShares/{token}
+    //     = { owner, planId, title, audience: 'anyone' | 'emails', emails: [소문자 메일…], scope: {보여 줄 날짜 · 칸},
+    //         plan: {공유 사본}, hash, expiresAt, createdAt, updatedAt }. 문서 id가 곧 링크의 비밀 열쇠(무작위 32자)다.
+    //     사본에는 주인이 고른 날짜 · 칸만 들어 있고, 원본 플랜(plans/{uid}/plans)은 계속 주인만 읽는다.
+    //     받은 사람은 열쇠를 아는 문서 하나만 읽는다(목록은 주인만). 기한(expiresAt)이 지나면 읽지 못하고,
+    //     받는 사람을 정한 링크(audience 'emails')는 그 구글 계정(메일 확인된 것)으로 로그인해야 읽는다.
+    //     관리자 명부에 있는 주인만 자기 플랜의 링크를 만들고 · 사본을 고치고 · 지운다(끊기). 기한은 지금부터 370일 안.
+    match /planShares/{token} {
+      function shareOwner() {
+        return request.auth != null && resource.data.owner == request.auth.uid && isAdmin();
+      }
+      function shareReader() {
+        return resource.data.expiresAt > request.time
+          && (resource.data.audience == 'anyone'
+              || (request.auth != null && request.auth.token.email_verified == true
+                  && request.auth.token.email.lower() in resource.data.emails));
+      }
+      function validShare() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['owner', 'planId', 'title', 'audience', 'emails', 'scope', 'plan', 'hash', 'expiresAt', 'createdAt', 'updatedAt'])
+          && d.owner == request.auth.uid
+          && d.planId is string && d.planId.size() > 0 && d.planId.size() <= 100
+          && d.title is string && d.title.size() <= 200
+          && d.audience in ['anyone', 'emails']
+          && d.emails is list && d.emails.size() <= 20
+          && ((d.audience == 'anyone' && d.emails.size() == 0) || (d.audience == 'emails' && d.emails.size() > 0))
+          && d.scope is map && d.plan is map && d.hash is string
+          && d.expiresAt is timestamp && d.expiresAt > request.time
+          && d.expiresAt < request.time + duration.value(370, 'd');
+      }
+      allow get: if shareOwner() || shareReader();
+      allow list: if shareOwner();
+      allow create: if request.auth != null && isAdmin() && token.size() >= 32 && token.size() <= 64 && validShare()
+        && exists(/databases/$(database)/documents/plans/$(request.auth.uid)/plans/$(request.resource.data.planId));
+      allow update: if shareOwner() && validShare()
+        && request.resource.data.planId == resource.data.planId
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if shareOwner();
+    }

@@ -1,7 +1,7 @@
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { TRANSPORT_LABEL, type MealKind, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { TRANSPORT_LABEL, type MealKind, abroadOf, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
 import { areaGroups, stayAreaOf, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
 import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
@@ -113,6 +113,8 @@ interface Props {
   onVisitLabel?: (key: string, label: string) => void;
   /** 계획 일정의 실제: 머문 곳으로 바뀜 · 안 함(취소) · 기록대로(accept) · 계획대로 했음(plan) · 되돌리기(null). 계획은 바꾸지 않는다 */
   onEntryActual?: (entryId: string, value: { key: string; label: string } | 'cancel' | 'accept' | 'plan' | null) => void;
+  /** 공유받은 플랜(받은 사람 화면): 연필 · 「!」처럼 고치는 단추를 모두 숨긴다 */
+  readOnly?: boolean;
 }
 
 type Row =
@@ -177,7 +179,7 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onAddMeal, onSetMeal, onEditMove, inline, actual, actualTrack, onVisitLabel, onEntryActual,
+  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onAddMeal, onSetMeal, onEditMove, inline, actual, actualTrack, onVisitLabel, onEntryActual, readOnly,
 }: Props) {
   // 숙박 상호를 줄여 쓰지 않고 다 보이려고, 타임라인 너비를 재서 줄 수를 정한다.
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -192,6 +194,8 @@ export function PlanTimeline({
     };
   }, []);
   const { showMoves, dimPast, highlightNow } = useSettings();
+  /** 해외 여행 플랜이면 위치를 모르는 일정도 지도 앱을 구글 지도로 연다 */
+  const abroad = useMemo(() => abroadOf(entries), [entries]);
   // 「지금」은 1분마다 다시 본다(현재 일정 강조 · 지난 일정)
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -264,7 +268,7 @@ export function PlanTimeline({
   if (entries.length === 0) {
     return (
       <p className={styles.empty}>
-        {editable ? '아직 일정이 없습니다. 오른쪽 위 + 로 첫 일정을 넣어 주세요.' : '아직 일정이 없습니다. 위쪽의 편집(연필)을 눌러 일정을 넣어 주세요.'}
+        {readOnly ? '보여 줄 일정이 없습니다.' : editable ? '아직 일정이 없습니다. 오른쪽 위 + 로 첫 일정을 넣어 주세요.' : '아직 일정이 없습니다. 위쪽의 편집(연필)을 눌러 일정을 넣어 주세요.'}
       </p>
     );
   }
@@ -783,7 +787,7 @@ export function PlanTimeline({
               })()}
             </button>
             {/* 실제 보기: 계획과 다르면 「!」. 누르면 아래에 실제로 반영 · 수정 */}
-            {check && (
+            {check && !readOnly && (
               <button className={`${styles.bang} ${decideId === e.id ? styles.bangOn : ''}`} title="계획과 다릅니다: 실제로 반영할지 수정할지 정하기"
                 aria-label={`${e.name}: 계획과 다름. 실제로 반영 또는 수정`} aria-expanded={decideId === e.id}
                 onClick={() => { setActEdit(null); setDecideId(decideId === e.id ? null : e.id); }}>!</button>
@@ -810,16 +814,18 @@ export function PlanTimeline({
                 {/* 위치가 있으면 지도 앱으로 열기(앱은 설정에서 고른다) */}
                 {menuId !== e.id && !e.transport && (hasPoint(e) || e.address) && (
                   <button className={styles.pen} title="지도 앱으로 열기" aria-label={`${e.place || e.name} 지도 앱으로 열기`}
-                    onClick={() => openInMap({ name: e.place || e.name, lat: e.lat, lng: e.lng, address: e.address })}>
+                    onClick={() => openInMap({ name: e.place || e.name, lat: e.lat, lng: e.lng, address: e.address, overseas: e.scope ? e.scope === 'overseas' : !!abroad })}>
                     <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
                   </button>
                 )}
-                {/* 연필: 누르면 아래에 단추 줄(편집 · 아이콘 · 위 메모 · 아래 메모), 다시 누르면 접힌다 */}
-                <button className={`${styles.pen} ${menuId === e.id ? styles.penOn : ''}`} title="편집 · 아이콘 · 메모"
-                  aria-label={`${e.name} 편집 단추 ${menuId === e.id ? '접기' : '펼치기'}`} aria-expanded={menuId === e.id}
-                  onClick={() => { setIconPick(false); setMenuId(menuId === e.id ? null : e.id); }}>
-                  <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>
-                </button>
+                {/* 연필: 누르면 아래에 단추 줄(편집 · 아이콘 · 위 메모 · 아래 메모), 다시 누르면 접힌다. 공유받은 플랜에는 없다 */}
+                {!readOnly && (
+                  <button className={`${styles.pen} ${menuId === e.id ? styles.penOn : ''}`} title="편집 · 아이콘 · 메모"
+                    aria-label={`${e.name} 편집 단추 ${menuId === e.id ? '접기' : '펼치기'}`} aria-expanded={menuId === e.id}
+                    onClick={() => { setIconPick(false); setMenuId(menuId === e.id ? null : e.id); }}>
+                    <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>
+                  </button>
+                )}
               </span>
             )}
           </div>

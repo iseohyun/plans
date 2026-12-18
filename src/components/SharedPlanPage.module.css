@@ -1,0 +1,10 @@
+/* 공유받은 플랜(#s/…) 위의 안내 줄: 읽기 전용 · 기한 · 보이는 날짜, 실제 기록이 있으면 계획 · 실제 */
+.bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+}
+.tag { font-size: 0.78rem; font-weight: 700; padding: 2px 8px; border-radius: var(--r-pill); background: var(--fg); color: var(--bg); }
+.info { font-size: 0.82rem; color: var(--muted); }
+.seg { margin-left: auto; display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-pill); overflow: hidden; }
+.seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 12px; font-size: 0.8rem; font-weight: 700; }
+.seg button[aria-pressed='true'] { background: var(--fg); color: var(--bg); }

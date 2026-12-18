@@ -122,10 +122,21 @@ interface Props {
   onRemove?: () => void;
   /** 다른 곳(출처)에서 가져온 일정을 고칠 때 */
   sourced?: boolean;
+  /** 해외 여행 플랜이면 그 쪽('jp' 일본 · 'world' 그 밖): 위치 찾기에 현지어 · 영어 이름 안내를 붙인다 */
+  abroad?: 'jp' | 'world' | null;
 }
 
+/** 해외 장소 찾기 예시: 한국어 이름은 지도 자료에 없는 곳이 많아 현지어 · 영어 이름 + 도시 이름으로 찾게 한다 */
+const ABROAD_EXAMPLE = {
+  jp: { names: '小倉駅 · Kokura Station', withCity: 'Nanzoin Sasaguri' },
+  world: { names: 'Sagrada Família · Gare de Lyon', withCity: 'Gare de Lyon Paris' },
+} as const;
+
 /** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
-export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, sourced }: Props) {
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, sourced, abroad }: Props) {
+  // 플랜이 해외 여행이거나, 고른 위치가 해외면 현지어 · 영어 이름 안내를 보인다
+  const abroadKind = abroad ?? (draft.countryCode && draft.countryCode !== 'kr' ? (draft.countryCode === 'jp' ? 'jp' : 'world') : null);
+  const example = abroadKind ? ABROAD_EXAMPLE[abroadKind] : null;
   const [results, setResults] = useState<GeoResult[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -263,12 +274,18 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
               value={draft.address}
               onChange={(e) => set('address', e.target.value)}
               onKeyDown={onAddressKey}
-              placeholder="주소나 장소. 예: 서울특별시 중구 세종대로 110"
+              placeholder={example ? `장소 이름. 예: ${example.names}` : '주소나 장소. 예: 서울특별시 중구 세종대로 110'}
             />
             <button type="button" className={page.btn} onClick={search} disabled={searching || !draft.address.trim()}>
               <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-search" /></svg> {searching ? '찾는 중…' : '찾기'}
             </button>
           </div>
+          {example && (
+            <p className={styles.note}>
+              해외 장소는 현지어나 영어 이름으로 찾아야 잘 나옵니다(예: {example.names}). 같은 이름이 여러 곳이면 도시 이름을 붙이고
+              (예: {example.withCity}), 결과에 적힌 지역을 보고 고르세요.
+            </p>
+          )}
           <p className={styles.note}>
             「찾기」를 누르면 적은 글자를 OpenStreetMap 검색 서버로 보냅니다. 집 주소처럼 개인적인 곳은 찾지 말고 지도에서 직접 눌러 주세요.
           </p>
@@ -277,7 +294,9 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
             <div className={styles.results}>
               {results.length === 0 ? (
                 <p className={styles.note}>
-                  찾지 못했습니다. 번지를 빼고 도로 이름까지만 적거나, 장소 이름으로 찾거나, 지도에서 직접 눌러 주세요.
+                  {example
+                    ? `찾지 못했습니다. 현지어나 영어 이름에 도시 이름을 붙여 다시 찾거나(예: ${example.withCity}), 지도에서 직접 눌러 주세요.`
+                    : '찾지 못했습니다. 번지를 빼고 도로 이름까지만 적거나, 장소 이름으로 찾거나, 지도에서 직접 눌러 주세요. 해외 장소라면 현지어나 영어 이름으로 찾아 보세요.'}
                 </p>
               ) : (
                 <ul>

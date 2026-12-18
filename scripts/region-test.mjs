@@ -15,7 +15,9 @@ const out = await build({
   stdin: {
     contents: [
       "export { lookupRegion } from './src/services/regionLookup.ts';",
-      "export { loadGeo, pickFeature, japanMunisGeo } from './src/services/geo.ts';",
+      "export { loadGeo, pickFeature, japanMunisGeo, inSouthKorea } from './src/services/geo.ts';",
+      "export { isOverseasTarget, appFor } from './src/services/mapApp.ts';",
+      "export { abroadOf } from './src/types/plan.ts';",
       "export { regionLabel, japanPrefShort, isJapanRegion } from './src/constants/regions.ts';",
       "export { areaOf } from './src/components/planFocus.ts';",
       "export { draftFrom, entryInputFrom } from './src/components/EntryForm.tsx';",
@@ -128,6 +130,32 @@ check('상자 · 국내 일정은 그대로', M.draftFrom(entry({ lat: 37.57, ln
 const draft = { ...M.draftFrom(entry({ lat: 33.59, lng: 130.42 })), country: undefined };
 check('상자 · 나라 이름은 경계 자료에서', M.entryInputFrom(draft, { scope: 'overseas', regionCode: 'jp40', country: '일본' }).country, '일본');
 check('상자 · 검색한 나라 이름이 먼저', M.entryInputFrom({ ...draft, country: '日本' }, { scope: 'overseas', regionCode: 'jp40', country: '일본' }).country, '日本');
+
+// 한국 땅인지(지도 앱 고르기): 제주 · 울릉 · 독도 · 서해 섬은 한국, 쓰시마 · 규슈 · 북한은 아님
+const krPlaces = {
+  서울역: [37.5547, 126.9707], 부산역: [35.1151, 129.0422], 제주공항: [33.5104, 126.4914], 서귀포: [33.2541, 126.56],
+  울릉도: [37.4842, 130.9057], 독도: [37.2426, 131.8669], 백령도: [37.9687, 124.7166], 마라도: [33.1176, 126.2669],
+  흑산도: [34.6838, 125.4334], 강릉: [37.7519, 128.8761],
+  쓰시마_이즈하라: [34.2025, 129.2878], 쓰시마_히타카쓰: [34.6517, 129.4833], 후쿠오카: [33.5902, 130.4017],
+  고토: [32.6953, 128.8414], 평양: [39.0392, 125.7625], 개성: [37.9707, 126.5547], 원산: [39.1528, 127.4436],
+};
+const inKr = Object.fromEntries(Object.entries(krPlaces).map(([k, [lat, lng]]) => [k, M.inSouthKorea(lat, lng)]));
+check('한국 땅 · 한국', ['서울역', '부산역', '제주공항', '서귀포', '울릉도', '독도', '백령도', '마라도', '흑산도', '강릉'].map((k) => inKr[k]), Array(10).fill(true));
+check('한국 땅 · 아님', ['쓰시마_이즈하라', '쓰시마_히타카쓰', '후쿠오카', '고토', '평양', '개성', '원산'].map((k) => inKr[k]), Array(7).fill(false));
+
+// 해외는 지도 앱 설정과 상관없이 구글
+check('지도 앱 · 국외 표시', M.appFor('naver', { name: '小倉駅', overseas: true }), 'google');
+check('지도 앱 · 국내 표시', M.appFor('naver', { name: '서울역', overseas: false, lat: 33.59, lng: 130.4 }), 'naver');
+check('지도 앱 · 좌표로(후쿠오카)', M.appFor('kakao', { name: 'x', lat: 33.5902, lng: 130.4017 }), 'google');
+check('지도 앱 · 좌표로(독도)', M.appFor('kakao', { name: '독도', lat: 37.2426, lng: 131.8669 }), 'kakao');
+check('지도 앱 · 좌표 없음은 설정대로', M.appFor('naver', { name: '어딘가' }), 'naver');
+
+// 해외 여행 플랜인지(찾기 안내 · 지도 앱)
+const sc = (scope, regionCode) => ({ scope, regionCode });
+check('해외 플랜 · 일본', M.abroadOf([sc('domestic', '21'), sc('overseas', 'jp40'), sc('overseas', 'jp40'), sc('overseas')]), 'jp');
+check('해외 플랜 · 그 밖', M.abroadOf([sc('overseas'), sc('overseas', 'jp40'), sc('overseas')]), 'world');
+check('해외 플랜 · 국내가 더 많음', M.abroadOf([sc('domestic', '11'), sc('domestic', '26'), sc('overseas', 'jp40')]), null);
+check('해외 플랜 · 국외 없음', M.abroadOf([sc('domestic', '11'), {}]), null);
 
 console.log(`통과 ${pass} · 실패 ${fail}`);
 process.exit(fail ? 1 : 0);

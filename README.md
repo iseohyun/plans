@@ -9,6 +9,7 @@
 - 화면: 한 화면에 지도(시도 · 서울 자치구별 일정 수, 국외는 점과 이동 경로) · 플랜 목록(누르면 일정 펼치기) · 히스토리(GitHub 기여 그래프 모양). 플랜 화면은 타임라인과 이동 경로 지도, 재생.
 - 주소 검색은 [Nominatim 이용 규칙](https://operations.osmfoundation.org/policies/nominatim/)을 따릅니다. 지도와 검색 결과: © OpenStreetMap 기여자.
 - 일본 행정경계(`public/geo/japan-*`): 出典：「国土数値情報（行政区域データ）」（国土交通省）をもとに加工(N03 2026-01-01 기준, CC BY 4.0, 간략화 · 병합, 독도 없음). 다시 만들기: `node scripts/japan-geo.mjs <가공본 폴더>`.
+- 이웃 나라 땅(`public/geo/world`): Made with Natural Earth(1:10m 나라 경계, 한국 시각, 퍼블릭 도메인)를 줄인 것.
 
 실제로 써 보며 정한 화면 · 데이터의 까닭은 [docs/lessons-from-use.md](docs/lessons-from-use.md)에 있습니다.
 

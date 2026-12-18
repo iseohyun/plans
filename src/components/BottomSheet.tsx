@@ -9,7 +9,7 @@ import styles from './StayView.module.css';
  * + 단추 대신 끌어 올리기(사용자 결정, 2026-12-10). 손잡이를 눌러도 펼치기 · 접기.
  * 본문(main)은 따로 겹침 층(isolation)이라, 헤더까지 덮도록 body에 그린다.
  */
-export function BottomSheet({ labelledBy, head, children, detail, onClose, resetKey }: {
+export function BottomSheet({ labelledBy, head, children, detail, onClose, resetKey, startFull = false }: {
   labelledBy: string;
   head: ReactNode;
   children: ReactNode;
@@ -17,10 +17,12 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
   onClose: () => void;
   /** 바뀌면 다시 접는다(다른 항목을 열 때) */
   resetKey?: string;
+  /** 처음부터 펼친 채로 연다(먼저 볼 것과 자세한 내용을 함께 보아야 하는 서랍: 공유 링크) */
+  startFull?: boolean;
 }) {
   const sheetRef = useRef<HTMLElement>(null);
   const peekRef = useRef<HTMLDivElement>(null);
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(startFull);
   /** 접혔을 때 아래로 숨기는 높이(px) */
   const [peekOff, setPeekOff] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
@@ -30,7 +32,8 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
   useLayer(true, onClose, sheetRef);
   /** 방금 끌었으면 손잡이의 누르기(click)는 무시한다 */
   const justDragged = useRef(false);
-  useEffect(() => setFull(false), [resetKey]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setFull(startFull), [resetKey]);
 
   // 접혔을 때 보일 높이: 먼저 볼 것의 아래 끝까지
   useLayoutEffect(() => {

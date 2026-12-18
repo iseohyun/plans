@@ -3,7 +3,7 @@ import { Icon } from './Icon';
 import styles from './HeaderBar.module.css';
 import type { Theme } from '../services/settings';
 import { QuickSettings } from './QuickSettings';
-import { ShareSheet } from './ShareSheet';
+import { ShareSheet, type ShareLinkProps } from './ShareSheet';
 
 interface Props {
   title: string;
@@ -19,9 +19,11 @@ interface Props {
   editActive?: boolean;
   /** 주면(플랜 화면) 제목 왼쪽에 앱 아이콘을 두고, 누르면 전체 일정(home)으로 간다 */
   onHome?: () => void;
+  /** 주면(내 플랜 화면) 공유 서랍에서 그 플랜의 기간 제한 링크를 만들고 끊는다 */
+  shareLink?: ShareLinkProps;
 }
 
-export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive, onHome }: Props) {
+export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive, onHome, shareLink }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -88,7 +90,7 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
           onSettingsPage();
         }}
       />
-      {shareOpen && <ShareSheet title={title} onClose={closeShare} onDone={shareDone} />}
+      {shareOpen && <ShareSheet title={title} onClose={closeShare} onDone={shareDone} link={shareLink} />}
       {toast && <div className={styles.toast} role="status">{toast}</div>}
     </header>
   );

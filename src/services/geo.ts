@@ -10,6 +10,11 @@ export interface GeoFeature {
     shortName?: string;
     /** 일본 시정촌: 든 도도부현 코드(jp40) */
     parent?: string;
+    /**
+     * 행정 단계: 0 나라 · 1 광역(시도 · 도도부현 · 주) · 2 기초(시군구 · 시정촌). 이름표를 배율에 따라 고를 때 쓴다.
+     * 비어 있으면 그리는 쪽이 정한다(큰 구역 1, 자세한 구역 2)
+     */
+    level?: number;
     center: [number, number];
     bbox: [number, number, number, number];
   };
@@ -27,6 +32,14 @@ export const JAPAN_PREFS_GEO = '/geo/japan-prefs-geo.json';
 export const japanMunisGeo = (prefCode: string) => `/geo/japan-munis/${prefCode.replace(/^jp/, '')}.json`;
 /** 일본 경계를 그린 화면에 적는 출처(이용 규약이 정한 꼴: 출처와 가공했음을 함께) */
 export const JAPAN_GEO_CREDIT = '出典：「国土数値情報（行政区域データ）」（国土交通省）をもとに加工';
+/**
+ * 세계지도(나라 244개): Natural Earth 1:10m 나라 경계(한국 시각, 퍼블릭 도메인)를 지도 자료 저장소(geo)의 tools/build-world.mjs로
+ * 화면 폭 경도 20° 안쪽에 맞게 줄인 것(점 사이 약 2.3km). 행정구역 지도에 이웃 나라 땅을 흐리게 깐다.
+ * 코드는 ISO 두 글자 소문자(kr · kp · jp · cn …), 이름은 한국어(name)와 영어(nameEn).
+ */
+export const WORLD_GEO = '/geo/world/countries.json';
+/** 경계 파일이 나라 하나를 통째로 덮으면 그 나라 코드. 그 나라는 세계지도 대신 이 파일로 자세히 그린다 */
+export const GEO_COUNTRY: Record<string, string> = { [PROVINCES_GEO]: 'kr', [JAPAN_PREFS_GEO]: 'jp' };
 
 const cache = new Map<string, Promise<GeoFeature[]>>();
 
@@ -58,7 +71,8 @@ export function polygonsOf(f: GeoFeature): number[][][][] {
   return (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates) as number[][][][];
 }
 
-function inRing(x: number, y: number, ring: number[][]) {
+/** 점(x, y)이 고리 안에 드는지(짝홀 규칙). 고리는 닫혀 있지 않아도 된다 */
+export function inRing(x: number, y: number, ring: number[][]) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i];
@@ -67,6 +81,21 @@ function inRing(x: number, y: number, ring: number[][]) {
   }
   return inside;
 }
+
+/**
+ * 남한 영역을 거칠게 두른 다각형([경도, 위도]): 본토 · 제주 · 서해 섬 · 울릉도 · 독도를 넣고
+ * 쓰시마 · 규슈 · 고토 · 북한(휴전선 북쪽)은 뺀다. 경계 자료를 받지 않고 바로(동기로) 국내인지 가를 때 쓴다.
+ * 바다 쪽은 넉넉하게 잡았으니 해안 · 섬 근처의 국내 점은 다 들어오고, 이웃 나라 땅은 들어오지 않는다.
+ */
+const SOUTH_KOREA_AREA: [number, number][] = [
+  [124.3, 38.1], [126.0, 37.75], [126.7, 37.95], [127.1, 38.3], [128.3, 38.65], [128.6, 38.75], // 서해 북쪽 · 휴전선
+  [132.2, 37.6], [132.2, 36.9], [129.75, 35.35], [129.35, 34.95], // 동해(울릉도 · 독도) · 부산 앞바다
+  [128.9, 34.65], [128.5, 34.0], [127.5, 33.6], [127.2, 32.9], // 쓰시마 서쪽 · 남해 · 제주 동쪽
+  [125.9, 32.9], [124.9, 33.7], [124.4, 34.3], [124.3, 36.0], // 제주 남쪽 · 서해
+];
+
+/** 좌표가 남한 영역 안인지(위 다각형으로 거칠게) */
+export const inSouthKorea = (lat: number, lng: number) => inRing(lng, lat, SOUTH_KOREA_AREA);
 
 /** 점(경도 x, 위도 y)이 구역 안에 드는지 */
 export function contains(f: GeoFeature, x: number, y: number) {
@@ -86,6 +115,34 @@ function distanceTo(f: GeoFeature, x: number, y: number) {
     }
   }
   return Math.sqrt(best);
+}
+
+/**
+ * 고리를 사각형 [서, 남, 동, 북] 안으로 자른다(Sutherland–Hodgman). 사각형 밖 조각들은 사각형 가장자리를 따라 이어지므로
+ * 칠하는 데에는 문제없다(가장자리는 화면 밖에 두고 쓴다). 다 밖이면 빈 배열
+ */
+export function clipRing(ring: number[][], [w, s, e, n]: number[]): number[][] {
+  type Side = [(p: number[]) => boolean, (a: number[], b: number[]) => number[]];
+  const sides: Side[] = [
+    [(p) => p[0] >= w, (a, b) => [w, a[1] + ((w - a[0]) * (b[1] - a[1])) / (b[0] - a[0])]],
+    [(p) => p[0] <= e, (a, b) => [e, a[1] + ((e - a[0]) * (b[1] - a[1])) / (b[0] - a[0])]],
+    [(p) => p[1] >= s, (a, b) => [a[0] + ((s - a[1]) * (b[0] - a[0])) / (b[1] - a[1]), s]],
+    [(p) => p[1] <= n, (a, b) => [a[0] + ((n - a[1]) * (b[0] - a[0])) / (b[1] - a[1]), n]],
+  ];
+  let pts = ring;
+  for (const [inside, cut] of sides) {
+    const out: number[][] = [];
+    pts.forEach((cur, i) => {
+      const prev = pts[(i + pts.length - 1) % pts.length];
+      if (inside(cur)) {
+        if (!inside(prev)) out.push(cut(prev, cur));
+        out.push(cur);
+      } else if (inside(prev)) out.push(cut(prev, cur));
+    });
+    pts = out;
+    if (!pts.length) break;
+  }
+  return pts;
 }
 
 /** 점이 든 구역. 어느 구역에도 들지 않으면(바닷가 · 작은 섬) 가장 가까운 구역과 그 거리(도 단위) */

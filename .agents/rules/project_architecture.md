@@ -2,13 +2,41 @@
 
 ## 기술 구성
 - React 18 + Vite 5 + TypeScript. 지도는 SVG 행정구역 보기와 Leaflet + OpenStreetMap.
-  - 행정구역 보기(`RegionMap`)도 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기 · ＋/− 버튼으로 확대하고 끌어서 옮긴다(viewBox를 바꿈, 최대 12배. 일본이 들어간 넓은 지도는 화면 폭이 경도 약 0.7도가 될 때까지). 4px 넘게 끌면 구역 고르기로 보지 않는다. 선(non-scaling-stroke)과 이름 크기는 배율로 나눠 화면에서 같게 둔다. 경계 파일이 바뀌면 전체 보기로 돌아간다.
+  - 행정구역 보기(`RegionMap`)도 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기로 확대하고 끌어서 옮긴다(viewBox를 바꿈, 최대 12배. 일본이 들어간 넓은 지도는 화면 폭이 경도 약 0.7도가 될 때까지). 4px 넘게 끌면 구역 고르기로 보지 않는다. 선(non-scaling-stroke)과 이름 크기는 배율로 나눠 화면에서 같게 둔다. 경계 파일이 바뀌면 전체 보기로 돌아간다.
 - 데이터는 Firebase(iseohyun 프로젝트) Firestore `plans/{uid}/plans/{planId}`. 로그인은 Google.
 - 주소 → 좌표는 OpenStreetMap의 공개 Nominatim 서버(`src/services/geocode.ts`). 좌표 → 시도 · 서울 자치구(일본은 도도부현)는 앱 안의 경계 자료로 정한다(`src/services/regionLookup.ts`).
 - 경계 자료(`public/geo`): 국내 시도 · 서울 자치구, 일본 도도부현(`japan-prefs-geo.json`) · 시정촌(`japan-munis/NN.json`).
   - 일본 자료는 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)의 간략화 가공본을 `node scripts/japan-geo.mjs <가공본 폴더>`로 옮긴 것이다. 독도가 들어 있으면 멈추고, 다른 구역 안에 박힌 조각(飛び地)은 바깥 구역의 구멍으로 뚫는다.
   - 일본 경계를 그린 화면에는 출처 `JAPAN_GEO_CREDIT`(services/geo.ts)를 적는다(이용 규약: 출처와 가공했음을 함께). 일본 코드는 jp를 붙여(jp40 · jp40133) 국내 코드(11 · 11010)와 섞이지 않게 한다.
   - 일본 한자(数 · 内 · 区 …)는 맑은 고딕에 없고 한국어 Windows 기본 상태에는 일본어 글꼴도 없다. `--font-body` 끝에 일본어 글꼴을 두고, 웹 글꼴 Noto Sans JP는 일본 일정 · 가져온 플랜이 있을 때만 붙인다(`services/fonts.ts`).
+- 큰길 자료(`public/roads`, 2026-12-18): OpenStreetMap 큰길(motorway · trunk · primary와 그 연결로)을 교차로 그래프로 만든 1°×1° 칸 파일(`<위도>_<경도>.json`)과 목록(`index.json`). 지금은 한국 · 일본.
+  - 만들기: Geofabrik 나라별 추출본(.osm.pbf) → `node scripts/roads/pbf-ways.mjs <추출본> <나라.json.gz>` → `node --max-old-space-size=8192 scripts/roads/build.mjs public/roads --waysgz <나라.json.gz> …`. 나라 파일을 모두 한 번에 넣는다(칸 파일을 지우고 다시 씀). 추출본 · 중간 파일은 저장소에 넣지 않는다.
+    - 한국은 `--secondary "33.0,126.0,33.7,127.1;37.4,130.7,37.6,131.0"`을 붙인다. 제주 · 울릉은 국도가 지방도로 바뀌어 일주도로가 OSM에 secondary로 적혀 있어, 이것을 넣지 않으면 섬 안 구간이 모두 곧은 선이 된다.
+  - 앱은 플랜이 지나는 칸만 받아 브라우저 안에서 길을 찾는다(`services/roads.ts`, A*). 플랜 좌표를 바깥 길 찾기 서버로 보내지 않는다.
+  - 어느 구간을 큰길로 이을지는 `components/roadLegs.ts`(비행기 · 기차 교통편에서 떠나는 구간, 철길 · 뱃길 · 도보 수단은 뺌)와 `roads.ts`의 기준(1.5km 안 · 큰길까지 5km 넘게 · 이어지지 않음 · 곧은 거리의 4배 넘게 돌아감이면 곧은 선)이 정한다.
+  - 계획 보기의 행정구역 지도(`RegionMap`)는 확대하면(화면 폭이 경도 3도 아래) 보이는 범위의 칸을 받아 큰길을 배경으로 흐리게 그린다(`roadLinesIn`).
+  - 출처: 자료와 가공본은 ODbL을 따른다. 큰길(이동선 · 배경)을 그린 행정구역 지도 오른쪽 아래에 `ROADS_CREDIT`를 적는다(거리 지도는 Leaflet 출처). 실제 보기에서 재생 점이 큰길을 따라갈 때도 적는다.
+- ◀ ▶ 재생(2026-12-19): 큰길 경로(`useRoadLegs`)와 실제로 지나간 길(`legsOf`)은 계획 · 실제 보기 모두 구한다. 선을 그릴지는 `routeLines`(계획 보기만)가, 재생 점이 갈 길은 `via`(실제) → `road`(큰길) → 곧은 선 차례가 정한다.
+  - 지도가 맞출 범위는 `components/playFrame.ts`의 `dayFramePoints`(그날 약속 · 그 사이 길 · 전날 마지막 약속에서 오는 길)가 두 지도에 함께 준다. `scripts/map-test.mjs`가 시험한다.
+  - 행정구역 지도는 `fitPoints`로 맞춘 보기로 0.8초(`GLIDE_MS`) 옮긴 뒤 점을 움직인다(가운데는 곧게, 폭은 배율 비로). 옮기는 동안 장소 이름 자리 · 큰길 배경은 옮겨 갈 보기(`playView`)로 미리 정해 글이 흔들리지 않게 하고, 끌기 · 휠 · 두 손가락 · 두 번 누르기 · 전체 보기(`userMoveRef`)가 오면 멈춘다.
+  - 거리 지도는 `flyToBounds`(0.8초, 가장자리 40px, 최대 15)를 하고 `moveend`(오지 않으면 잠시 뒤)에 점을 움직인다. 같은 범위면 바로 움직인다. 재생으로 고른 약속은 고른 약속 따라가기(`selected`)에서 지도를 옮기지 않는다.
+  - 길 찾기 · 칸 자료를 고치면 `node scripts/road-test.mjs`(public/roads 자료로, 공개된 장소 좌표만)를 돌린다.
+- 지도 고정(리모컨의 자물쇠, 2026-12-19, Plans Common GUI v0.1.2 `map-lock`): 규칙과 기기별 처음 상태(`touchFirst`, `(pointer: coarse)`면 고정)는 `components/mapLock.ts`(`useMapLock` · `asksToMove`), 자물쇠 단추 · 지도 안 알림 · 전체 보기 뒤 초점은 `MapLockParts.tsx`. 확대 · 축소 단추(+ · −)는 Leaflet 기본 것까지 두지 않는다.
+  - 행정구역 지도는 고정 중에도 포인터를 받아 옆으로 밀기 · 마우스 끌기면 켤지 묻고(`lockPtr`), 두 번째 손가락이 오면 풀고 그 두 손가락으로 바로 확대한다. 휠은 세로면 화면 굴리기 그대로, 옆이면 묻기, Ctrl+휠이면 풀고 확대. 전체 보기 단추는 처음 보기(`home`)와 다를 때만(`atHome`).
+  - 거리 지도(PlanMap · OverseasMap)는 Leaflet 처리기를 끄고 `leafletBase.ts`의 `watchLockedGestures`가 손짓을 본다(상자에 `touch-action: pan-y`인 `.lockedBox`). 전체 보기 단추는 `awayFromFit`(fitBounds와 같은 셈)으로 옮겨졌을 때만 보인다.
+  - 플랜 화면의 두 지도는 `PlanPage`의 `mapLocked` 하나를 함께 쓴다(지도를 바꿔도 그대로). home · 국외 보기의 지도는 저마다 따로 정한다. 고정 상태는 기억하지 않는다.
+  - 켤지 물을 손짓(`asksToMove`)은 `scripts/map-test.mjs`가 시험한다. 터치 스크롤 · 두 손가락은 실제 폰이나 터치 흉내(CDP `Emulation.setTouchEmulationEnabled` + `Input.dispatchTouchEvent`)로 본다.
+- 세계지도(`public/geo/world/countries.json`, 2026-12-19, 자료는 경계 연구 방이 만들고 고침): Natural Earth 1:10m 나라 경계(한국 시각, 퍼블릭 도메인) 244개를 줄인 것. 속성은 code(ISO 두 글자 소문자) · name(한국어) · nameEn · center · bbox. 경로와 꼴이 바뀌면 `WORLD_GEO`(services/geo.ts)와 map-test를 함께 고친다.
+  - 행정구역 지도(`RegionMap`)는 지도 틀(경계 파일 전체)에서 반 폭씩 더 넓힌 범위(끌어서 닿는 곳)에 드는 다른 나라 땅을 `.foreign`(`--sunken`과 `--map-sea`를 섞은 색)으로 깐다. 자세히 그린 나라는 `GEO_COUNTRY`(경계 파일 → 나라 코드)로 알아 세계지도에서 뺀다.
+  - 자세한 경계와 세계지도 경계는 맞닿는 곳에서 수 km씩 어긋난다(한국 · 북한 사이 대개 2 ~ 8km). 그 틈에 바다색이 보이지 않게 자세히 그린 나라의 세계지도 땅(`.seam`)을 이웃 나라 테두리 양쪽 10km 띠(SVG mask) 안에서만 자세한 경계 밑에 깐다.
+  - 이웃 나라 이름은 보기가 바뀔 때마다 지금 보이는 가장 넓은 조각의 무게중심에 놓는다(그 조각 안이고 자세한 구역 밖일 때만, 다른 구역 이름보다 나중 차례).
+  - 지도에 그릴 한국 약속이 없는 일본 여행은 일본 경계만 받고(`PlanPage`의 geoUrl) 한국은 세계지도 땅으로 그린다.
+- 장소 이름 자리(`components/callouts.ts`, 2026-12-19): 점에서 6가지 거리(30 ~ 140px) × 14방향 후보 중, 점 · 이동선 · 놓인 이름 · 끌줄을 덮지 않고 끌줄이 다른 점 · 이름을 지나지 않는 자리에서 비용(거리 · 왼쪽 · 기울기 · 끌줄 엇갈림과 가까움 · 이동선 가로지름 · 자기 이동선 방향 · 처음 보기 밖 · 이웃 점 쪽)이 가장 작은 곳을 고른다. 놓을 곳이 없으면 그 이름은 뺀다(풍선 글은 남음).
+  - 재생 · 강조한 점이 먼저, 그다음 붐비는 점부터 고른다. 일정 · 날짜를 고르거나 올리면 그 약속의 이름만 놓고 나머지 점은 비켜 갈 장애물로만 쓴다. 구역 이름(`pickAreaLabels`)도 놓인 장소 이름 · 점 · 끌줄을 피한다.
+  - 끌줄 · 밑줄은 `.leader`(`--alert`, 1px, non-scaling-stroke). 글자 폭은 canvas로 재고(`labelWidth`), 웹 글꼴을 다 받은 뒤에만 기억한다.
+  - 이동선(`.seg`)은 모두 path로 그리고, 그 밑에 같은 꼴의 표면색 테두리(`.segCase`, 굵기 +3px)를 먼저 모두 깐다. 강조색이 어두운 바다와 대비가 낮아도(파랑 · 보라 · 빨강 1.5:1 안팎) 이동선이 보인다.
+  - 고치면 `node scripts/map-test.mjs`(가짜 화면 좌표 · 공개 장소 이름만)를 돌린다. 이름 겹침 · 점이나 이동선 덮음 · 끌줄 엇갈림이 없어야 한다.
+- 해외 여행 플랜(`abroadOf`)의 지도(행정구역 · 거리 지도)와 ◀ ▶는 `mapEntriesOf`(types/plan.ts)로 국내 공항 일정(국내 위치이면서 비행기 교통편이거나 이름 · 장소에 공항 · airport · 空港)을 뺀다. 타임라인과 저장된 일정은 그대로다.
 - 배포는 GitHub Pages(GitHub Actions, `.github/workflows/deploy.yml`). 도메인은 `public/CNAME`.
 
 ## CSS 스타일링 정책 (2026-12-04 결정)
@@ -46,6 +74,12 @@
   - 지역 코드는 통계청 옛 17개 시도 경계를 따른다. 2026-07-01 출범한 전남광주통합특별시도 광주(24) · 전남(36)으로 나눠 본다.
   - 위치 없이도 저장할 수 있다. 위치가 없는 일정은 「전체」와 해마다의 보기에만 들어간다.
 - 숙박 예약 = `Stay`(src/types/plan.ts): `{ id, name, address?, addressEn?, checkIn, checkInFrom?, checkInTo?, checkOut, checkOutBy?, price?, currency?, vatIncluded?, payment?('prepaid'|'onsite'), site?(예약 사이트), bookingNo?, pin?, guestName?, guestNameEn?, email?, phone?, room?, breakfast?, cancelPolicy? }`. 예약자 연락처 · 예약번호 · PIN은 이 문서(본인 · 관리자만)에만 둔다. 저장소 · 페이지에 예시로도 실제 값을 쓰지 않는다. 보안 규칙은 숙박 100개까지(2026-12-08 배포).
+- 기간 제한 공유 링크(사용자 결정, 2026-12-18): 최상위 컬렉션 `planShares/{열쇠}`(설계서 4-11 · 6장). 문서 id가 링크의 비밀 열쇠(`newShareToken`: 24바이트 무작위 → base64url 32자)다.
+  - 받은 사람에게 원본 플랜(`plans/{uid}/plans`)을 열지 않는다. 고른 날짜 · 칸만 담은 **사본**(`plan`)을 링크 문서에 두고 그것만 읽게 한다. 기한(`expiresAt`) · 받는 사람(`audience` · `emails`, 메일 확인된 구글 계정)은 보안 규칙이 막는다.
+  - 사본에 넣는 칸은 `services/share.ts`의 칸 목록(ENTRY_BASE · TRANSPORT_BASE · STAY_BASE와 메모 · 좌석 · 예약 묶음)에 적힌 것뿐이다. 새 칸을 모델에 더하면 이 목록에 넣을지 정한다(넣지 않으면 받은 사람에게 가지 않음). 영수증 사진 · PIN · 예약자 메일 · 예약 화면 주소 · 캡처 · `src` · `source`는 넣지 않는다.
+  - 사본 맞추기는 주인 앱의 `useMyShares`(services/hooks.ts): 플랜을 오류 없이 받은 뒤 내 링크를 구독하고, 사본 지문(`hash`)이 다르면 다시 쓰고, 기한이 지난 링크는 지운다. 목록에 없는 플랜의 링크는 지우지 않는다(기기 사본이 늦을 수 있음). 플랜을 지울 때 `deletePlan`이 그 플랜의 링크를 지운다.
+  - 받은 사람 화면은 `SharedPlanPage` → `PlanReadOnly`(PlanEditor의 `readOnly`: 고치는 단추 · 출처 줄을 숨기고 저장 함수를 넘기지 않음). 기한은 규칙이 막고, 열어 둔 화면은 30초마다 기한을 다시 본다.
+  - 고르기 · 사본 · 기한 계산을 고치면 `node scripts/share-test.mjs`(지어낸 플랜만)를 돌린다.
 - 일정 · 숙박 배열은 트랜잭션으로 최신 값을 읽어 고친 뒤 쓴다(`src/services/planStore.ts`). 화면은 이 파일의 함수만 부른다.
 - 보안 규칙의 필드 목록(`firestore/plans.rules`)과 이 모델을 함께 고친다.
 
@@ -63,7 +97,8 @@
 - 일정·위치 데이터는 저장소와 공개 페이지에 넣지 않는다. 예시 데이터도 넣지 않는다.
 - Firebase 웹 설정값(apiKey 등)은 공개되는 값이라 코드에 둔다. 서비스 계정 키·비밀 키는 절대 넣지 않는다.
 - 데이터 보호는 Firestore 보안 규칙이 맡는다. 규칙 조각은 `firestore/plans.rules`, 실제 배포는 iseohyun 프로젝트의 `firestore.rules`에 합쳐서 한다.
-- 로그인 전에는 Firestore를 읽지 않는다(`usePlans`는 uid가 있을 때만 구독).
+- 로그인 전에는 Firestore를 읽지 않는다(`usePlans`는 uid가 있을 때만 구독). 예외는 공유 링크 화면(`#s/{열쇠}`) 하나로, 그 링크 문서만 읽는다.
+- 공유 링크 열쇠는 비밀 값이다. 저장소 · 콘솔(console 출력)에 남기지 않는다. 시험에 쓴 링크는 시험이 끝나면 끊는다(시험 플랜을 지우면 함께 끊김).
 
 ## 화면
 - 화면 · 동작 설계는 **`docs/design-spec.md`(표준설계서)** 한 곳에 지금 유효한 것만 둔다. 사용자가 화면을 새로 정하면 그 문서를 고치고 「결정 기록」에 날짜를 적는다. 이 파일에는 구현 규칙만.
