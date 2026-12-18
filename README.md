@@ -10,9 +10,9 @@
 - 주소 검색은 [Nominatim 이용 규칙](https://operations.osmfoundation.org/policies/nominatim/)을 따릅니다. 지도와 검색 결과: © OpenStreetMap 기여자.
 - 지도 자료(경계 · 이웃 나라 땅 · 큰길)는 이 저장소에 넣지 않고 지도 자료 저장소 [iseohyun/geo](https://github.com/iseohyun/geo)의 GitHub Pages에서 받습니다. 받은 자료는 기기에 저장해 두고 다시 씁니다.
   - 국내 행정구역: 통계청 SGIS(공공누리 제1유형)의 행정동 경계를 vuski/admdongkor(CC BY 4.0)가 가공한 것을 시도 · 시군구로 합쳐 줄인 것.
-  - 일본 행정경계: 出典：「国土数値情報（行政区域データ）」（国土交通省）をもとに加工(N03 2026-01-01 기준, CC BY 4.0, 간략화 · 병합, 독도 없음). 만드는 도구: `node scripts/japan-geo.mjs <가공본 폴더> <출력 폴더>`.
+  - 일본 행정경계: 出典：「国土数値情報（行政区域データ）」（国土交通省）をもとに加工(N03 2026-01-01 기준, CC BY 4.0, 간략화 · 병합, 독도 없음). 만드는 도구: 지도 자료 저장소의 `tools/build-jp.mjs`.
   - 이웃 나라 땅: Made with Natural Earth(1:10m 나라 경계, 한국 시각, 퍼블릭 도메인)를 줄인 것.
-  - 큰길: © OpenStreetMap 기여자(ODbL). 만드는 도구: `scripts/roads/`.
+  - 큰길: © OpenStreetMap 기여자(ODbL). 만드는 도구: 지도 자료 저장소의 `tools/build-roads.mjs`.
 
 실제로 써 보며 정한 화면 · 데이터의 까닭은 [docs/lessons-from-use.md](docs/lessons-from-use.md)에 있습니다.
 

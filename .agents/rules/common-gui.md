@@ -42,7 +42,7 @@
 | alert-dark | v0.6.4 | 적용 | 2026-12-19 | 경고 글자 · 두 지도의 재생 표시. 알림 색에 흰 글자를 얹는 곳은 없음(거리 지도 번호 표시의 글자는 표면색). 거리 지도(밝은 조각) 위 재생 경로 선(`MapMarks.module.css`의 `.route.played` · `.route.now`)은 `--map-alert`(아래 `map-alert`) |
 | map-alert | v0.6.4 | 적용 | 2026-12-19 | 거리 지도 위 재생 경로 선(`MapMarks.module.css`의 `.route.played` · `.route.now`). 바탕이 어두운 사용자 테마는 `themeColors.ts`가 `#d32f2f`를 넣음 |
 | map-data | v0.6.4 | 적용 | 2026-12-19 | 경계 · 세계지도 · 큰길을 앱에 넣지 않고 지도 자료 저장소(Pages)에서 받음(`geo.ts`, 받기 모듈 `geo-store.js`). 일본 경계 · 큰길 출처는 지도 아래 · 행정경계 오른쪽 아래. 한국 경계 출처(`KOREA_GEO_CREDIT`)도 국내 경계를 그린 지도의 오른쪽 아래(범례 아래)에 적고, 좁은 폰(560px 이하, `BP.phone`)에서는 지도에서 숨겨 문서 정보에만 둠 |
-| map-source | v0.6.4 | 적용 | 2026-12-19 | 저장소 주소는 `geo.ts`의 `GEO_BASE` 한 곳. 자료 목록 `catalog.json`의 판 · `hash` · 크기 · gzip 크기로 받을 파일과 「약 N」을 셈. 원본으로 자료를 만드는 도구(`scripts/japan-geo.mjs` · `scripts/roads/`)는 아직 앱 저장소에 남음 |
+| map-source | v0.6.4 | 적용 | 2026-12-19 | 저장소 주소는 `geo.ts`의 `GEO_BASE` 한 곳. 자료 목록 `catalog.json`의 판 · `hash` · 크기 · gzip 크기로 받을 파일과 「약 N」을 셈. 원본으로 자료를 만드는 도구는 모두 지도 자료 저장소에 있고(일본 경계 `tools/build-jp.mjs` · 큰길 `tools/build-roads.mjs` 등), 앱 저장소에는 받는 코드만 둠 |
 | map-download | v0.6.4 | 적용 | 2026-12-19 | 지금 그릴 것은 바로 받음. 미리 받기는 `mapPrefetch.ts`(앞으로 30일 안에 일정이 있는 플랜), 연결 종류를 모르는 휴대폰은 한 번 묻기(`PrefetchAsk`), 「지금 받기 · 약 N」은 home 지도 아래 · 설정(`PrefetchNow`). 플랜 화면 지도의 「지금 받기」는 다음 작업 |
 | map-prefetch-setting | v0.6.4 | 적용 | 2026-12-19 | 설정 페이지 「지도 바다」 아래 「지도 미리 받기」 · 「저장한 지도 자료」(`MapPrefetch.tsx`). 설정 값 `mapPrefetch`(`wifi` · `always` · `never` · 정하지 않음 `null`) |
 | map-bg | v0.6.4 | 적용 | 2026-12-19 | 거리 지도 상자(`MapMarks.module.css`의 `.box` · `.boxTall` · `.boxLarge`)의 바탕 |

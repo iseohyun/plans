@@ -1,6 +1,6 @@
 /**
  * 큰길 따라 잇기(브라우저 안에서 길 찾기).
- * 지도 자료 저장소(geo)의 큰길 칸 파일(1°×1°, 만드는 도구는 scripts/roads/build.mjs)을 플랜이 지나는 곳만 받아
+ * 지도 자료 저장소(geo)의 큰길 칸 파일(1°×1°, 만드는 도구는 그 저장소의 tools/build-roads.mjs)을 플랜이 지나는 곳만 받아
  * 교차로 그래프로 잇고(받는 곳은 services/geo.ts의 geoStore), 이웃한 두 약속 사이를 큰길(고속 · 국도 · 주요 도로)을
  * 따라 잇는 꺾은선을 찾는다(A*).
  * 플랜 좌표는 바깥 서버로 보내지 않는다. 받는 것은 공개 도로 자료뿐이다(칸 이름은 1° 격자).
@@ -31,7 +31,7 @@ const MIN_FACTOR = 0.55;
 const RAD = Math.PI / 180;
 const EARTH_M = 6371008.8;
 
-/** 칸 파일 하나: 교차로 좌표(n)와 줄기(e). 꼴은 scripts/roads/build.mjs */
+/** 칸 파일 하나: 교차로 좌표(n)와 줄기(e). 꼴은 지도 자료 저장소의 tools/build-roads.mjs */
 interface RoadTile {
   n: number[];
   e: number[];

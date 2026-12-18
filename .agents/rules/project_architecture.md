@@ -17,15 +17,15 @@
   - 미리 받기 · 오프라인을 고치면 `node scripts/prefetch-test.mjs`(지어낸 플랜만)를 돌린다.
   - 경계 자료 열쇠 「나라/단계[/든 광역[/판]]」(`parseGeoKey`): 국내 시도 `kr/1`, 서울 자치구 `kr/2/11/fine`(크게 보므로 더 자세한 판), 일본 도도부현 `jp/1`, 시정촌 `jp/2/jp40`(들른 현 것만). 판을 적지 않으면 자세한 판(detail).
   - 국내 경계: 통계청 SGIS 행정동 경계를 vuski/admdongkor가 개편 이력대로 고친 판(ver20261001)을 자료 저장소가 시도 · 시군구로 합치고 줄인 것. 코드는 통계청 코드(11 · 11010). 독도 · 마라도도 구역 안에 든다. 출처 `KOREA_GEO_CREDIT`는 국내 경계를 그린 지도의 출처 자리(`RegionMap` 오른쪽 아래, 범례 아래 · 큰길 출처 위)와 앱 정보(`AboutPage`)에 적는다(사용자 결정, 2026-12-19). 좁은 폰(`BP.phone` 560px 이하)에서는 지도에서 숨긴다(WebApp 「지도」 출처는 600px이지만 plans 폭 기준은 `BP` 한 곳).
-  - 일본 경계: 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)의 간략화 가공본을 `node scripts/japan-geo.mjs <가공본 폴더> <출력 폴더>`로 옮긴 것. 독도가 들어 있으면 멈추고, 다른 구역 안에 박힌 조각(飛び地)은 바깥 구역의 구멍으로 뚫는다.
+  - 일본 경계: 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)의 간략화 가공본을 자료 저장소의 `tools/build-jp.mjs`가 도도부현 · 시정촌으로 만든 것. 독도가 들어 있으면 멈추고, 다른 구역 안에 박힌 조각(飛び地)은 바깥 구역의 구멍으로 뚫는다.
   - 일본 경계를 그린 화면에는 출처 `JAPAN_GEO_CREDIT`(services/geo.ts)를 적는다(이용 규약: 출처와 가공했음을 함께). 일본 코드는 jp를 붙여(jp40 · jp40133) 국내 코드(11 · 11010)와 섞이지 않게 한다.
   - 일본 한자(数 · 内 · 区 …)는 맑은 고딕에 없고 한국어 Windows 기본 상태에는 일본어 글꼴도 없다. `--font-body` 끝에 일본어 글꼴을 두고, 웹 글꼴 Noto Sans JP는 일본 일정 · 가져온 플랜이 있을 때와 문서 정보 화면(일본 경계 출처)에서만 붙인다(`services/fonts.ts`).
     - 설정의 글꼴(`FONTS`)이 `--font-body`를 일본어 글꼴 없는 목록으로 덮으므로, 일본어로 적은 글(일본 경계 출처)은 `lang="ja"`로 감싸 `base.css`의 `:lang(ja)`가 일본어 글꼴을 먼저 쓰게 한다.
-  - 일본 경계 · 큰길을 다시 만들 때: plans의 만들기 도구로 저장소 밖 임시 폴더에 plans와 같은 모양(`<임시>/public/geo` · `<임시>/public/roads`)으로 쓰고, geo 저장소에서 `node tools/import-plans.mjs --plans <임시> [jp] [roads]` → `node tools/catalog.mjs` → 받기 시험 → 커밋 · 푸시(geo 저장소의 일). 국내 경계는 geo 저장소의 `tools/build-kr.mjs`가 만든다.
+  - 경계 · 큰길을 만드는 도구는 모두 지도 자료 저장소에 있다(국내 `tools/build-kr.mjs` · 일본 `tools/build-jp.mjs` · 큰길 `tools/build-roads.mjs`, 원본 받기 `tools/fetch.mjs`, 순서는 그 저장소의 `tools/README.md`). 이 앱에는 받는 코드만 둔다(WebApp Common GUI 「지도 자료」). 다시 만들 때: 그 저장소에서 만들기 → `node tools/catalog.mjs` → 받기 시험 → 이 앱의 시험(아래) → 커밋 · 푸시(geo 저장소의 일).
   - 시험(`map-test` · `region-test` · `road-test`)은 옆 폴더의 자료 저장소(`../geo`, 다른 곳이면 `GEO_DIR`)를 Pages 주소처럼 읽는다(`scripts/geo-fake.mjs`, 네트워크 안 씀). 없으면 자료가 드는 시험만 건너뛴다.
 - 큰길 자료(2026-12-18, 지도 자료 저장소의 `roads/`): OpenStreetMap 큰길(motorway · trunk · primary와 그 연결로)을 교차로 그래프로 만든 1°×1° 칸 파일(`<위도>_<경도>.json`)과 묶음 목록(`roads/manifest.json`, 칸마다 hash). 지금은 한국 · 일본.
-  - 만들기: Geofabrik 나라별 추출본(.osm.pbf) → `node scripts/roads/pbf-ways.mjs <추출본> <나라.json.gz>` → `node --max-old-space-size=8192 scripts/roads/build.mjs <임시>/public/roads --waysgz <나라.json.gz> …` → geo 저장소로 옮김(위). 나라 파일을 모두 한 번에 넣는다(칸 파일을 지우고 다시 씀). 추출본 · 중간 파일은 저장소에 넣지 않는다.
-    - 한국은 `--secondary "33.0,126.0,33.7,127.1;37.4,130.7,37.6,131.0"`을 붙인다. 제주 · 울릉은 국도가 지방도로 바뀌어 일주도로가 OSM에 secondary로 적혀 있어, 이것을 넣지 않으면 섬 안 구간이 모두 곧은 선이 된다.
+  - 만들기(지도 자료 저장소에서): `node tools/fetch.mjs roads`(Geofabrik 나라별 추출본 .osm.pbf, 저장소 밖 캐시로) → `node --max-old-space-size=8192 tools/build-roads.mjs` → `node tools/catalog.mjs`. 나라를 모두 함께 다시 만든다(칸 파일을 지우고 다시 씀). 큰길을 만들 나라는 그 저장소의 `sources.json` `roads.countries`.
+    - 제주 · 울릉은 보조 간선(secondary)도 넣는다(`sources.json` `roads.secondary`의 범위). 국도가 지방도로 바뀌어 일주도로가 OSM에 secondary로 적혀 있어, 이것을 넣지 않으면 섬 안 구간이 모두 곧은 선이 된다.
   - 앱은 플랜이 지나는 칸만 받아(`geoStore().roads`) 브라우저 안에서 길을 찾는다(`services/roads.ts`, A*). 플랜 좌표를 바깥 길 찾기 서버로 보내지 않는다.
   - 어느 구간을 큰길로 이을지는 `components/roadLegs.ts`(비행기 · 기차 교통편에서 떠나는 구간, 철길 · 뱃길 · 도보 수단은 뺌)와 `roads.ts`의 기준(1.5km 안 · 큰길까지 5km 넘게 · 이어지지 않음 · 곧은 거리의 4배 넘게 돌아감이면 곧은 선)이 정한다.
   - 계획 보기의 행정구역 지도(`RegionMap`)는 확대하면(화면 폭이 경도 3도 아래) 보이는 범위의 칸을 받아 큰길을 배경으로 흐리게 그린다(`roadLinesIn`).
