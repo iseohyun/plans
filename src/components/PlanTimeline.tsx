@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import { TRANSPORT_LABEL, type MealKind, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
 import { areaGroups, stayAreaOf, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
-import { visitKey, visitLabel, visitsOn, type ActualMatch } from '../services/actual';
+import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
 import type { ActualTrack, ActualVisit } from '../types/plan';
 import { distanceKm } from '../services/nearStation';
 import styles from './PlanTimeline.module.css';
@@ -21,9 +21,9 @@ const MENU_H = 40;
 const ACT_H = 24;
 /** 머문 곳 이름을 적는 줄 */
 const ACT_NAME_H = 34;
-/** 바뀐 일정 줄(계획 아래) */
-const CHANGED_H = 26;
-/** 실제와 맞추기 상자(바뀐 일정 · 안 함) */
+/** 「!」를 누르면 펼치는 줄(무엇이 다른지 · 실제로 반영 · 수정) */
+const DECIDE_H = 64;
+/** 실제와 맞추기 상자(바뀐 일정 · 안 함 · 계획대로 했음) */
 const ACT_EDIT_H = 76;
 /** 날짜 사이 숙박 줄 하나의 가장 낮은 높이(한 줄). 상호가 길면 줄을 바꿔 다 보이고 그만큼 높아진다 */
 const STAY_H = 30;
@@ -102,21 +102,24 @@ interface Props {
   onEditMove?: (e: PlanEntry, where: 'above' | 'below') => void;
   /** 고치는 중인 일정의 상자: 그 일정 줄 바로 아래에 펼친다 */
   inline?: { id: string; node: ReactNode } | null;
-  /** 실제 동선과 맞춰 본 결과(있으면 일정 줄에 실제 시각, 사이에 계획에 없던 머문 곳) */
+  /**
+   * 실제 보기에서만 준다: 실제 동선과 맞춰 본 결과. 일정 줄은 실제 시각 · 결과로 보이고(entries는 실제 시각 순),
+   * 사이에 계획에 없던 머문 곳, 계획과 다른 일정에는 「!」. 없으면(계획 보기) 계획만 보인다
+   */
   actual?: ActualMatch | null;
   /** 실제 동선 원본(머문 곳 이름 · 그날 머문 곳 고르기) */
   actualTrack?: ActualTrack | null;
   /** 머문 곳 이름 적기(빈 글이면 지움) */
   onVisitLabel?: (key: string, label: string) => void;
-  /** 계획 일정의 실제: 머문 곳으로 바뀜 · 안 함(취소) · 되돌리기(null). 계획은 바꾸지 않는다 */
-  onEntryActual?: (entryId: string, value: { key: string; label: string } | 'cancel' | null) => void;
+  /** 계획 일정의 실제: 머문 곳으로 바뀜 · 안 함(취소) · 기록대로(accept) · 계획대로 했음(plan) · 되돌리기(null). 계획은 바꾸지 않는다 */
+  onEntryActual?: (entryId: string, value: { key: string; label: string } | 'cancel' | 'accept' | 'plan' | null) => void;
 }
 
 type Row =
   | { type: 'date'; date: string; top: number; count: number }
   | { type: 'entry'; e: PlanEntry; top: number; lane: number; idx: number }
-  /** 바뀐 일정(계획 아래, 실제로 간 곳) */
-  | { type: 'changed'; e: PlanEntry; top: number }
+  /** 「!」를 눌러 펼친 줄: 무엇이 다른지 · 실제로 반영 · 수정 */
+  | { type: 'decide'; e: PlanEntry; top: number }
   /** 실제와 맞추기 상자 */
   | { type: 'actEdit'; e: PlanEntry; top: number }
   /** 고치는 중인 일정 바로 아래에 펼친 상자 */
@@ -240,6 +243,8 @@ export function PlanTimeline({
   const [iconPick, setIconPick] = useState(false);
   /** 실제와 맞추기 상자를 연 일정 · 고른 머문 곳 · 적는 이름 */
   const [actEdit, setActEdit] = useState<{ id: string; key: string; name: string } | null>(null);
+  /** 「!」를 눌러 펼친 일정 */
+  const [decideId, setDecideId] = useState<string | null>(null);
   /** 이름을 적는 머문 곳(키)과 적는 글 */
   const [naming, setNaming] = useState<{ key: string; name: string } | null>(null);
   /** 접은 날짜들(날짜 줄을 누르면 접고 펼친다) */
@@ -329,7 +334,9 @@ export function PlanTimeline({
       }
       return;
     }
-    if (e.time) pushExtras(e.date, e.time);
+    // 실제 보기에서는 실제 시각(머문 시작)으로 계획에 없던 머문 곳과 섞는다
+    const at = actual ? actualTimeOf(e, actual.byEntry.get(e.id)) : e.time;
+    if (at) pushExtras(e.date, at);
     // 앞 일정에서 여기까지의 이동(대중교통 등)은 두 일정 사이에 한 줄
     if (showMoves && e.move && (e.move.min != null || e.move.by)) {
       rows.push({ type: 'move', e, top });
@@ -337,10 +344,9 @@ export function PlanTimeline({
     }
     rows.push({ type: 'entry', e, top, lane: laneIdx[i], idx: i });
     top += ENTRY_H;
-    // 실제로 바뀐 일정: 계획 줄 바로 아래
-    if (actual?.byEntry.get(e.id)?.kind === 'changed') {
-      rows.push({ type: 'changed', e, top });
-      top += CHANGED_H;
+    if (actual && decideId === e.id && needsCheck(e, actual.byEntry.get(e.id))) {
+      rows.push({ type: 'decide', e, top });
+      top += DECIDE_H;
     }
     if (actEdit?.id === e.id) {
       rows.push({ type: 'actEdit', e, top });
@@ -389,6 +395,16 @@ export function PlanTimeline({
     focus?.kind === 'entry' ? isOn(a) || isOn(b) : isOn(a) && isOn(b);
 
   const toggle = (f: Focus) => onSelect(sameFocus(selected, f) ? null : f);
+  /** 사람이 정한 것(되돌리기로 지울 수 있는 것)인가 */
+  const decided = (a: EntryActual | undefined) =>
+    a?.kind === 'changed' || a?.kind === 'cancelled' || a?.kind === 'asPlanned' || (a?.kind === 'seen' && !!a.accepted);
+  /** 실제와 맞추기 상자 열기: 맞춰 본 머문 곳(있으면)과 그 이름을 미리 골라 둔다 */
+  const openActEdit = (e: PlanEntry) => {
+    if (!actualTrack) return;
+    const a = actual?.byEntry.get(e.id);
+    const v = a && (a.kind === 'elsewhere' || a.kind === 'changed' || a.kind === 'seen') ? a.visit : null;
+    setActEdit({ id: e.id, key: v ? visitKey(v) : '', name: a?.kind === 'changed' ? a.label : (v ? actualTrack.notes?.[visitKey(v)]?.label ?? '' : '') });
+  };
   const hoverProps = (f: Focus) => ({
     onMouseEnter: () => onHover(f),
     onMouseLeave: () => onHover(null),
@@ -496,19 +512,33 @@ export function PlanTimeline({
             </div>
           );
         }
-        if (r.type === 'changed') {
-          const a = actual!.byEntry.get(r.e.id)!;
-          if (a.kind !== 'changed') return null;
-          const v = a.visit;
+        if (r.type === 'decide') {
+          const e = r.e;
+          const a = actual!.byEntry.get(e.id)!;
+          const km = (x: number) => (x < 10 ? x.toFixed(1) : String(Math.round(x)));
+          // 무엇이 다른지, 「실제로 반영」하면 무엇이 되는지
+          const [what, effect]: [string, string] =
+            a.kind === 'elsewhere'
+              ? [`그 시각(${a.start || '…'}~${a.end || '…'})에 ${km(a.km)}km 떨어진 곳${visitLabel(actualTrack ?? undefined, a.visit) !== '?' ? `(${visitLabel(actualTrack ?? undefined, a.visit)})` : ''}에 있었습니다.`, '그 머문 곳으로 바뀐 일정이 됩니다']
+              : a.kind === 'missed'
+                ? ['그 시각 위치 기록에 이 근처에 머문 적이 없습니다.', '안 한 일정(취소)이 됩니다']
+                : [`계획 ${e.time} → 실제 ${a.kind === 'seen' ? `${a.start}~${a.end || '…'}` : ''}에 머물렀습니다.`, '실제 시각을 받아들입니다'];
+          const accept = () => {
+            if (a.kind === 'elsewhere') onEntryActual?.(e.id, { key: visitKey(a.visit), label: '' });
+            else if (a.kind === 'missed') onEntryActual?.(e.id, 'cancel');
+            else onEntryActual?.(e.id, 'accept');
+            setDecideId(null);
+          };
           return (
-            <div key={`ch${r.e.id}`} className={`${styles.row} ${styles.changedRow}`} style={{ top: r.top, height: CHANGED_H, paddingLeft: gutter }}>
-              <button className={styles.changedBtn} title="바뀐 일정(실제로 간 곳) · 지도 앱으로 열기"
-                onClick={() => openInMap({ name: a.label || '실제 머문 곳', lat: v.lat, lng: v.lng, byPoint: true })}>
-                <span className={styles.time}>{a.start || '…'}</span>
-                <span className={styles.changedArrow} aria-hidden="true">↳</span>
-                <span className={styles.changedName}>{a.label || '바뀐 곳(이름 없음)'}</span>
-                <span className={styles.changedSpan}>~{a.end || '…'} 실제</span>
-              </button>
+            <div key={`dc${e.id}`} className={`${styles.row} ${styles.actEditRow} ${styles.decideRow}`} style={{ top: r.top, height: DECIDE_H, paddingLeft: gutter }}
+              role="group" aria-label={`${e.name} 계획과 다름`}>
+              <p className={styles.decideWhat} title={what}>{what}</p>
+              <div className={styles.actEditLine}>
+                <button className={`${styles.menuBtn} ${styles.menuOn}`} title={`실제 기록에 넣습니다: ${effect}. 계획은 그대로입니다`} onClick={accept}>실제로 반영</button>
+                <button className={styles.menuBtn} title="머문 곳 · 이름을 직접 고르거나, 안 함 · 계획대로 했음으로 정합니다"
+                  onClick={() => { setDecideId(null); openActEdit(e); }}>수정</button>
+                <button className={styles.menuBtn} onClick={() => setDecideId(null)}>닫기</button>
+              </div>
             </div>
           );
         }
@@ -541,8 +571,9 @@ export function PlanTimeline({
                 <button className={styles.menuBtn} disabled={!ed.key}
                   onClick={() => { onEntryActual?.(e.id, { key: ed.key, label: ed.name.trim() }); close(); }}>바뀐 일정으로</button>
                 <button className={styles.menuBtn} onClick={() => { onEntryActual?.(e.id, 'cancel'); close(); }}>안 함(취소)</button>
-                {(cur?.kind === 'changed' || cur?.kind === 'cancelled') && (
-                  <button className={styles.menuBtn} onClick={() => { onEntryActual?.(e.id, null); close(); }}>계획대로 되돌리기</button>
+                <button className={styles.menuBtn} title="계획대로 했습니다(위치 기록이 틀림)" onClick={() => { onEntryActual?.(e.id, 'plan'); close(); }}>계획대로 했음</button>
+                {decided(cur) && (
+                  <button className={styles.menuBtn} title="정한 것을 지우고 위치 기록으로 다시 맞춰 봅니다" onClick={() => { onEntryActual?.(e.id, null); close(); }}>되돌리기</button>
                 )}
                 <button className={styles.menuBtn} onClick={close}>닫기</button>
               </div>
@@ -640,6 +671,10 @@ export function PlanTimeline({
         const cls = [styles.row, isOn(e) ? styles.rowOn : '', isSel ? styles.rowSel : '', editingId === e.id ? styles.rowEdit : '', dimPast && e.date < today ? styles.past : '', nowId === e.id ? styles.now : ''];
         const root = cont.get(e.id);
         const note = root ? continuationNote(e, root) : '';
+        // 실제 보기: 같은 곳에 머묾 · 바뀐 일정이면 시각 자리에 실제로 머문 시각(시작 아래 ~끝)
+        const a = actual?.byEntry.get(e.id);
+        const span = (a?.kind === 'seen' || a?.kind === 'changed') && a.start ? { start: a.start, end: a.end } : null;
+        const check = !!actual && needsCheck(e, a);
         return (
           <div key={e.id} data-entry={e.id} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter }}>
             <button
@@ -657,6 +692,11 @@ export function PlanTimeline({
                   <span className={styles.timeEnd}>
                     ~{e.transport.arriveDate && e.transport.arriveDate !== e.date ? `${e.transport.arriveDate.slice(5).replace('-', '/')} ` : ''}{e.transport.arriveTime}
                   </span>
+                </span>
+              ) : span ? (
+                <span className={`${styles.time} ${styles.timeRange} ${styles.timeActual}`} title="위치 기록으로 본 실제 머문 시각">
+                  <span>{span.start}</span>
+                  {span.end && <span className={styles.timeEnd}>~{span.end}</span>}
                 </span>
               ) : (
                 <span className={styles.time}>{e.time || '종일'}</span>
@@ -680,49 +720,56 @@ export function PlanTimeline({
                   <span className={styles.cont}>〃 계속</span>
                   {note && <span className={styles.contNote}> {note}</span>}
                 </span>
-              ) : ['changed', 'cancelled'].includes(actual?.byEntry.get(e.id)?.kind ?? '') ? (
-                // 실제로는 바뀌었거나 안 한 계획: 계획은 그대로 두고 취소선만
+              ) : a?.kind === 'changed' && a.label ? (
+                // 바뀐 일정: 실제로 간 곳 이름(계획 이름은 오른쪽에 취소선으로). 이름이 없으면 계획 이름 그대로에 「장소 바뀜」
+                <span className={`${styles.title} ${styles.changedTitle}`}>{a.label}</span>
+              ) : a?.kind === 'cancelled' ? (
+                // 실제로는 안 한 계획: 취소선만
                 <span className={styles.title}><del className={styles.planDel}>{entryTitle(e)}</del></span>
               ) : (
                 <span className={styles.title}>{entryTitle(e)}</span>
               )}
               {!hasPoint(e) && !e.transport && <span className={styles.noPoint}>위치 없음</span>}
               {(() => {
-                const a = actual?.byEntry.get(e.id);
                 if (!a) return null;
-                if (a.kind === 'changed') return <span className={`${styles.actualTag} ${styles.actualOff}`}>바뀜</span>;
+                const km = (x: number) => (x < 10 ? x.toFixed(1) : String(Math.round(x)));
+                if (a.kind === 'changed') {
+                  return a.label ? (
+                    <span className={styles.actualTag} title={`계획: ${entryTitle(e)}${e.time ? ` ${e.time}` : ''}`}><del className={styles.planDel}>{entryTitle(e)}</del></span>
+                  ) : (
+                    <span className={`${styles.actualTag} ${styles.actualOff}`} title="실제로 머문 곳으로 반영했습니다(이름은 수정에서 적을 수 있습니다)">장소 바뀜</span>
+                  );
+                }
                 if (a.kind === 'cancelled') return <span className={`${styles.actualTag} ${styles.actualMiss}`}>안 함</span>;
+                if (a.kind === 'asPlanned') return <span className={styles.actualTag} title="계획대로 했음(위치 기록과 다름)">계획대로</span>;
                 if (a.kind === 'missed') return <span className={`${styles.actualTag} ${styles.actualMiss}`} title="그 시각 위치 기록에 이 근처에 머문 적이 없습니다">안 감?</span>;
                 if (a.kind === 'elsewhere') {
-                  const km = a.km < 10 ? a.km.toFixed(1) : String(Math.round(a.km));
-                  return a.moved ? (
-                    <span className={`${styles.actualTag} ${styles.actualOff}`} title={`계획한 곳에서 ${km}km 떨어진 곳에 머물렀습니다(장소가 바뀐 듯)`}>
-                      실제 {a.start || '…'}~{a.end || '…'} · {km}km
-                    </span>
-                  ) : (
-                    <span className={`${styles.actualTag} ${styles.actualMiss}`} title={`그 시각(${a.start || '…'}~${a.end || '…'})에 ${km}km 떨어진 곳에 있었습니다`}>
-                      안 감? · {km}km
+                  return (
+                    <span className={`${styles.actualTag} ${a.moved ? styles.actualOff : styles.actualMiss}`}
+                      title={`그 시각(${a.start || '…'}~${a.end || '…'})에 계획한 곳에서 ${km(a.km)}km 떨어진 곳에 있었습니다`}>
+                      {a.moved ? `${km(a.km)}km 옆` : `안 감? · ${km(a.km)}km`}
                     </span>
                   );
                 }
-                const late = a.start && e.time && Math.abs(Number(a.start.slice(0, 2)) * 60 + Number(a.start.slice(3)) - (Number(e.time.slice(0, 2)) * 60 + Number(e.time.slice(3)))) >= 30;
-                return (
-                  <span className={`${styles.actualTag} ${late ? styles.actualOff : ''}`} title="위치 기록으로 본 실제 머문 시각">
-                    실제 {a.start || '…'}~{a.end || '…'}
+                // 같은 곳: 도착이 30분 넘게 어긋났으면 계획 시각을 곁에
+                return isLate(e, a) ? (
+                  <span className={`${styles.actualTag} ${a.accepted ? '' : styles.actualOff}`} title={a.accepted ? '실제 시각으로 반영했습니다' : '계획 시각과 30분 넘게 어긋났습니다'}>
+                    계획 {e.time}
                   </span>
-                );
+                ) : null;
               })()}
             </button>
+            {/* 실제 보기: 계획과 다르면 「!」. 누르면 아래에 실제로 반영 · 수정 */}
+            {check && (
+              <button className={`${styles.bang} ${decideId === e.id ? styles.bangOn : ''}`} title="계획과 다릅니다: 실제로 반영할지 수정할지 정하기"
+                aria-label={`${e.name}: 계획과 다름. 실제로 반영 또는 수정`} aria-expanded={decideId === e.id}
+                onClick={() => { setActEdit(null); setDecideId(decideId === e.id ? null : e.id); }}>!</button>
+            )}
             {isSel && editable && (
               <span className={styles.actions}>
                 {onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
-                    onClick={() => {
-                      if (actEdit?.id === e.id) return setActEdit(null);
-                      const a = actual?.byEntry.get(e.id);
-                      const v = a && (a.kind === 'elsewhere' || a.kind === 'changed' || a.kind === 'seen') ? a.visit : null;
-                      setActEdit({ id: e.id, key: v ? visitKey(v) : '', name: a?.kind === 'changed' ? a.label : (v ? actualTrack.notes?.[visitKey(v)]?.label ?? '' : '') });
-                    }}>실제</button>
+                    onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>
                 )}
                 <button className={styles.linkBtn} onClick={() => onEdit(e)}>고치기</button>
                 <button className={styles.del} title="지우기" aria-label={`${e.name} 지우기`} onClick={() => onRemove(e)}>
@@ -735,12 +782,7 @@ export function PlanTimeline({
               <span className={styles.actions}>
                 {onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
-                    onClick={() => {
-                      if (actEdit?.id === e.id) return setActEdit(null);
-                      const a = actual?.byEntry.get(e.id);
-                      const v = a && (a.kind === 'elsewhere' || a.kind === 'changed' || a.kind === 'seen') ? a.visit : null;
-                      setActEdit({ id: e.id, key: v ? visitKey(v) : '', name: a?.kind === 'changed' ? a.label : (v ? actualTrack.notes?.[visitKey(v)]?.label ?? '' : '') });
-                    }}>실제</button>
+                    onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>
                 )}
                 {/* 위치가 있으면 지도 앱으로 열기(앱은 설정에서 고른다) */}
                 {menuId !== e.id && !e.transport && (hasPoint(e) || e.address) && (

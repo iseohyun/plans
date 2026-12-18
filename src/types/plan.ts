@@ -234,6 +234,11 @@ export interface ActualTrack {
   notes?: Record<string, ActualNote>;
   /** 실제로는 하지 않은(취소된) 계획 일정 id. 화면에서 취소선만 긋는다 */
   cancelled?: string[];
+  /**
+   * 「!」(계획과 다름)에서 사람이 정한 것: 계획 일정 id → actual(기록대로: 실제 시각을 받아들임) ·
+   * plan(계획대로 했음: 기록이 틀림). 정하면 그 일정은 실제와 맞춘 것으로 보고 「!」를 내린다
+   */
+  decided?: Record<string, 'actual' | 'plan'>;
 }
 
 export interface ActualNote {

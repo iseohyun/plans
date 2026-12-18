@@ -50,6 +50,8 @@ interface Props {
   route?: RouteStop[];
   /** 실제 동선(위치 기록): 하루마다 줄인 경로. 점선으로 경로 아래에 그린다 */
   actualPaths?: { lat: number; lng: number }[][];
+  /** 약속 사이 이동선을 그릴지(실제 보기에서는 실제 동선이 경로라 뺀다) */
+  routeLines?: boolean;
   /** 강조한 일정 · 날짜가 있으면 true: 그때는 on인 약속만 진하게, 나머지는 흐리게 */
   focused?: boolean;
   onRouteHover?: (id: string | null) => void;
@@ -72,6 +74,8 @@ export interface RouteStop {
   title: string;
   regionCode?: string;
   on: boolean;
+  /** 앞 약속에서 여기까지 실제로 지나간 길(계획 보기에서 앞뒤가 실제와 맞은 구간). 없으면 곧은 선 */
+  via?: { lat: number; lng: number }[];
 }
 
 /** 날짜 글 한 줄 높이 · 점 반지름 · 점과 글 사이(화면 px) */
@@ -131,7 +135,7 @@ const VISITED_FILL = 'color-mix(in srgb, var(--accent) 22%, var(--surface))';
  * 거리 지도처럼 휠 · 두 손가락 · 두 번 누르기 · ＋/− 버튼으로 확대하고, 끌어서 옮긴다.
  * 선 굵기와 이름 크기는 확대해도 화면에서 같은 크기로 둔다.
  */
-export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, interactive = true, remoteTop, remoteBottom, actualPaths }: Props) {
+export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, focused, onRouteHover, onRouteSelect, playId, interactive = true, remoteTop, remoteBottom, actualPaths, routeLines = true }: Props) {
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
   const [features, setFeatures] = useState<GeoFeature[] | null>(null);
@@ -409,14 +413,20 @@ export function RegionMap({ geoUrl, counts, selected, marked, onPick, route, foc
             <path key={`act${i}`} className={styles.actualPath}
               d={pts.map((p, j) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `${j ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`; }).join('')} />
           ))}
-          {route?.slice(1).map((b, i) => {
+          {routeLines && route?.slice(1).map((b, i) => {
             const a = route[i];
             const k = i + 1;
             const [x1, y1] = shapes.pt([a.lng, a.lat]);
             const [x2, y2] = shapes.pt([b.lng, b.lat]);
             const on = !focused || a.on || b.on;
             const play = cur < 0 ? '' : k === cur ? styles.now : k < cur ? styles.played : '';
-            return <line key={`s${b.id}`} x1={x1} y1={y1} x2={x2} y2={y2} className={`${styles.seg} ${on ? '' : styles.dim} ${play}`} />;
+            const cls = `${styles.seg} ${on ? '' : styles.dim} ${play}`;
+            // 앞뒤가 실제와 맞은 구간: 실제로 지나간 길을 따라 꺾은선
+            if (b.via?.length) {
+              const mid = b.via.map((p) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `L${x.toFixed(1)},${y.toFixed(1)}`; }).join('');
+              return <path key={`s${b.id}`} d={`M${x1},${y1}${mid}L${x2},${y2}`} className={`${cls} ${styles.segVia}`} />;
+            }
+            return <line key={`s${b.id}`} x1={x1} y1={y1} x2={x2} y2={y2} className={cls} />;
           })}
           {spots.map(({ x, y, stops }, si) => {
             const on = !focused || stops.some((r) => r.on);

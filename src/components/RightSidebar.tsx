@@ -3,6 +3,7 @@ import styles from './RightSidebar.module.css';
 import { planRange, type Plan } from '../types/plan';
 import { APP_VERSION_DISPLAY } from '../version';
 import { useInstall } from '../services/install';
+import type { PlanView } from '../services/settings';
 
 export type SidePage = 'login' | 'about' | 'settings';
 
@@ -23,6 +24,11 @@ interface Props {
   /** 새 플랜 만들기(리스트 보기 머리 오른쪽 +) */
   onNewPlan: () => void;
   newPlanActive: boolean;
+  /** 플랜 화면이면 지금 보기(계획 · 실제), 아니면 null(단추를 숨긴다) */
+  planView: PlanView | null;
+  /** 보고 있는 플랜에 실제 동선(위치 기록)이 있나. 없으면 「실제」는 누를 수 없다 */
+  hasActual: boolean;
+  onPlanView: (v: PlanView) => void;
 }
 
 /** YYYY-MM-DD → YY/MM */
@@ -107,6 +113,31 @@ export function RightSidebar(p: Props) {
             >
               <Icon name="list" size={24} />
             </button>
+            {/* 플랜 화면: 계획만 깔끔하게 · 실제 동선으로 본 결과 */}
+            {p.planView && (
+              <>
+                <span className={styles.railSep} aria-hidden="true" />
+                <button
+                  className={`${styles.railBtn} ${p.planView === 'plan' ? styles.railOn : ''}`}
+                  title="계획 보기"
+                  aria-label="계획 보기"
+                  aria-pressed={p.planView === 'plan'}
+                  onClick={() => p.onPlanView('plan')}
+                >
+                  <Icon name="cal" size={24} />
+                </button>
+                <button
+                  className={`${styles.railBtn} ${p.planView === 'actual' ? styles.railOn : ''}`}
+                  title={p.hasActual ? '실제 보기(위치 기록)' : '실제 보기: 편집 모드에서 「+ 실제 동선」으로 위치 기록 파일을 넣으면 쓸 수 있습니다'}
+                  aria-label="실제 보기"
+                  aria-pressed={p.planView === 'actual'}
+                  disabled={!p.hasActual}
+                  onClick={() => p.onPlanView('actual')}
+                >
+                  <Icon name="steps" size={24} />
+                </button>
+              </>
+            )}
           </div>
           <div className={styles.railGroup}>
             <button

@@ -10,6 +10,9 @@
 }
 .railBtn:hover { background: var(--active); }
 .railOn { background: var(--active); }
+.railBtn:disabled { opacity: 0.35; cursor: default; background: transparent; }
+/* 리스트 보기와 계획 · 실제 보기 사이 가는 금 */
+.railSep { width: 24px; height: 1px; background: var(--line); align-self: center; margin: 2px 0; }
 .initial { font-weight: 700; font-size: 1rem; }
 
 .panel {

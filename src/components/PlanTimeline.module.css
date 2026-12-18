@@ -164,13 +164,18 @@ button.actualBtn:hover { color: var(--fg); }
 .actualName { gap: 6px; }
 .actualWhen { flex: none; padding-left: calc(3.4em + 6px); font-size: 0.76rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .actualName input { flex: 1; min-width: 0; font: inherit; font-size: 0.85rem; padding: 3px 6px; color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
-/* 실제로 바뀐 일정(계획 줄 아래): 계획은 취소선, 바뀐 곳은 강조색 */
+/* 실제 보기: 바뀐 일정은 실제로 간 곳 이름(강조색), 계획 이름은 오른쪽에 취소선 */
 .planDel { text-decoration-thickness: 1.5px; color: var(--muted); }
-.changedRow { }
-.changedBtn { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: var(--accent); cursor: pointer; }
-.changedArrow { flex: none; font-weight: 700; }
-.changedName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; font-weight: 700; }
-.changedSpan { flex: none; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.changedTitle { color: var(--accent); font-weight: 700; }
+/* 실제로 머문 시각(시작 아래 ~끝): 계획 시각과 구별되게 강조색 */
+.timeActual { color: var(--accent); }
+/* 「!」: 계획과 다름. 누르면 아래에 실제로 반영 · 수정 */
+.bang {
+  flex: none; width: 24px; height: 24px; margin-right: 4px; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); font-weight: 800; font-size: 0.85rem; line-height: 1; cursor: pointer;
+}
+.bang:hover, .bangOn { background: var(--danger); color: var(--surface); }
+.decideWhat { margin: 0; font-size: 0.8rem; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .actEditRow { flex-direction: column; align-items: stretch; justify-content: center; gap: 6px; }
 .actEditLine { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
 .actEditLine select, .actEditLine input { flex: 1; min-width: 0; font: inherit; font-size: 0.82rem; padding: 4px 6px; color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }

@@ -1,13 +1,13 @@
-import { useSettings } from '../services/settings';
+import { useSettings, type PlanView } from '../services/settings';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, patchActual } from '../services/planStore';
-import { matchActual, parseActualFile, trackPoints } from '../services/actual';
+import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
 import { MoveSheet } from './MoveSheet';
 import type { GeoResult } from '../services/geocode';
-import { MEAL_LABEL, hasPoint, mealAt, type EntryInput, type Plan, type PlanEntry, type Stay } from '../types/plan';
+import { MEAL_LABEL, hasPoint, mealAt, type ActualTrack, type ActualVisit, type EntryInput, type Plan, type PlanEntry, type Stay } from '../types/plan';
 import { PROVINCES_GEO } from '../services/geo';
 import { EntryForm, emptyDraft, resolveRegion, type Draft } from './EntryForm';
-import { PlanMap, type LatLng } from './PlanMap';
+import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
 import { StayView } from './StayView';
 import { TransportForm, emptyTransport, transportDraftFrom, transportInputFrom, type TransportDraft } from './TransportForm';
@@ -15,7 +15,7 @@ import { TransportView } from './TransportView';
 import { StayForm, emptyStay, stayDraftFrom, stayInputFrom, type StayDraft } from './StayForm';
 import { PlanTimeline } from './PlanTimeline';
 import { RegionMap, type RouteStop } from './RegionMap';
-import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus } from './planFocus';
+import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
 import remote from './RegionMap.module.css';
@@ -24,8 +24,8 @@ import remote from './RegionMap.module.css';
  * 행정경계 지도에 그릴 이동 경로: 국내 약속(이어진 일정은 한 약속)을 차례대로.
  * 번호는 거리 지도와 같게 모든 약속 중의 차례, 글은 장소 이름(없으면 일정 이름)만. 날짜는 지도 위 줄에 보인다.
  */
-function routeOf(entries: PlanEntry[], focus: Focus): RouteStop[] {
-  return stopsOf(entries)
+function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]>): RouteStop[] {
+  const out: RouteStop[] = stopsOf(entries)
     .map((s, i) => ({ s, n: i + 1 }))
     .filter(({ s }) => hasPoint(s.root) && s.root.scope === 'domestic')
     .map(({ s, n }) => {
@@ -42,6 +42,33 @@ function routeOf(entries: PlanEntry[], focus: Focus): RouteStop[] {
         on: stopInFocus(s, focus),
       };
     });
+  // 앞뒤 약속이 모두 실제와 맞으면 그 사이 선은 실제로 지나간 길로
+  if (legs) out.forEach((r, i) => { if (i > 0) r.via = legs.get(`${out[i - 1].id}>${r.id}`); });
+  return out;
+}
+
+/**
+ * 계획 보기의 경로: 이웃한 두 약속(위치 있는 것)이 모두 실제와 맞으면(같은 곳에 머묾 · 바뀐 일정으로 반영)
+ * 그 사이를 실제로 지나간 길로 잇는다. 키는 「앞 약속 id>뒤 약속 id」, 값은 그 사이 점들(양 끝 약속 자리는 뺌)
+ */
+function legsOf(entries: PlanEntry[], match: ActualMatch | null, actual: ActualTrack | undefined) {
+  const out = new Map<string, LatLng[]>();
+  if (!match || !actual) return out;
+  const visits = (s: Stop) => s.members.map((m) => matchedVisit(match.byEntry.get(m.id))).filter((v): v is ActualVisit => !!v);
+  const at = (v: ActualVisit, end: boolean) => (end ? `${v.endDate ?? v.date} ${v.end}` : `${v.date} ${v.start}`);
+  const placed = stopsOf(entries).filter((s) => hasPoint(s.root));
+  placed.slice(1).forEach((b, i) => {
+    const a = placed[i];
+    const va = visits(a);
+    const vb = visits(b);
+    if (!va.length || !vb.length) return;
+    // 앞 약속에서 가장 늦게 떠난 머묾 → 뒤 약속에 가장 먼저 닿은 머묾
+    const from = va.reduce((m, v) => (at(v, true) > at(m, true) ? v : m));
+    const to = vb.reduce((m, v) => (at(v, false) < at(m, false) ? v : m));
+    const via = legBetween(actual, from, to);
+    if (via.length) out.set(`${a.root.id}>${b.root.id}`, via);
+  });
+  return out;
 }
 
 /** 하루를 ms로 */
@@ -65,11 +92,13 @@ interface Props {
   loaded: boolean;
   /** 편집 모드(헤더의 연필). 아니면 읽기만 */
   editMode: boolean;
+  /** 레일의 계획 · 실제 보기. 실제 동선이 없는 플랜은 늘 계획 */
+  view: PlanView;
   onOpen: (planId: string, replace?: boolean) => void;
   onBack: () => void;
 }
 
-export function PlanPage({ uid, plans, planId, loaded, editMode, onOpen, onBack }: Props) {
+export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, onBack }: Props) {
   if (planId === 'new') return <NewPlan uid={uid} onCreated={(id) => onOpen(id, true)} />;
   const plan = plans.find((p) => p.id === planId);
   if (!plan) {
@@ -83,7 +112,7 @@ export function PlanPage({ uid, plans, planId, loaded, editMode, onOpen, onBack 
       <p className={page.muted}>불러오는 중…</p>
     );
   }
-  return <PlanEditor key={plan.id} uid={uid} plan={plan} editMode={editMode} onBack={onBack} />;
+  return <PlanEditor key={plan.id} uid={uid} plan={plan} editMode={editMode} view={view} onBack={onBack} />;
 }
 
 /** 헤더의 + 로 여는 화면: 플랜 제목만 받아 만든다. 일정은 만든 뒤에 넣는다. */
@@ -158,7 +187,7 @@ type MapMode = 'street' | 'region';
  * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도를 더 높게 그린다.
  * 타임라인 · 지도에서 일정이나 날짜에 마우스를 올리거나 고르면 양쪽에서 같이 진하게 보인다.
  */
-function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; editMode: boolean; onBack: () => void }) {
+function PlanEditor({ uid, plan, editMode, view, onBack }: { uid: string; plan: Plan; editMode: boolean; view: PlanView; onBack: () => void }) {
   const [title, setTitle] = useState(plan.title);
   const [titleBusy, setTitleBusy] = useState(false);
   const lastDate = plan.entries[plan.entries.length - 1]?.date ?? '';
@@ -219,7 +248,11 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
       else delete notes[key];
       return { ...a, notes };
     });
-  const setEntryActual = (entryId: string, value: { key: string; label: string } | 'cancel' | null) =>
+  /**
+   * 계획 일정 하나의 실제를 정한다(계획은 그대로): 머문 곳으로 바뀜 · 안 함(cancel) · 기록대로(accept: 실제 시각을 받아들임) ·
+   * 계획대로 했음(plan: 기록이 틀림) · 되돌리기(null: 정한 것을 모두 지워 다시 「!」)
+   */
+  const setEntryActual = (entryId: string, value: { key: string; label: string } | 'cancel' | 'accept' | 'plan' | null) =>
     editActual((a) => {
       const notes: NonNullable<typeof a.notes> = {};
       // 이 일정에 붙어 있던 바뀐 일정은 먼저 뗀다
@@ -229,10 +262,34 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
         if (m.label || m.forEntry) notes[k] = m;
       }
       const cancelled = (a.cancelled ?? []).filter((id) => id !== entryId);
+      const decided = { ...(a.decided ?? {}) };
+      delete decided[entryId];
       if (value === 'cancel') cancelled.push(entryId);
+      else if (value === 'accept') decided[entryId] = 'actual';
+      else if (value === 'plan') decided[entryId] = 'plan';
       else if (value) notes[value.key] = { ...(notes[value.key] ?? {}), forEntry: entryId, ...(value.label ? { label: value.label } : {}) };
-      return { ...a, notes, cancelled };
+      return { ...a, notes, cancelled, decided };
     });
+  /** 실제 보기: 실제 동선이 있는 플랜에서 레일의 「실제」를 골랐을 때 */
+  const actualView = view === 'actual' && !!plan.actual && !!actualMatch;
+  /** 계획 보기의 경로 중 실제로 지나간 길로 맞춘 구간 */
+  const legs = useMemo(() => legsOf(plan.entries, actualMatch, plan.actual), [plan.entries, actualMatch, plan.actual]);
+  /** 실제 보기 지도의 머문 곳 고리: 계획에 없던 곳과 바뀐 일정으로 반영한 곳 */
+  const actualStops = useMemo<ActualStop[]>(() => {
+    if (!actualMatch || !plan.actual) return [];
+    const label = (v: ActualVisit) => plan.actual?.notes?.[`${v.date} ${v.start}`]?.label || (v.name !== '?' ? v.name : '');
+    const out: ActualStop[] = actualMatch.extras.map((v) => ({ v, label: label(v), note: '계획에 없던 곳' }));
+    for (const e of plan.entries) {
+      const a = actualMatch.byEntry.get(e.id);
+      if (a?.kind === 'changed') out.push({ v: a.visit, label: a.label, note: `바뀐 일정 · 계획: ${entryTitle(e)}` });
+    }
+    return out;
+  }, [actualMatch, plan.actual, plan.entries]);
+  /** 타임라인에 보낼 일정: 실제 보기면 날짜마다 실제 시각 순 */
+  const timelineEntries = useMemo(
+    () => (actualView && actualMatch ? actualOrder(plan.entries, actualMatch.byEntry) : plan.entries),
+    [actualView, actualMatch, plan.entries],
+  );
   const actualPaths = useMemo(
     () => (plan.actual ? plan.actual.days.map((d) => trackPoints(d)).filter((p) => p.length > 1) : []),
     [plan.actual],
@@ -634,7 +691,7 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
     for (const e of plan.entries) if (e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
     const marked = plan.entries.filter((e) => inFocus(e, focus) && e.regionCode).map((e) => e.regionCode!);
     const overseas = plan.entries.filter((e) => e.scope === 'overseas').length;
-    const route = routeOf(plan.entries, focus);
+    const route = routeOf(plan.entries, focus, actualView ? undefined : legs);
     // 지도 리모컨에 더하는 단추: 손바닥(켜져 있을 때만 끌기 · 확대), 지도 바꾸기, 크게 보기
     const handBtn = (
       <button className={`${remote.ctl} ${mapMove ? remote.ctlOn : ''}`} onClick={() => setMapMove((v) => !v)}
@@ -691,8 +748,10 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
             interactive={mapMove}
             remoteTop={handBtn}
             remoteBottom={remoteBottom}
-            actual={plan.actual ?? null}
-            actualExtras={actualMatch?.extras}
+            actual={actualView ? plan.actual ?? null : null}
+            actualStops={actualView ? actualStops : undefined}
+            legs={actualView ? undefined : legs}
+            routeLines={!actualView}
           />
         ) : (
           <div className={styles.regionWrap}>
@@ -708,7 +767,8 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
               interactive={mapMove}
               remoteTop={handBtn}
               remoteBottom={remoteBottom}
-              actualPaths={actualPaths}
+              actualPaths={actualView ? actualPaths : undefined}
+              routeLines={!actualView}
             />
             {formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
             {overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
@@ -843,7 +903,7 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
           </div>
         )}
         <PlanTimeline
-          entries={plan.entries}
+          entries={timelineEntries}
           focus={focus}
           selected={selected}
           editingId={editingId ?? trForm?.id ?? null}
@@ -861,10 +921,10 @@ function PlanEditor({ uid, plan, editMode, onBack }: { uid: string; plan: Plan; 
           onSetMeal={setMeal}
           onEditMove={openMove}
           inline={inlineEditor}
-          actual={actualMatch}
-          actualTrack={plan.actual ?? null}
-          onVisitLabel={plan.actual ? setVisitLabel : undefined}
-          onEntryActual={plan.actual ? setEntryActual : undefined}
+          actual={actualView ? actualMatch : null}
+          actualTrack={actualView ? plan.actual ?? null : null}
+          onVisitLabel={actualView ? setVisitLabel : undefined}
+          onEntryActual={actualView ? setEntryActual : undefined}
         />
       </section>
 

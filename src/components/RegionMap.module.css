@@ -41,6 +41,8 @@
   stroke: var(--accent); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke;
   pointer-events: none; transition: opacity var(--t-fast) ease;
 }
+/* 실제로 지나간 길을 따른 구간: 꺾은선이라 모서리를 둥글게, 속은 비운다 */
+.segVia { fill: none; stroke-linejoin: round; }
 .stop { cursor: pointer; transition: opacity var(--t-fast) ease; }
 .stopDot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
 .stopNum { fill: var(--surface); font: 700 11px/1 var(--font-body); text-anchor: middle; pointer-events: none; }

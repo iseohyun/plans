@@ -37,9 +37,22 @@ interface Props {
   /** 감싼 상자를 꽉 채운다(재생 화면) */
   /** 재생 중인 약속(첫 일정 id). 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색 */
   playId?: string | null;
-  /** 실제 동선: 줄인 경로(점선)와 계획에 없던 머문 곳(작은 고리). 계획 경로 아래에 그린다 */
+  /** 실제 보기: 줄인 경로(하루마다 선)와 머문 곳(작은 고리). 계획 번호 아래에 그린다 */
   actual?: ActualTrack | null;
-  actualExtras?: ActualVisit[];
+  actualStops?: ActualStop[];
+  /** 계획 보기: 앞뒤 약속이 모두 실제와 맞은 구간은 실제로 지나간 길로(키 「앞 약속 id>뒤 약속 id」) */
+  legs?: Map<string, LatLng[]>;
+  /** 약속 사이 계획 경로 선을 그릴지(실제 보기에서는 실제 동선이 경로라 뺀다) */
+  routeLines?: boolean;
+}
+
+/** 실제 보기 지도의 머문 곳 고리 하나 */
+export interface ActualStop {
+  v: ActualVisit;
+  /** 이름(없으면 빈 글) */
+  label: string;
+  /** 무엇인지(계획에 없던 곳 · 바뀐 일정) */
+  note: string;
 }
 
 const numberIcon = (n: number) =>
@@ -50,7 +63,7 @@ const pickIcon = L.divIcon({ className: styles.pick, html: '<span></span>', icon
 type Drawn = { markers: { s: Stop; m: L.Marker; k: number }[]; segs: { a: Stop; b: Stop; line: L.Polyline; k: number }[] };
 
 /** 플랜 한 개의 지도: 일정 번호와 이동 경로, 그리고 일정의 위치를 고르는 핀. */
-export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, playId, interactive = true, remoteTop, remoteBottom, actual, actualExtras }: Props) {
+export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHover, onSelect, large, playId, interactive = true, remoteTop, remoteBottom, actual, actualStops, legs, routeLines = true }: Props) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -93,11 +106,14 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     const placed = stopsOf(entries)
       .map((s, i) => ({ s, n: i + 1 }))
       .filter(({ s }) => hasPoint(s.root));
-    placed.slice(1).forEach(({ s: b }, i) => {
+    if (routeLines) placed.slice(1).forEach(({ s: b }, i) => {
       const a = placed[i].s;
+      // 앞뒤가 실제와 맞은 구간은 실제로 지나간 길을 따라
+      const via = legs?.get(`${a.root.id}>${b.root.id}`) ?? [];
       const line = L.polyline(
         [
           [a.root.lat!, a.root.lng!],
+          ...via.map((p) => [p.lat, p.lng] as L.LatLngTuple),
           [b.root.lat!, b.root.lng!],
         ],
         { className: styles.route, weight: 3, opacity: 1, interactive: false },
@@ -119,7 +135,7 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
       drawn.markers.push({ s, m, k });
     });
     drawnRef.current = drawn;
-  }, [entries]);
+  }, [entries, legs, routeLines]);
 
   // 실제 동선: 하루마다 점선 경로(30분 넘게 끊긴 곳에서는 선을 끊는다)와 계획에 없던 머문 곳
   useEffect(() => {
@@ -141,13 +157,13 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
       });
       flush();
     }
-    for (const v of actualExtras ?? []) {
+    for (const { v, label, note } of actualStops ?? []) {
       if (v.lat === undefined || v.lng === undefined) continue;
       L.circleMarker([v.lat, v.lng], { className: styles.actualStop, radius: 5, weight: 2 })
-        .bindTooltip(textTooltip(`실제 ${v.date.slice(5).replace('-', '/')} ${v.start}~${v.end} · ${v.min}분${v.name !== '?' ? ` · ${v.name}` : ''} (계획에 없던 곳)`), { direction: 'top' })
+        .bindTooltip(textTooltip(`실제 ${v.date.slice(5).replace('-', '/')} ${v.start}~${v.end} · ${v.min}분${label ? ` · ${label}` : ''} (${note})`), { direction: 'top' })
         .addTo(layer);
     }
-  }, [actual, actualExtras]);
+  }, [actual, actualStops]);
 
   // 강조: 진하게 할 일정 · 경로에만 on 클래스. 재생 중이면 지난 것(played) · 지금 것(now)을 붉게.
   useEffect(() => {
@@ -169,7 +185,7 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
       el?.classList.toggle(styles.now, k === cur);
       if (on || k === cur) line.bringToFront();
     }
-  }, [focus, entries, playId]);
+  }, [focus, entries, playId, legs, routeLines]);
 
   // 손바닥: 켜져 있을 때만 끌기 · 휠 · 두 손가락 확대 · 두 번 눌러 확대
   useEffect(() => {

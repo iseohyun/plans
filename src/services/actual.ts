@@ -82,8 +82,13 @@ export function trackPoints(day: ActualDay): { lat: number; lng: number; time: s
 }
 
 export type EntryActual =
-  /** 실제로 머문 시각(그날 안으로 자른 값: 앞날부터 머물렀으면 start가 빈 글) */
-  | { kind: 'seen'; start: string; end: string; visit: ActualVisit }
+  /**
+   * 실제로 머문 시각(그날 안으로 자른 값: 앞날부터 머물렀으면 start가 빈 글).
+   * accepted: 계획 시각과 어긋났지만 사람이 「실제로 반영」(기록대로)으로 정했다
+   */
+  | { kind: 'seen'; start: string; end: string; visit: ActualVisit; accepted?: boolean }
+  /** 사람이 「계획대로 했음」(기록이 틀림)으로 정한 것 */
+  | { kind: 'asPlanned' }
   /** 그 시각에 다른 곳(km 떨어진 곳)에 머물렀다. MOVED_KM 안이면 moved(장소가 바뀜) */
   | { kind: 'elsewhere'; start: string; end: string; km: number; moved: boolean; visit: ActualVisit }
   /** 기록은 그 시각을 덮는데 그 근처에 머문 적이 없다 */
@@ -175,6 +180,13 @@ export function matchActual(entries: PlanEntry[], stays: Stay[], actual: ActualT
     });
   }
   for (const id of actual.cancelled ?? []) if (!byEntry.has(id) || byEntry.get(id)!.kind !== 'changed') byEntry.set(id, { kind: 'cancelled' });
+  // 「!」에서 정한 것: 바뀐 일정 · 안 함이 먼저다
+  for (const [id, d] of Object.entries(actual.decided ?? {})) {
+    const cur = byEntry.get(id);
+    if (cur?.kind === 'changed' || cur?.kind === 'cancelled' || !entries.some((x) => x.id === id)) continue;
+    if (d === 'plan') byEntry.set(id, { kind: 'asPlanned' });
+    else if (cur?.kind === 'seen') byEntry.set(id, { ...cur, accepted: true });
+  }
   const sleptInStay = (v: ActualVisit) =>
     !!v.endDate && v.endDate > v.date && v.min >= 240 && stays.some((s) => s.checkIn <= v.date && v.date < s.checkOut);
   const extras = actual.visits.filter((v) => !used.has(v) && v.name !== '집' && !sleptInStay(v));
@@ -184,4 +196,58 @@ export function matchActual(entries: PlanEntry[], stays: Stay[], actual: ActualT
 /** 그날(date)에 걸친 머문 곳들(바뀐 일정 고르기) */
 export function visitsOn(actual: ActualTrack, date: string) {
   return actual.visits.filter((v) => v.lat !== undefined && spanOn(v, date));
+}
+
+/** 같은 곳이라도 도착이 계획보다 이만큼(분) 넘게 어긋나면 「!」 */
+export const LATE_MIN = 30;
+
+/** 같은 곳에 머물렀지만 도착이 계획 시각과 LATE_MIN분 넘게 어긋났나 */
+export function isLate(e: PlanEntry, a: EntryActual | undefined) {
+  return a?.kind === 'seen' && !!a.start && !!e.time && Math.abs(toMin(a.start) - toMin(e.time)) >= LATE_MIN;
+}
+
+/**
+ * 실제 보기에서 「!」를 띄울 일정: 다른 곳에 있었음 · 기록상 안 감 · 도착이 30분 넘게 어긋남.
+ * 사람이 정했으면(실제로 반영 · 바뀐 일정 · 안 함 · 계획대로 했음) 띄우지 않는다
+ */
+export function needsCheck(e: PlanEntry, a: EntryActual | undefined) {
+  if (!a) return false;
+  if (a.kind === 'elsewhere' || a.kind === 'missed') return true;
+  return isLate(e, a) && !(a.kind === 'seen' && a.accepted);
+}
+
+/** 실제 보기의 시각: 실제로 머문 시작 시각(있으면), 아니면 계획 시각 */
+export function actualTimeOf(e: PlanEntry, a: EntryActual | undefined) {
+  if ((a?.kind === 'seen' || a?.kind === 'changed') && a.start) return a.start;
+  return e.time;
+}
+
+/** 실제 보기의 일정 순서: 날짜마다 실제 시각 순(같으면 원래 순서) */
+export function actualOrder(entries: PlanEntry[], byEntry: Map<string, EntryActual>) {
+  const key = (e: PlanEntry) => `${e.date} ${actualTimeOf(e, byEntry.get(e.id)) ?? ''}`;
+  return entries.map((e, i) => ({ e, i, k: key(e) })).sort((a, b) => a.k.localeCompare(b.k) || a.i - b.i).map((x) => x.e);
+}
+
+/** 계획 일정과 짝이 된 실제 머묾(같은 곳에 머묾 · 바뀐 일정으로 반영). 계획대로 했음 · 다른 곳 · 안 감은 없음 */
+export function matchedVisit(a: EntryActual | undefined): ActualVisit | null {
+  return a?.kind === 'seen' || a?.kind === 'changed' ? a.visit : null;
+}
+
+/**
+ * 두 머묾 사이에 실제로 지나간 길: from 머묾이 끝난 때부터 to 머묾이 시작한 때까지의 줄인 경로 점들.
+ * 그 사이 기록이 없으면 빈 배열(그때는 계획대로 곧은 선)
+ */
+export function legBetween(actual: ActualTrack, from: ActualVisit, to: ActualVisit): { lat: number; lng: number }[] {
+  const a = `${from.endDate ?? from.date} ${from.end}`;
+  const b = `${to.date} ${to.start}`;
+  if (b <= a) return [];
+  const out: { lat: number; lng: number }[] = [];
+  for (const d of actual.days) {
+    if (d.date < a.slice(0, 10) || d.date > b.slice(0, 10)) continue;
+    for (const p of trackPoints(d)) {
+      const at = `${d.date} ${p.time}`;
+      if (p.time && at >= a && at <= b) out.push({ lat: p.lat, lng: p.lng });
+    }
+  }
+  return out;
 }

@@ -144,6 +144,7 @@ export default function App() {
             planId={route.planId}
             loaded={loaded}
             editMode={editMode}
+            view={settings.planView}
             onOpen={openPlan}
             onBack={() => go('home')}
           />
@@ -229,7 +230,12 @@ export default function App() {
             openPlan('new');
           }}
           newPlanActive={route.page === 'plan' && route.planId === 'new'}
-
+          planView={currentPlan ? (currentPlan.actual ? settings.planView : 'plan') : null}
+          hasActual={!!currentPlan?.actual}
+          onPlanView={(planView) => {
+            setDrawerOpen(false);
+            patchSettings({ planView });
+          }}
         />
       </div>
     </ErrorBoundary>

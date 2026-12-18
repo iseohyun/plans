@@ -31,7 +31,11 @@ export interface Settings {
   dimPast: boolean;
   /** 플랜 화면: 지금 하고 있는 일정(오늘, 시작 시각이 지난 마지막 일정)을 강조 */
   highlightNow: boolean;
+  /** 플랜 화면 보기(레일의 계획 · 실제): 계획만 깔끔하게, 또는 실제 동선(위치 기록)으로 본 결과 */
+  planView: PlanView;
 }
+
+export type PlanView = 'plan' | 'actual';
 
 /** 강조색: theme는 테마마다 정한 기본(초록, 스톤은 검정) */
 export type Accent = 'theme' | 'blue' | 'orange' | 'purple' | 'red';
@@ -57,7 +61,7 @@ export const FONTS: { id: FontId; label: string; stack: string }[] = [
 ];
 
 const KEY = 'plans_settings_v1';
-export const DEFAULTS: Settings = { theme: 'system', panelOpen: true, mapApp: 'naver', textSize: 'normal', memoOpacity: 0.75, memoScale: 1, accent: 'theme', laneColor: 'muted', font: 'plex', mapDefault: 'region', showMoves: true, dimPast: false, highlightNow: true };
+export const DEFAULTS: Settings = { theme: 'system', panelOpen: true, mapApp: 'naver', textSize: 'normal', memoOpacity: 0.75, memoScale: 1, accent: 'theme', laneColor: 'muted', font: 'plex', mapDefault: 'region', showMoves: true, dimPast: false, highlightNow: true, planView: 'plan' };
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const THEMES: Theme[] = ['system', 'light', 'dark', 'gray', 'navy'];
 
@@ -78,6 +82,7 @@ export function loadSettings(): Settings {
       showMoves: typeof raw.showMoves === 'boolean' ? raw.showMoves : DEFAULTS.showMoves,
       dimPast: typeof raw.dimPast === 'boolean' ? raw.dimPast : DEFAULTS.dimPast,
       highlightNow: typeof raw.highlightNow === 'boolean' ? raw.highlightNow : DEFAULTS.highlightNow,
+      planView: raw.planView === 'actual' ? 'actual' : 'plan',
     };
   } catch (err) {
     console.warn('[plans] 설정 읽기 실패, 기본값을 씁니다', err);
