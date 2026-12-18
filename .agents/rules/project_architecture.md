@@ -16,7 +16,7 @@
   - 지도 받기(오프라인, `services/offline.ts`): 플랜 하나가 한 묶음. 화면 파일은 서비스 워커와 같은 캐시 `plans-v1`에(`shellUrls`: 첫 화면 · 스크립트 · 스타일 · 아이콘 · manifest · 글꼴. 개발 서버의 모듈은 빼므로 dev에서는 몇 개뿐), 지도 자료는 `getMode: 'never'`로 따로 만든 `makeGeoStore`의 `downloadNow`로. 받은 기록은 localStorage `plans_offline_v1`. 로그아웃(`signOutUser`)에서 `clearOffline`, 끝난 날 7일 뒤 그 플랜의 기록을 지운다. 자동은 출발 7일 전 ~ 끝나는 날, `policy().auto`일 때만 하루 한 번(`autoOffline`).
   - 미리 받기 · 오프라인을 고치면 `node scripts/prefetch-test.mjs`(지어낸 플랜만)를 돌린다.
   - 경계 자료 열쇠 「나라/단계[/든 광역[/판]]」(`parseGeoKey`): 국내 시도 `kr/1`, 서울 자치구 `kr/2/11/fine`(크게 보므로 더 자세한 판), 일본 도도부현 `jp/1`, 시정촌 `jp/2/jp40`(들른 현 것만). 판을 적지 않으면 자세한 판(detail).
-  - 국내 경계: 통계청 SGIS 행정동 경계를 vuski/admdongkor가 개편 이력대로 고친 판(ver20261001)을 자료 저장소가 시도 · 시군구로 합치고 줄인 것. 코드는 통계청 코드(11 · 11010). 독도 · 마라도도 구역 안에 든다. 출처 `KOREA_GEO_CREDIT`는 앱 정보(`AboutPage`)에 적는다.
+  - 국내 경계: 통계청 SGIS 행정동 경계를 vuski/admdongkor가 개편 이력대로 고친 판(ver20261001)을 자료 저장소가 시도 · 시군구로 합치고 줄인 것. 코드는 통계청 코드(11 · 11010). 독도 · 마라도도 구역 안에 든다. 출처 `KOREA_GEO_CREDIT`는 국내 경계를 그린 지도의 출처 자리(`RegionMap` 오른쪽 아래, 범례 아래 · 큰길 출처 위)와 앱 정보(`AboutPage`)에 적는다(사용자 결정, 2026-12-19). 좁은 폰(`BP.phone` 560px 이하)에서는 지도에서 숨긴다(WebApp 「지도」 출처는 600px이지만 plans 폭 기준은 `BP` 한 곳).
   - 일본 경계: 국토수치정보 행정구역 데이터(N03, 2026-01-01, 일본 국토교통성, CC BY 4.0)의 간략화 가공본을 `node scripts/japan-geo.mjs <가공본 폴더> <출력 폴더>`로 옮긴 것. 독도가 들어 있으면 멈추고, 다른 구역 안에 박힌 조각(飛び地)은 바깥 구역의 구멍으로 뚫는다.
   - 일본 경계를 그린 화면에는 출처 `JAPAN_GEO_CREDIT`(services/geo.ts)를 적는다(이용 규약: 출처와 가공했음을 함께). 일본 코드는 jp를 붙여(jp40 · jp40133) 국내 코드(11 · 11010)와 섞이지 않게 한다.
   - 일본 한자(数 · 内 · 区 …)는 맑은 고딕에 없고 한국어 Windows 기본 상태에는 일본어 글꼴도 없다. `--font-body` 끝에 일본어 글꼴을 두고, 웹 글꼴 Noto Sans JP는 일본 일정 · 가져온 플랜이 있을 때와 문서 정보 화면(일본 경계 출처)에서만 붙인다(`services/fonts.ts`).

@@ -30,8 +30,13 @@
   position: absolute; left: 12px; bottom: 12px; background: var(--fg); color: var(--bg);
   padding: 4px 10px; border-radius: var(--r-md); font-size: 0.85rem;
 }
+/* 오른쪽 아래 구석: 범례(위)와 출처(아래, .attribution)를 쌓아 겹치지 않게 한다. 범례는 전처럼 오른쪽 · 아래 12px */
+.corner {
+  position: absolute; right: 12px; bottom: 12px; max-width: calc(100% - 24px);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none;
+}
 .legend {
-  position: absolute; right: 12px; bottom: 12px; background: var(--surface); border: 1px solid var(--line);
+  pointer-events: auto; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--r-md); padding: 8px 10px; font-size: 0.75rem; display: grid; gap: 3px;
 }
 .legendRow { display: flex; align-items: center; gap: 6px; }
@@ -113,7 +118,13 @@
 .roadP { stroke-width: 0.8; opacity: 0.35; }
 .roadT { stroke-width: 1.1; opacity: 0.45; }
 .roadM { stroke-width: 1.8; opacity: 0.55; }
+/* 출처: 범례보다 바깥 구석(오른쪽 6px · 아래 4px, 거리 지도의 OSM 출처와 같은 자리). 자료마다 한 줄 */
 .attribution {
-  position: absolute; right: 6px; bottom: 4px; padding: 1px 6px; border-radius: var(--r-sm);
-  font-size: 0.68rem; color: var(--muted); background: color-mix(in srgb, var(--surface) 75%, transparent); pointer-events: none;
+  margin: 0 -6px -8px 0; padding: 1px 6px; border-radius: var(--r-sm); text-align: right;
+  font-size: 0.68rem; color: var(--muted); background: color-mix(in srgb, var(--surface) 75%, transparent);
+}
+.attribution > span { display: block; }
+/* 좁은 폰(BP.phone, 창 폭): 국내 경계 출처는 지도에서 숨기고 문서 정보에만 둔다(WebApp 「지도」 출처). 큰길 출처는 그대로 */
+@media (max-width: 560px) {
+  .wideOnly, .attribution > .wideOnly { display: none; }
 }

@@ -4,7 +4,7 @@ import { DOT_R, LINE_PX, overlaps, placeCallouts, segHitsBox, type Box, type Seg
 import { dayFramePoints } from './playFrame';
 import { asksToMove, useMapLock, type LockedGesture } from './mapLock';
 import { LockButton, LockToast, refocusRemote } from './MapLockParts';
-import { clipRing, contains, coveredCountry, inRing, loadGeo, loadWorld, pickFeature, polygonsOf, type GeoFeature } from '../services/geo';
+import { KOREA_GEO_CREDIT, clipRing, contains, coveredCountry, inRing, loadGeo, loadWorld, parseGeoKey, pickFeature, polygonsOf, type GeoFeature } from '../services/geo';
 import { ROADS_CREDIT, loadRoadArea, roadLinesIn } from '../services/roads';
 import styles from './RegionMap.module.css';
 
@@ -326,6 +326,8 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
 
   const mainKey = (typeof geoKey === 'string' ? [geoKey] : geoKey).join('|');
   const detailKey = (detailKeys ?? []).join('|');
+  /** 국내 경계(통계청 SGIS 가공본)를 그리는 지도. 출처 자리에 국내 경계 출처를 적는다 */
+  const krDrawn = mainKey.split('|').some((k) => parseGeoKey(k).country === 'kr');
   // 다른 지도로 바뀌면 앞 지도의 받기 실패는 지운다. 같은 지도를 다시 받을 때(retry)는 받을 때까지 그대로 둔다
   useEffect(() => setError(null), [mainKey, detailKey]);
   const retry = useRetry(!!error);
@@ -1066,6 +1068,28 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
             );
           })}
         </svg>
+        {/* 오른쪽 아래 구석: 범례 위에 출처(국내 경계 · 큰길, WebApp 「지도 자료」 출처 표기)를 쌓아 겹치지 않게 한다.
+            가리킴 안내가 출처를 덮도록 그보다 먼저 그린다. 국내 경계 출처는 좁은 폰에서 숨긴다(문서 정보에 있음) */}
+        {((!route && showLegend) || krDrawn || roadsShown) && (
+          <div className={styles.corner}>
+            {!route && showLegend && (
+              <div className={styles.legend}>
+                {LEVEL_FILL.map((fill, i) => (
+                  <div key={i} className={styles.legendRow}>
+                    <span className={styles.swatch} style={{ background: fill }} />
+                    {ranges[i]}
+                  </div>
+                ))}
+              </div>
+            )}
+            {(krDrawn || roadsShown) && (
+              <div className={`${styles.attribution} ${roadsShown ? '' : styles.wideOnly}`}>
+                {krDrawn && <span className={styles.wideOnly}>{KOREA_GEO_CREDIT}</span>}
+                {roadsShown && <span>{ROADS_CREDIT}</span>}
+              </div>
+            )}
+          </div>
+        )}
         {(hoverStop || hover) && (
           <div className={styles.tooltip}>
             {hoverStop
@@ -1073,17 +1097,6 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
               : route
                 ? areaTip(hover!)
                 : `${hover!.properties.name} · ${counts[hover!.properties.code] ?? 0}건`}
-          </div>
-        )}
-        {roadsShown && <div className={styles.attribution}>{ROADS_CREDIT}</div>}
-        {!route && showLegend && (
-          <div className={styles.legend}>
-            {LEVEL_FILL.map((fill, i) => (
-              <div key={i} className={styles.legendRow}>
-                <span className={styles.swatch} style={{ background: fill }} />
-                {ranges[i]}
-              </div>
-            ))}
           </div>
         )}
       </div>
