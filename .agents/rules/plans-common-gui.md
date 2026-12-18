@@ -1,7 +1,7 @@
 # Plans Common GUI 동기화 기록
 
 - 기준 판(처음 따른 판): v0.1.0 (2026-12-14)
-- 확인한 판: v0.1.0 (2026-12-14)
+- 확인한 판: v0.1.1 (2026-12-19)
 - 원본: 홈페이지 저장소의 `sh-standard/plans-common-gui/` (rules/*.md, icons.svg)
 - 이 앱은 Plans Common GUI의 **견본 앱**이다. 규칙을 바꿀 때는 이 앱을 먼저 고치고 그 동작을 표준 문서로 옮긴다. WebApp Common GUI 기록은 `common-gui.md`에 따로 둔다.
 
@@ -31,5 +31,5 @@
 | timeline-rows | v0.1.0 | 적용 | 2026-12-14 | |
 | install-offline | v0.1.0 | 적용 | 2026-12-14 | |
 | plans-icons | v0.1.0 | 적용 | 2026-12-14 | |
-| theme-discs-2 | 다음 판(미정) | 적용 | 2026-12-18 | 이 앱에서 옮긴 규칙 |
-| sea-setting | 다음 판(미정) | 적용 | 2026-12-19 | 이 앱에서 옮긴 규칙 |
+| theme-discs-2 | v0.1.1 | 적용 | 2026-12-18 | 이 앱에서 옮긴 규칙 |
+| sea-setting | v0.1.1 | 적용 | 2026-12-19 | 이 앱에서 옮긴 규칙 |
