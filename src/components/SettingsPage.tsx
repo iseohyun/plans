@@ -1,12 +1,14 @@
 import { ACCENTS, DEFAULTS, FONTS, LANE_COLORS, TEXT_SIZES, type Settings, type TextSize } from '../services/settings';
 import { Icon } from './Icon';
+import { SeaPicker } from './SeaPicker';
 import { MapAppPicker, Seg, ThemeDiscs } from './SettingsParts';
+import { ThemeEditor } from './ThemeEditor';
 import styles from './Settings.module.css';
 
 const TEXT_LABEL: Record<TextSize, string> = { small: '작게', normal: '보통', large: '크게' };
 
 /**
- * 설정 페이지(오른쪽 레일의 설정): 테마 · 지도 앱 · 글자 크기 · 이동 메모의 진하기와 크기.
+ * 설정 페이지(오른쪽 레일의 설정): 테마 · 지도 바다 · 지도 앱 · 글자 크기 · 이동 메모의 진하기와 크기.
  * 바꾸면 바로 적용되고 이 기기에 기억한다.
  */
 export function SettingsPage({ settings, onChange, onBack }: { settings: Settings; onChange: (patch: Partial<Settings>) => void; onBack: () => void }) {
@@ -22,6 +24,15 @@ export function SettingsPage({ settings, onChange, onBack }: { settings: Setting
       <section className={styles.section}>
         <h3>테마</h3>
         <ThemeDiscs theme={settings.theme} onTheme={(theme) => onChange({ theme })} />
+        {/* 사용자 테마를 고르면 바로 아래에서 세 색을 고친다 */}
+        {settings.theme === 'custom' && (
+          <ThemeEditor value={settings.customTheme} onChange={(customTheme) => onChange({ customTheme })} />
+        )}
+      </section>
+      <section className={styles.section}>
+        <h3>지도 바다</h3>
+        <p className={styles.muted} style={{ margin: 0 }}>행정경계 지도의 바다 색입니다. 거리 지도의 바다는 지도 그림에 들어 있어 바뀌지 않습니다.</p>
+        <SeaPicker settings={settings} onChange={onChange} />
       </section>
       <section className={styles.section}>
         <h3>지도 앱</h3>

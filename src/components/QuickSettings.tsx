@@ -53,6 +53,7 @@ export function QuickSettings({ open, top, onClose, theme, onTheme, screen, onSe
         <div className={styles.row}>
           <span className={styles.rowName}>테마</span>
           <ThemeDiscs theme={theme} onTheme={onTheme} />
+          {theme === 'custom' && <span className={styles.muted}>사용자 테마의 세 색은 설정 페이지에서 고칩니다.</span>}
         </div>
         <button type="button" className={styles.toPage} onClick={onSettingsPage}>설정 페이지로 →</button>
       </section>

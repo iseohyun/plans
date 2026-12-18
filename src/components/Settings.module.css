@@ -1,18 +1,31 @@
-/* 테마 디스크: 한 줄, 손가락으로 누르기 넉넉한 크기(40px, 누르는 칸 48px) */
-.discs { display: flex; gap: 6px; flex-wrap: nowrap; }
+/* 테마 디스크: 여섯 개씩 두 줄, 손가락으로 누르기 넉넉한 크기(40px, 누르는 칸 48px).
+   폰(375px)에서도 여섯 칸이 들어가게 칸은 48 ~ 64px */
+.discs { display: grid; grid-template-columns: repeat(6, minmax(48px, 64px)); gap: 6px; }
 .discBtn {
-  flex: 1 1 0; min-width: 48px; display: grid; justify-items: center; gap: 4px; padding: 4px 0;
+  min-width: 48px; display: grid; justify-items: center; gap: 4px; padding: 4px 0;
   border: 0; background: transparent; border-radius: var(--r-md);
 }
 .disc { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); }
 .discOn .disc { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
-.discLabel { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+.discLabel { font-size: 0.72rem; color: var(--muted); white-space: nowrap; letter-spacing: -0.02em; }
 .discOn .discLabel { color: var(--fg); font-weight: 700; }
 .disc_system { background: linear-gradient(135deg, #ffffff 50%, #111111 50%); }
 .disc_light { background: #ffffff; }
 .disc_dark { background: #111111; }
 .disc_gray { background: #8c8c8c; }
 .disc_navy { background: #1b2c4a; }
+/* 고대비 · 색 테마 · 사용자: 바탕색 디스크 가운데에 강조색 점.
+   바탕은 tokens.css의 그 테마 바탕, 점은 그 테마 강조색(골드만 금빛이 보이게 강조색보다 밝은 금색) */
+.disc_contrast, .disc_brown, .disc_gold, .disc_purple, .disc_ivory, .disc_pink, .disc_custom {
+  background: radial-gradient(circle, var(--disc-dot) 0 10px, var(--disc-bg) 11px);
+}
+.disc_contrast { --disc-bg: #000000; --disc-dot: #ffd400; }
+.disc_brown { --disc-bg: #f2e9dd; --disc-dot: #875122; }
+.disc_gold { --disc-bg: #f6eed8; --disc-dot: #c39a1a; }
+.disc_purple { --disc-bg: #f3eff9; --disc-dot: #6941b6; }
+.disc_ivory { --disc-bg: #f8f4e8; --disc-dot: #2c5a8a; }
+.disc_pink { --disc-bg: #fbf0f3; --disc-dot: #b2305f; }
+/* .disc_custom의 두 색은 지금 고른 사용자 테마(SettingsParts가 style로 넣는다) */
 
 /* 지도 앱: 고른 것만 진하게, 나머지는 흑백 · 흐리게 */
 .apps { display: flex; gap: 8px; }
@@ -100,3 +113,51 @@
 .swatch span { font-size: 0.72rem; color: var(--muted); }
 .swatchOn span { color: var(--fg); font-weight: 700; }
 .panel:focus { outline: none; }
+
+/* 사용자 테마 고치기(ThemeEditor): 색 세 줄 · 대비 · 경고 · 지도 견본 · 단추 */
+.themeEdit {
+  display: grid; gap: 8px; padding: 10px 12px; max-width: 520px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+}
+.colorRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 44px; }
+.colorPick { display: inline-flex; align-items: center; gap: 8px; min-width: 76px; font-size: 0.9rem; font-weight: 700; cursor: pointer; }
+.colorPick input[type=color] {
+  width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 50%;
+  background: transparent; cursor: pointer; flex: none;
+}
+.colorPick input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.colorPick input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.colorPick input[type=color]::-moz-color-swatch { border: 0; border-radius: 50%; }
+.hex {
+  width: 6.2em; padding: 5px 7px; font: 0.85rem var(--font-mono); color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+}
+.ratio { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ratioLow { composes: ratio; color: var(--alert); font-weight: 700; }
+.warnList { display: grid; gap: 6px; }
+/* 경고는 테마와 상관없는 색: 글자가 안 보이는 색을 골라도 읽고 되돌릴 수 있게 */
+.warn {
+  margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px;
+  font-size: 0.85rem; line-height: 1.4; color: #2b2111; background: #fff1c2; border: 1px solid #b8860b; border-radius: var(--r-sm);
+}
+.warn span { flex: 1 1 14em; }
+.warn button {
+  border: 1px solid #2b2111; background: #ffffff; color: #2b2111; border-radius: var(--r-pill);
+  padding: 4px 12px; font-size: 0.82rem; font-weight: 700;
+}
+.mapPv { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.mapPvName { font-size: 0.8rem; font-weight: 700; align-self: center; margin-right: 2px; }
+.mapPvItem { display: grid; justify-items: center; gap: 2px; font-size: 0.7rem; color: var(--muted); }
+.mapPvItem i { width: 34px; height: 22px; border-radius: var(--r-sm); border: 1px solid var(--line); }
+.editBtns { display: flex; gap: 8px; flex-wrap: wrap; }
+.editBtns button {
+  border: 1px solid var(--line); background: transparent; color: var(--fg); border-radius: var(--r-pill);
+  padding: 6px 14px; font-size: 0.85rem;
+}
+.editBtns button:hover { background: var(--active); }
+
+/* 지도 바다(SeaPicker)의 미리 보기: 지도와 같은 토큰으로 그린 작은 그림 */
+.seaPv {
+  display: block; width: 100%; max-width: 360px; height: auto;
+  border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden;
+}

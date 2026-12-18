@@ -24,6 +24,14 @@
 | :--- | :--- | :--- | :--- | :--- |
 | update-notice | v0.5.6 | 보류 | 2026-12-04 | 틀 단계. 빌드 표시는 파일 이름에 넣어 둠. 저절로 알리는 띠 대신 문서 정보 제목 줄에 「새 업데이트 확인」 단추(누를 때만 같은 방법으로 견줌, 2026-12-18) |
 | install | v0.5.6 | 보류 | 2026-12-04 | 아이콘 192만 넣음 |
+| theme-set-2 | 다음 판(미정) | 적용 | 2026-12-18 | 이 앱이 먼저 만든 테마(고대비 · 브라운 · 골드 · 퍼플 · 아이보리 · 핑크). 강조색 설정의 「기본(테마)」이 `--accent-theme`을 따름 |
+| custom-theme | 다음 판(미정) | 적용 | 2026-12-18 | 설정 페이지의 테마 아래에 세 색 편집(`ThemeEditor`). 어두운 테마에만 쓰는 규칙이 없어 `data-tone`은 붙이지 않음 |
+| sea-pick | 다음 판(미정) | 적용 | 2026-12-19 | 설정 페이지 「지도 바다」(`SeaPicker`), 설정 값 `sea` · `customSea`, 적용은 `settings.ts`의 `applyLook` |
+| map-sea | 다음 판(미정) | 적용 | 2026-12-19 | 행정경계 지도 `.body`의 바탕. 사용자 테마의 바다는 `themeColors.ts`의 `fitSea`. 바다를 건너는 이동선 테두리는 `RegionMap.module.css`의 `.segCase` |
+| map-edge | 다음 판(미정) | 적용 | 2026-12-18 | 행정경계 지도 `.area`의 경계선 |
+| alert-dark | 다음 판(미정) | 적용 | 2026-12-19 | 경고 글자 · 두 지도의 재생 표시. 알림 색에 흰 글자를 얹는 곳은 없음(거리 지도 번호 표시의 글자는 표면색). 거리 지도(밝은 조각) 위 재생 경로 선(`MapMarks.module.css`의 `.route.played` · `.route.now`)은 `--map-alert`(아래 `map-alert`) |
+| map-alert | 다음 판(미정) | 적용 | 2026-12-19 | 거리 지도 위 재생 경로 선(`MapMarks.module.css`의 `.route.played` · `.route.now`). 바탕이 어두운 사용자 테마는 `themeColors.ts`가 `#d32f2f`를 넣음 |
+| map-bg | 다음 판(미정) | 적용 | 2026-12-19 | 거리 지도 상자(`MapMarks.module.css`의 `.box` · `.boxTall` · `.boxLarge`)의 바탕 |
 | system-bars | v0.6.2 | 적용 | 2026-12-15 | 폰 막대(iOS 투명 · Android 헤더 색), 깃발 아이콘 4종. v0.6.0 ~ v0.6.1 항목은 아직 묻지 않아 확인한 판은 그대로 둠 |
 | push | v0.5.7 | 해당 없음 | 2026-12-04 | 알림을 보내지 않음 |
 | image-viewer | v0.5.5 | 해당 없음 | 2026-12-04 | |

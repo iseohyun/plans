@@ -1,10 +1,10 @@
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
-.body { position: relative; height: 550px; background: var(--bg); }
+.body { position: relative; height: 550px; background: var(--map-sea); /* 바다: 테마마다 정한 하늘색(tokens.css), 설정의 「지도 바다」로 바꿈 */ }
 .svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
 .dragging, .dragging .area { cursor: grabbing; }
 .msg { padding: 24px; color: var(--muted); margin: 0; }
 /* 선 굵기는 확대해도 화면에서 같게(non-scaling-stroke) */
-.area { stroke: var(--surface); stroke-width: 1.2; vector-effect: non-scaling-stroke; cursor: pointer; transition: fill var(--t-fast) ease; fill-rule: evenodd; }
+.area { stroke: var(--map-edge); stroke-width: 1.2; vector-effect: non-scaling-stroke; cursor: pointer; transition: fill var(--t-fast) ease; fill-rule: evenodd; }
 /* 자세한 경계(일본 시정촌): 큰 구역 위에 가는 선으로 */
 .areaSub { stroke-width: 0.6; }
 /* 고른 · 올린 권역의 테두리만 맨 위에 다시 그리는 선(채움 없음, 누르기는 아래 권역이 받음) */

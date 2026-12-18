@@ -1,16 +1,30 @@
-import { MAP_APPS, type MapApp, type Settings, type Theme } from '../services/settings';
+import type { CSSProperties } from 'react';
+import { MAP_APPS, useSettings, type MapApp, type Settings, type Theme } from '../services/settings';
 import styles from './Settings.module.css';
 
-/** 테마: 디스크 한 줄. 시스템은 흰색 · 검정을 45°로 반씩 */
+/**
+ * 테마: 디스크 여섯 개씩 두 줄(사용자 결정, 2026-12-18).
+ * 1줄은 무채색 · 어두운 테마(시스템 · 밝게 · 어둡게 · 스톤 · 네이비 · 고대비), 2줄은 색이 있는 밝은 테마와 사용자 테마.
+ * 시스템은 흰색 · 검정을 45°로 반씩, 색 테마 · 고대비 · 사용자는 바탕색 디스크 가운데에 강조색 점.
+ */
 export const THEMES: { id: Theme; label: string }[] = [
   { id: 'system', label: '시스템' },
   { id: 'light', label: '밝게' },
   { id: 'dark', label: '어둡게' },
   { id: 'gray', label: '스톤' },
   { id: 'navy', label: '네이비' },
+  { id: 'contrast', label: '고대비' },
+  { id: 'brown', label: '브라운' },
+  { id: 'gold', label: '골드' },
+  { id: 'purple', label: '퍼플' },
+  { id: 'ivory', label: '아이보리' },
+  { id: 'pink', label: '핑크' },
+  { id: 'custom', label: '사용자' },
 ];
 
 export function ThemeDiscs({ theme, onTheme }: { theme: Theme; onTheme: (t: Theme) => void }) {
+  // 사용자 테마 디스크는 지금 고른 세 색으로 그린다(현재 화면 설정 판은 포털이지만 같은 설정 문맥 안)
+  const { customTheme } = useSettings();
   return (
     <div className={styles.discs} role="radiogroup" aria-label="테마">
       {THEMES.map((t) => (
@@ -23,7 +37,11 @@ export function ThemeDiscs({ theme, onTheme }: { theme: Theme; onTheme: (t: Them
           onClick={() => onTheme(t.id)}
           title={t.label}
         >
-          <span className={`${styles.disc} ${styles[`disc_${t.id}`]}`} aria-hidden="true" />
+          <span
+            className={`${styles.disc} ${styles[`disc_${t.id}`]}`}
+            style={t.id === 'custom' ? ({ '--disc-bg': customTheme.bg, '--disc-dot': customTheme.accent } as CSSProperties) : undefined}
+            aria-hidden="true"
+          />
           <span className={styles.discLabel}>{t.label}</span>
         </button>
       ))}

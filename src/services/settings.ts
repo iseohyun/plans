@@ -1,6 +1,15 @@
 import { createContext, useContext } from 'react';
-/** 설정 기억. 읽기·쓰기에 실패해도 기본값으로 동작하고 경고만 남긴다. */
-export type Theme = 'system' | 'light' | 'dark' | 'gray' | 'navy';
+import { CUSTOM_VARS, HEX_RE, SKY, deriveTheme, fitSea, type CustomTheme, type SeaContext } from './themeColors';
+/*
+ * 설정 기억. 읽기·쓰기에 실패해도 기본값으로 동작하고 경고만 남긴다.
+ */
+/**
+ * 테마(tokens.css의 data-skin). 밝은 바탕: light · gray · brown · gold · purple · ivory · pink,
+ * 어두운 바탕: dark · navy · contrast(고대비), custom은 사용자가 고른 세 색으로 계산(themeColors.ts)
+ */
+export type Theme = 'system' | 'light' | 'dark' | 'gray' | 'navy' | 'contrast' | 'brown' | 'gold' | 'purple' | 'ivory' | 'pink' | 'custom';
+export const THEME_IDS: Theme[] = ['system', 'light', 'dark', 'gray', 'navy', 'contrast', 'brown', 'gold', 'purple', 'ivory', 'pink', 'custom'];
+export type { CustomTheme };
 /** 위치를 누르면 열 지도 앱 */
 export type MapApp = 'naver' | 'kakao' | 'google';
 export const MAP_APPS: MapApp[] = ['naver', 'kakao', 'google'];
@@ -10,6 +19,8 @@ export const TEXT_SIZES: TextSize[] = ['small', 'normal', 'large'];
 const TEXT_SCALE: Record<TextSize, number> = { small: 0.92, normal: 1, large: 1.12 };
 export interface Settings {
   theme: Theme;
+  /** 사용자 테마의 세 색(바탕 · 글자 · 강조). 테마가 custom일 때만 쓴다 */
+  customTheme: CustomTheme;
   panelOpen: boolean;
   mapApp: MapApp;
   textSize: TextSize;
@@ -33,11 +44,15 @@ export interface Settings {
   highlightNow: boolean;
   /** 플랜 화면 보기(레일의 계획 · 실제): 계획만 깔끔하게, 또는 실제 동선(위치 기록)으로 본 결과 */
   planView: PlanView;
+  /** 행정경계 지도의 바다 색(거리 지도의 바다는 지도 그림이라 못 바꿈) */
+  sea: Sea;
+  /** 바다를 직접 고를 때의 두 색(밝은 테마 · 어두운 테마). sea가 custom일 때만 쓴다 */
+  customSea: SeaPair;
 }
 
 export type PlanView = 'plan' | 'actual';
 
-/** 강조색: theme는 테마마다 정한 기본(초록, 스톤은 검정) */
+/** 강조색: theme는 테마마다 정한 기본(밝게 · 어둡게 · 네이비는 초록, 스톤은 검정, 고대비는 노랑, 색 테마는 그 테마의 색, 사용자 테마는 고른 강조색) */
 export type Accent = 'theme' | 'blue' | 'orange' | 'purple' | 'red';
 export const ACCENTS: { id: Accent; label: string; color: string }[] = [
   { id: 'theme', label: '기본', color: 'var(--accent-theme)' },
@@ -53,6 +68,25 @@ export const LANE_COLORS: { id: LaneColor; label: string }[] = [
   { id: 'accent', label: '강조색' },
   { id: 'fg', label: '글자색' },
 ];
+/**
+ * 지도 바다: theme는 테마마다 정한 하늘색(tokens.css의 --map-sea-theme).
+ * 파랑 · 청록 · 회색은 빛깔만 정하고 밝기는 지금 테마의 땅 · 경고 · 강조에 맞춘다(themeColors.fitSea).
+ * custom은 밝은 테마 · 어두운 테마에 따로 고른 두 색을 그대로 쓴다(땅과 잘 구분되지 않으면 설정 화면이 알려 준다).
+ */
+export type Sea = 'theme' | 'blue' | 'teal' | 'gray' | 'custom';
+export const SEA_IDS: Sea[] = ['theme', 'blue', 'teal', 'gray', 'custom'];
+/** 밝은 테마 · 어두운 테마에 쓰는 바다 색 한 쌍(#rrggbb) */
+export interface SeaPair {
+  light: string;
+  dark: string;
+}
+export const SEA_PRESETS: { id: Exclude<Sea, 'theme' | 'custom'>; label: string; base: SeaPair }[] = [
+  { id: 'blue', label: '파랑', base: { light: '#a3c0f0', dark: '#2a4f8a' } },
+  { id: 'teal', label: '청록', base: { light: '#a3d9d6', dark: '#24605f' } },
+  { id: 'gray', label: '회색', base: { light: '#c3c8cc', dark: '#4a5054' } },
+];
+/** 바다를 처음 직접 고를 때의 색: 밝게 · 어둡게 테마의 하늘색 */
+export const DEFAULT_CUSTOM_SEA: SeaPair = { ...SKY };
 export type FontId = 'plex' | 'system' | 'serif';
 export const FONTS: { id: FontId; label: string; stack: string }[] = [
   { id: 'plex', label: '기본(IBM Plex)', stack: "'IBM Plex Sans KR', 'Malgun Gothic', '맑은 고딕', system-ui, sans-serif" },
@@ -61,15 +95,33 @@ export const FONTS: { id: FontId; label: string; stack: string }[] = [
 ];
 
 const KEY = 'plans_settings_v1';
-export const DEFAULTS: Settings = { theme: 'system', panelOpen: true, mapApp: 'naver', textSize: 'normal', memoOpacity: 0.75, memoScale: 1, accent: 'theme', laneColor: 'muted', font: 'plex', mapDefault: 'region', showMoves: true, dimPast: false, highlightNow: true, planView: 'plan' };
+/** 사용자 테마를 처음 고를 때의 색: 옅은 민트 바탕 · 짙은 청록 글자 · 청록 강조 */
+export const DEFAULT_CUSTOM_THEME: CustomTheme = { bg: '#edf5f2', fg: '#14302a', accent: '#0d7a6b' };
+export const DEFAULTS: Settings = { theme: 'system', customTheme: DEFAULT_CUSTOM_THEME, panelOpen: true, mapApp: 'naver', textSize: 'normal', memoOpacity: 0.75, memoScale: 1, accent: 'theme', laneColor: 'muted', font: 'plex', mapDefault: 'region', showMoves: true, dimPast: false, highlightNow: true, planView: 'plan', sea: 'theme', customSea: DEFAULT_CUSTOM_SEA };
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
-const THEMES: Theme[] = ['system', 'light', 'dark', 'gray', 'navy'];
+/** 사용자 테마 색 읽기: 세 색 모두 #rrggbb여야 하고, 하나라도 어긋나면 처음 색으로 */
+function readCustomTheme(v: unknown): CustomTheme {
+  const c = v as Partial<CustomTheme> | null;
+  if (c && typeof c === 'object' && [c.bg, c.fg, c.accent].every((x) => typeof x === 'string' && HEX_RE.test(x))) {
+    return { bg: c.bg!.toLowerCase(), fg: c.fg!.toLowerCase(), accent: c.accent!.toLowerCase() };
+  }
+  return { ...DEFAULT_CUSTOM_THEME };
+}
+/** 직접 고른 바다 두 색 읽기: 둘 다 #rrggbb여야 하고, 하나라도 어긋나면 처음 색(하늘색)으로 */
+function readSeaPair(v: unknown): SeaPair {
+  const c = v as Partial<SeaPair> | null;
+  if (c && typeof c === 'object' && [c.light, c.dark].every((x) => typeof x === 'string' && HEX_RE.test(x))) {
+    return { light: c.light!.toLowerCase(), dark: c.dark!.toLowerCase() };
+  }
+  return { ...DEFAULT_CUSTOM_SEA };
+}
 
 export function loadSettings(): Settings {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<Settings>;
     return {
-      theme: THEMES.includes(raw.theme as Theme) ? (raw.theme as Theme) : DEFAULTS.theme,
+      theme: THEME_IDS.includes(raw.theme as Theme) ? (raw.theme as Theme) : DEFAULTS.theme,
+      customTheme: readCustomTheme(raw.customTheme),
       panelOpen: typeof raw.panelOpen === 'boolean' ? raw.panelOpen : DEFAULTS.panelOpen,
       mapApp: MAP_APPS.includes(raw.mapApp as MapApp) ? (raw.mapApp as MapApp) : DEFAULTS.mapApp,
       textSize: TEXT_SIZES.includes(raw.textSize as TextSize) ? (raw.textSize as TextSize) : DEFAULTS.textSize,
@@ -83,6 +135,8 @@ export function loadSettings(): Settings {
       dimPast: typeof raw.dimPast === 'boolean' ? raw.dimPast : DEFAULTS.dimPast,
       highlightNow: typeof raw.highlightNow === 'boolean' ? raw.highlightNow : DEFAULTS.highlightNow,
       planView: raw.planView === 'actual' ? 'actual' : 'plan',
+      sea: SEA_IDS.includes(raw.sea as Sea) ? (raw.sea as Sea) : DEFAULTS.sea,
+      customSea: readSeaPair(raw.customSea),
     };
   } catch (err) {
     console.warn('[plans] 설정 읽기 실패, 기본값을 씁니다', err);
@@ -102,6 +156,26 @@ export function applyTheme(theme: Theme) {
   const root = document.documentElement;
   if (theme === 'system') root.removeAttribute('data-skin');
   else root.setAttribute('data-skin', theme);
+  // 사용자 테마의 색은 applyLook이 넣는다(세 색이 바뀔 때도 다시 넣어야 하므로). 다른 테마로 가면 여기서 바로 지운다
+  if (theme !== 'custom') applyCustomTheme(null);
+  syncSystemBars();
+}
+
+/** 지금 :root의 style에 넣어 둔 사용자 테마(같은 값을 다시 넣지 않으려고 기억) */
+let appliedCustom = '';
+
+/** 사용자 테마의 계산한 토큰을 :root의 style에 넣거나(c), 지운다(null). 바뀌었으면 폰 막대 색도 다시 맞춘다 */
+function applyCustomTheme(c: CustomTheme | null) {
+  const key = c ? `${c.bg}${c.fg}${c.accent}` : '';
+  if (key === appliedCustom) return;
+  appliedCustom = key;
+  const st = document.documentElement.style;
+  if (!c) {
+    for (const v of CUSTOM_VARS) st.removeProperty(v);
+    st.removeProperty('color-scheme');
+  } else {
+    for (const [k, v] of Object.entries(deriveTheme(c))) st.setProperty(k, v);
+  }
   syncSystemBars();
 }
 
@@ -122,8 +196,42 @@ export function syncSystemBars() {
   });
 }
 
-/** 글자 크기 · 메모 진하기 · 메모 크기를 화면 전체의 CSS 변수로 */
-export function applyLook(s: Pick<Settings, 'textSize' | 'memoOpacity' | 'memoScale' | 'accent' | 'laneColor' | 'font'>) {
+/** 지금 :root의 색에서 바다 맞추기에 쓸 값(땅 · 경고 · 강조 · 흐린 글자 · 표면과 밝기)을 읽는다 */
+export function readSeaContext(): SeaContext {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name: string) => cs.getPropertyValue(name).trim().toLowerCase();
+  return { dark: cs.colorScheme.includes('dark'), land: v('--sunken'), marks: [v('--alert'), v('--accent')], muted: v('--muted'), surface: v('--surface') };
+}
+
+/** 고른 바다 색이 지금 테마에서 쓸 값. 테마 기본이면 null(tokens.css의 --map-sea-theme) */
+export function seaColor(s: Pick<Settings, 'sea' | 'customSea'>, ctx: SeaContext): string | null {
+  const tone = ctx.dark ? 'dark' : 'light';
+  if (s.sea === 'custom') return s.customSea[tone];
+  const p = SEA_PRESETS.find((x) => x.id === s.sea);
+  return p ? fitSea(p.base[tone], ctx) : null;
+}
+
+/** 마지막으로 넣은 바다 설정(기기의 밝기가 바뀌면 다시 맞추려고 기억) */
+let lastSea: Pick<Settings, 'sea' | 'customSea'> | null = null;
+
+/** 지도 바다: 테마 기본이 아니면 지금 테마에 맞는 값을 --map-sea로 :root의 style에 넣는다. 테마 · 강조색을 넣은 뒤에 불러야 한다 */
+function applySea(s: Pick<Settings, 'sea' | 'customSea'>) {
+  lastSea = s;
+  const st = document.documentElement.style;
+  const c = s.sea === 'theme' ? null : seaColor(s, readSeaContext());
+  if (c) st.setProperty('--map-sea', c);
+  else st.removeProperty('--map-sea');
+}
+// 「시스템」 테마는 기기의 밝기를 따르므로, 기기가 밝음 ↔ 어두움으로 바뀌면 바다도 그쪽 색으로 다시 맞춘다
+if (typeof window !== 'undefined' && window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (lastSea) applySea(lastSea);
+  });
+}
+
+/** 글자 크기 · 메모 진하기 · 메모 크기 · 강조색 · 사용자 테마의 색 · 지도 바다를 화면 전체의 CSS 변수로 */
+export function applyLook(s: Pick<Settings, 'theme' | 'customTheme' | 'textSize' | 'memoOpacity' | 'memoScale' | 'accent' | 'laneColor' | 'font' | 'sea' | 'customSea'>) {
+  applyCustomTheme(s.theme === 'custom' ? s.customTheme : null);
   const st = document.documentElement.style;
   const acc = ACCENTS.find((a) => a.id === s.accent);
   if (acc && acc.id !== 'theme') st.setProperty('--accent', acc.color);
@@ -134,6 +242,8 @@ export function applyLook(s: Pick<Settings, 'textSize' | 'memoOpacity' | 'memoSc
   st.setProperty('--text-scale', String(TEXT_SCALE[s.textSize]));
   st.setProperty('--memo-opacity', String(s.memoOpacity));
   st.setProperty('--memo-scale', String(s.memoScale));
+  // 바다는 땅 · 강조색을 보고 맞추므로 맨 끝에
+  applySea(s);
 }
 
 /** 화면 어디서나 설정을 읽는다(App이 넣어 준다) */
