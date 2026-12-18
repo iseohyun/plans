@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { LEVEL_FILL, levelOf, levelRanges } from './levels';
+import { EDGE_MARGIN_PX, EDGE_MIN_PX, buildEdges, drawEdges, type EdgeFrame } from './regionEdges';
 import { DOT_R, LINE_PX, overlaps, placeCallouts, segHitsBox, type Box, type Seg } from './callouts';
 import { dayFramePoints } from './playFrame';
 import { asksToMove, useMapLock, type LockedGesture } from './mapLock';
@@ -74,6 +75,40 @@ function homeView(features: GeoFeature[], pt: (c: number[]) => number[]): View {
 
 /** 재생에서 그날 경로로 지도를 옮기는 시간(ms). 다 옮긴 뒤 점이 움직인다 */
 const GLIDE_MS = 800;
+
+/** 끌기 · 확대가 멈추고 이만큼(ms) 지나면 지금 보기로 면 · 경계선을 다시 그린다. 움직이는 동안은 그린 그림을 옮기기만 한다 */
+const SETTLE_MS = 140;
+/** 지도 상자 크기(화면 px) */
+type Size = [number, number];
+
+/** 지도 1칸이 화면 몇 px인지: 지도는 상자 안에 맞춰 들어간다(preserveAspectRatio meet) */
+function pxPerUnit(v: View, [bw, bh]: Size) {
+  return Math.min(bw / v.w, bh / ((v.w * H) / W));
+}
+
+/** 상자에 실제로 보이는 범위(지도 좌표)를 상하좌우 marginPx만큼 넓혀서. 상자가 보기(viewBox)보다 넓으면 옆이, 높으면 위아래가 더 보인다 */
+function visibleRect(v: View, size: Size, marginPx = 0) {
+  const ppu = pxPerUnit(v, size);
+  const hw = (size[0] / 2 + marginPx) / ppu;
+  const hh = (size[1] / 2 + marginPx) / ppu;
+  const cx = v.x + v.w / 2;
+  const cy = v.y + (v.w * H) / W / 2;
+  return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh, ppu };
+}
+
+/**
+ * 면 · 경계선을 다시 그릴 범위: 보기들(재생으로 옮기는 동안은 처음과 끝. 그 사이 보기는 둘을 둘러싼 범위 안에 든다)이 다 들어오게
+ * 화면 밖 여유 EDGE_MARGIN_PX까지. 점은 가장 크게 보는 배율로 덜고, 좌표는 화면 0.1px 안팎(0.125px 이하)까지 적는다
+ */
+function edgeFrame(views: View[], size: Size): EdgeFrame {
+  let [x0, y0, x1, y1, ppu] = [Infinity, Infinity, -Infinity, -Infinity, 0];
+  for (const v of views) {
+    const r = visibleRect(v, size, EDGE_MARGIN_PX);
+    x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0); x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
+    ppu = Math.max(ppu, r.ppu);
+  }
+  return { x0, y0, x1, y1, tol: EDGE_MIN_PX / ppu, digits: Math.min(4, Math.max(1, Math.ceil(Math.log10(8 * ppu)))) };
+}
 
 /** (px, py) 자리를 그대로 둔 채 factor배 확대한다 */
 function zoomAt(v: View, factor: number, px: number, py: number, maxZoom: number): View {
@@ -307,6 +342,10 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
   const [view, setView] = useState<View>(HOME);
   /** 처음 보기(전체 보기 버튼이 돌아갈 곳): 경로가 있으면 경로에 맞춘 범위 */
   const [home, setHome] = useState<View>(HOME);
+  /** 면 · 경계선 · 큰길을 그린 보기: 움직이는 동안은 그대로(그림을 옮기기만), 멈추고 SETTLE_MS 뒤 지금 보기로. 재생으로 옮기는 동안은 [처음, 끝] */
+  const [drawn, setDrawn] = useState<View[]>([HOME]);
+  /** 지도 상자 크기(화면 px): 실제로 보이는 범위 · 점 덜기 배율을 정한다 */
+  const [size, setSize] = useState<Size>([W, H]);
   const [dragging, setDragging] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   /** 재생: 앞 약속에서 지금 약속까지 경로를 따라 움직이는 점(지도 좌표) */
@@ -337,6 +376,7 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
     setHover(null);
     setView(HOME);
     setHome(HOME);
+    setDrawn([HOME]);
     // 자세한 경계를 못 받아도 지도는 그린다(그 현은 통째로 칠한다. 원인은 loadGeo가 콘솔에)
     const detail = detailKey ? detailKey.split('|').map((k) => loadGeo(k).catch(() => [] as GeoFeature[])) : [];
     Promise.all([Promise.all(mainKey.split('|').map((k) => loadGeo(k))), Promise.all(detail)])
@@ -371,24 +411,41 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
     const home = homeView(main, pt);
     const hz = W / home.w;
     // 가장 크게 볼 배율: 한국 지도는 처음 보기의 MAX_ZOOM배, 일본이 들어간 넓은 지도는 화면 폭이 경도 MIN_VIEW_DEG쯤 될 때까지.
-    // 크게 볼수록 좌표를 더 자세히 적는다(소수 한 자리면 40배에서 4px씩 어긋난다)
+    // 크게 볼수록 좌표를 더 자세히 적는다(이웃 나라 땅 · 큰길. 소수 한 자리면 40배에서 4px씩 어긋난다. 면 · 경계선은 그릴 때 배율로 정함)
     const maxZoom = Math.max(MAX_ZOOM * hz, W / (k * scale) / MIN_VIEW_DEG);
     const digits = maxZoom > MAX_ZOOM * hz ? 2 : 1;
-    const ring = (r: number[][]) =>
-      r.map((c, i) => { const [x, y] = pt(c); return `${i ? 'L' : 'M'}${x.toFixed(digits)},${y.toFixed(digits)}`; }).join('') + 'Z';
     const draw = (f: GeoFeature) => {
       const [bw, bs, be, bn] = f.properties.bbox;
       const [x0b, y0b] = pt([bw, bn]);
       const [x1b, y1b] = pt([be, bs]);
-      return { f, d: polygonsOf(f).map((p) => p.map(ring).join('')).join(''), c: pt(f.properties.center), box: [x0b, y0b, x1b, y1b] as Bounds };
+      return { f, c: pt(f.properties.center), box: [x0b, y0b, x1b, y1b] as Bounds };
     };
     /** 자세한 경계를 받은 큰 구역(일본 도도부현 코드) */
     const detailed = new Set(detail.flatMap((f) => (f.properties.parent ? [f.properties.parent] : [])));
     // 이름표 단계: 이 지도의 큰 구역을 광역(1)으로 센다(서울 자치구 지도의 구 이름은 광역 크기). 단계가 없으면 큰 구역 1, 자세한 구역 2
     const top = main.reduce((m, f) => Math.min(m, f.properties.level ?? 1), 9);
     const labelLevel = (f: GeoFeature, sub: boolean) => Math.max(1, (f.properties.level ?? top + (sub ? 1 : 0)) - top + 1);
-    return { list: main.map(draw), details: detail.map(draw), detailed, labelLevel, pt, unpt, maxZoom, digits, scale, home: clampView(home, maxZoom) };
+    return {
+      list: main.map(draw), details: detail.map(draw), detailed, labelLevel, pt, unpt, maxZoom, digits, scale, home: clampView(home, maxZoom),
+      // 단계마다 경계 위상(이웃이 같이 쓰는 경계는 한 조각): 자료마다 한 번만 계산하고, 그릴 때는 이 조각을 덜어 면과 선을 같이 만든다
+      topo: buildEdges(main, pt),
+      detailTopo: buildEdges(detail, pt),
+    };
   }, [geo]);
+  /** 그린 보기의 범위 · 점 덜기(움직이는 동안은 그대로) */
+  const drawFrame = useMemo(() => edgeFrame(drawn, size), [drawn, size]);
+  /** 그린 면(구역마다 경로, 그릴 범위 밖이면 '')과 단계마다 경계선 한 겹 */
+  const areas = useMemo(() => {
+    if (!shapes) return null;
+    const main = drawEdges(shapes.topo, drawFrame);
+    const detail = drawEdges(shapes.detailTopo, drawFrame);
+    return {
+      list: shapes.list.map((s, i) => ({ ...s, d: main.fills[i] })),
+      details: shapes.details.map((s, i) => ({ ...s, d: detail.fills[i] })),
+      edges: main.edges,
+      detailEdges: detail.edges,
+    };
+  }, [shapes, drawFrame]);
   const zoomCap = shapes?.maxZoom ?? MAX_ZOOM;
   const zoomCapRef = useRef(zoomCap);
   zoomCapRef.current = zoomCap;
@@ -487,26 +544,46 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
     const fit = spots.length ? fitPoints(spots.map((o) => [o.x, o.y]), shapes.maxZoom) : shapes.home;
     setHome(fit);
     setView(fit);
+    setDrawn([fit]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shapes, routeKey]);
 
-  // 큰길 배경(계획 보기의 플랜 지도): 확대하면 보이는 범위(격자로 넓힘)의 칸을 받아 고속 · 국도(더 확대하면 주요 도로 · 섬의 보조 간선까지)를 흐리게 그린다
+  // 움직이는 동안은 그린 그림을 옮기기만(viewBox만 바뀜) 하고, 멈추고 SETTLE_MS가 지나면 지금 보기로 다시 그린다.
+  // 재생으로 옮기는 동안은 처음과 끝을 다 그려 두었으니 기다리지 않는다(다 옮긴 뒤 다시 그림). 바로 건너뛰는 곳은 그 자리에서 setDrawn
+  useEffect(() => {
+    if (gliding) return;
+    const timer = window.setTimeout(() => setDrawn((d) => (d.length === 1 && d[0] === view ? d : [view])), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [view, gliding]);
+
+  // 큰길 배경(계획 보기의 플랜 지도): 확대하면 보이는 범위(격자로 넓힘)의 칸을 받아 고속 · 국도(더 확대하면 주요 도로 · 섬의 보조 간선까지)를 흐리게 그린다.
+  // 그리기는 그린 보기에서 상자에 실제로 보이는 범위를 격자로 맞추고 한 칸씩 넓힌 곳, 받기는 거기서 상하좌우로 반 화면씩 더(끌어 옮겨도 바로 이어 보이게)
   const roadArea = (() => {
     if (!shapes || !route || !routeLines) return null;
-    const rv = gliding && playView ? playView : view;
-    const [w0, n0] = shapes.unpt([rv.x, rv.y]);
-    const [e0, s0] = shapes.unpt([rv.x + rv.w, rv.y + (rv.w * H) / W]);
+    const rv = drawn[drawn.length - 1];
+    const [w0] = shapes.unpt([rv.x, rv.y]);
+    const [e0] = shapes.unpt([rv.x + rv.w, rv.y]);
     const span = e0 - w0;
     if (span > ROAD_VIEW_DEG) return null;
     const q = ROAD_GRID_DEG;
-    const box = [Math.floor(s0 / q) * q - q, Math.floor(w0 / q) * q - q, Math.ceil(n0 / q) * q + q, Math.ceil(e0 / q) * q + q];
-    return { box, key: box.join(','), detail: span <= ROAD_DETAIL_DEG, step: Math.round(Math.log2(W / rv.w)) };
+    const r = visibleRect(rv, size);
+    const [vw, vn] = shapes.unpt([r.x0, r.y0]);
+    const [ve, vs] = shapes.unpt([r.x1, r.y1]);
+    const box = [Math.floor(vs / q) * q - q, Math.floor(vw / q) * q - q, Math.ceil(vn / q) * q + q, Math.ceil(ve / q) * q + q];
+    const [hx, hy] = [(ve - vw) / 2, (vn - vs) / 2];
+    const load = [
+      Math.min(box[0], Math.floor((vs - hy) / q) * q),
+      Math.min(box[1], Math.floor((vw - hx) / q) * q),
+      Math.max(box[2], Math.ceil((vn + hy) / q) * q),
+      Math.max(box[3], Math.ceil((ve + hx) / q) * q),
+    ];
+    return { box, key: box.join(','), load, loadKey: load.join(','), detail: span <= ROAD_DETAIL_DEG, step: Math.round(Math.log2(W / rv.w)) };
   })();
   const [roadVer, setRoadVer] = useState(0);
   useEffect(() => {
     if (!roadArea) return;
     let alive = true;
-    const [s, w, n, e] = roadArea.box;
+    const [s, w, n, e] = roadArea.load;
     loadRoadArea(s, w, n, e).then((got) => {
       if (alive && got) setRoadVer((v) => v + 1);
     });
@@ -514,7 +591,7 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roadArea?.key]);
+  }, [roadArea?.loadKey]);
   const roadDrawKey = roadArea ? `${roadArea.key}|${roadArea.detail ? 1 : 0}|${roadArea.step}` : '';
   const roadPaths = useMemo(() => {
     if (!shapes || !roadArea) return null;
@@ -585,14 +662,18 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
     const v0 = viewRef.current;
     const near = (p: number, q: number) => Math.abs(p - q) < frame.w * 0.01;
     if (near(v0.w, frame.w) && near(v0.x, frame.x) && near(v0.y, frame.y)) move();
-    else if (still) setView(frame);
-    else {
+    else if (still) {
+      setView(frame);
+      setDrawn([frame]);
+    } else {
       // 가운데는 곧게, 폭은 배율 비로 옮긴다(확대 · 축소가 고르게 보이게). 사용자가 지도를 만지면 멈추고 바로 점을 움직인다
       const user = userMoveRef.current;
       const c0 = [v0.x + v0.w / 2, v0.y + (v0.w * H) / W / 2];
       const c1 = [frame.x + frame.w / 2, frame.y + (frame.w * H) / W / 2];
       const t0 = performance.now();
       setGliding(true);
+      // 옮기는 동안 지나는 보기는 처음과 끝을 둘러싼 범위 안에 든다: 둘을 함께 그려 두고 옮기기만
+      setDrawn([v0, frame]);
       const glide = (now: number) => {
         if (userMoveRef.current !== user) return move();
         const t = Math.min(1, (now - t0) / GLIDE_MS);
@@ -641,6 +722,24 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
     };
     svg.addEventListener('wheel', onWheel, { passive: false });
     return () => svg.removeEventListener('wheel', onWheel);
+  }, [hasShapes]);
+
+  // 지도 상자 크기: 처음 그리기 전에 한 번 재고(옆이 빈 채로 한 번 그려지지 않게), 상자가 바뀌면 다시
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const measure = () => {
+      // 레이아웃 크기(조상의 transform 배율은 빼고). 읽지 못하는 브라우저만 화면에 보이는 크기로
+      const box = svg.getBoundingClientRect();
+      const width = svg.clientWidth || box.width;
+      const height = svg.clientHeight || box.height;
+      if (width > 0 && height > 0) setSize((s) => (s[0] === width && s[1] === height ? s : [width, height]));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(svg);
+    return () => ro.disconnect();
   }, [hasShapes]);
 
   const onPointerDown = (e: RPointerEvent<SVGSVGElement>) => {
@@ -865,7 +964,7 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
 
   // 받은 적 없는 경계를 받지 못함(연결 없음 · 자료 저장소에 닿지 않음): 원인은 loadGeo가 콘솔에 남긴다
   if (error) return <div className={styles.card}><p className={styles.msg}>지도 자료를 받지 못했습니다. 연결되면 받습니다.</p></div>;
-  if (!shapes) return <div className={styles.card}><p className={styles.msg}>지도를 불러오는 중…</p></div>;
+  if (!shapes || !areas) return <div className={styles.card}><p className={styles.msg}>지도를 불러오는 중…</p></div>;
   // 약속 사이 구간: 앞뒤가 실제와 맞은 구간은 실제로 지나간 길을, 아니면 찾아 둔 큰길을 따라 꺾은선(없으면 곧은 선)
   const segs = routeLines && route
     ? route.slice(1).map((b, i) => {
@@ -895,6 +994,7 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
               onClick={(e) => {
                 userMoveRef.current++;
                 setView(home);
+                setDrawn([home]);
                 refocusRemote(e);
               }}
             >
@@ -953,7 +1053,9 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
               {worldLayer.seam && <path d={worldLayer.seam} className={styles.seam} mask={`url(#${seamMask})`} />}
             </g>
           )}
-          {shapes.list.map(({ f, d }) => {
+          {/* 면은 채우기만(테두리 없음). 그릴 범위 밖 구역은 빼고 그린다 */}
+          {areas.list.map(({ f, d }) => {
+            if (!d) return null;
             const code = f.properties.code;
             // 자세한 경계를 받은 구역은 바탕만: 들른 곳은 그 위 시정촌이 칠한다
             const fill = route
@@ -971,16 +1073,23 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
               />
             );
           })}
-          {shapes.details.map(({ f, d }) => (
-            <path
-              key={f.properties.code}
-              d={d}
-              className={`${styles.area} ${styles.areaSub}`}
-              style={{ fill: visited.has(f.properties.code) ? VISITED_FILL : LEVEL_FILL[0] }}
-              onMouseEnter={() => setHover(f)}
-              onMouseLeave={() => setHover(null)}
-            />
-          ))}
+          {areas.details.map(({ f, d }) =>
+            d ? (
+              <path
+                key={f.properties.code}
+                d={d}
+                className={styles.area}
+                style={{ fill: visited.has(f.properties.code) ? VISITED_FILL : LEVEL_FILL[0] }}
+                onMouseEnter={() => setHover(f)}
+                onMouseLeave={() => setHover(null)}
+              />
+            ) : null,
+          )}
+          {/* 경계선: 모든 면 위에 단계마다 한 경로로 한 겹(이웃이 같이 쓰는 경계는 한 번). 큰 구역 경계를 자세한 경계보다 굵게 위에 */}
+          <g aria-hidden="true">
+            {areas.detailEdges && <path d={areas.detailEdges} className={`${styles.edge} ${styles.edgeSub}`} />}
+            {areas.edges && <path d={areas.edges} className={styles.edge} />}
+          </g>
           {roadPaths && (
             <g aria-hidden="true">
               {roadPaths.p && <path d={roadPaths.p} className={`${styles.road} ${styles.roadP}`} />}
@@ -992,14 +1101,14 @@ export function RegionMap({ geoKey, detailKeys, counts, selected, marked, onPick
             고른 권역 · 마우스를 올린 권역의 테두리는 모든 권역 위에 한 번 더 그린다.
             권역 path 안에서 굵게 하면 뒤에 그려진 이웃 권역이 맞닿은 경계를 덮어 테두리가 잘려 보인다.
           */}
-          {shapes.list
-            .filter(({ f }) => selected === f.properties.code || (marked?.includes(f.properties.code) && !shapes.detailed.has(f.properties.code)))
+          {areas.list
+            .filter(({ f, d }) => d && (selected === f.properties.code || (marked?.includes(f.properties.code) && !shapes.detailed.has(f.properties.code))))
             .map(({ f, d }) => <path key={`on${f.properties.code}`} d={d} className={`${styles.outline} ${styles.areaOn}`} />)}
-          {shapes.details
-            .filter(({ f }) => markedDetail.has(f.properties.code))
+          {areas.details
+            .filter(({ f, d }) => d && markedDetail.has(f.properties.code))
             .map(({ f, d }) => <path key={`on${f.properties.code}`} d={d} className={`${styles.outline} ${styles.areaOn}`} />)}
-          {hover && [...shapes.list, ...shapes.details]
-            .filter(({ f }) => f === hover)
+          {hover && [...areas.list, ...areas.details]
+            .filter(({ f, d }) => d && f === hover)
             .map(({ f, d }) => <path key={`hv${f.properties.code}`} d={d} className={`${styles.outline} ${styles.areaHover}`} />)}
           {areaLabels.map((a) => (
             <text

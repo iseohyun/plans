@@ -6,7 +6,9 @@ import { MoveSheet } from './MoveSheet';
 import type { GeoResult } from '../services/geocode';
 import { MEAL_LABEL, abroadOf, hasPoint, mapEntriesOf, mealAt, type ActualTrack, type ActualVisit, type Plan, type PlanEntry, type Stay } from '../types/plan';
 import { JAPAN_GEO_CREDIT, JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
+import { prefetchWants, type PrefetchState } from '../services/mapPrefetch';
 import { isJapanRegion } from '../constants/regions';
+import { PrefetchNow } from './MapPrefetch';
 import { EntryForm, draftFrom, emptyDraft, entryInputFrom, resolveRegion, type Draft } from './EntryForm';
 import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
@@ -110,9 +112,14 @@ interface Props {
   view: PlanView;
   onOpen: (planId: string, replace?: boolean) => void;
   onBack: () => void;
+  /** 지도 자료 미리 받기 상태(App의 usePrefetch). 이 플랜이 미리 받기 대상이면 지도 아래에 「지금 받기」 */
+  prefetch?: Prefetch;
 }
 
-export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, onBack }: Props) {
+/** 지도 자료 미리 받기 상태와 「지금 받기」 진행 */
+type Prefetch = { state: PrefetchState | null; progress: { done: number; total: number } | null };
+
+export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, onBack, prefetch }: Props) {
   if (planId === 'new') return <NewPlan uid={uid} onCreated={(id) => onOpen(id, true)} />;
   const plan = plans.find((p) => p.id === planId);
   if (!plan) {
@@ -126,7 +133,7 @@ export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, o
       <p className={page.muted}>불러오는 중…</p>
     );
   }
-  return <PlanEditor key={plan.id} uid={uid} plan={plan} editMode={editMode} view={view} onBack={onBack} />;
+  return <PlanEditor key={plan.id} uid={uid} plan={plan} editMode={editMode} view={view} onBack={onBack} prefetch={prefetch} />;
 }
 
 /**
@@ -198,7 +205,7 @@ type MapMode = 'street' | 'region';
  * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도를 더 높게 그린다.
  * 타임라인 · 지도에서 일정이나 날짜에 마우스를 올리거나 고르면 양쪽에서 같이 진하게 보인다.
  */
-function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false }: {
+function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefetch }: {
   uid: string;
   plan: Plan;
   editMode: boolean;
@@ -206,6 +213,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false }: {
   onBack: () => void;
   /** 공유받은 플랜(받은 사람 화면): 고치는 단추 · 출처 줄을 모두 숨기고 보기만 한다 */
   readOnly?: boolean;
+  prefetch?: Prefetch;
 }) {
   const [title, setTitle] = useState(plan.title);
   const [titleBusy, setTitleBusy] = useState(false);
@@ -695,6 +703,10 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false }: {
 
   const select = (f: Focus) => setSelected((s) => (sameFocus(s, f) ? null : f));
 
+  // 「지금 받기」(WebApp 「지도」 「미리 받기」): 이 플랜이 미리 받기 대상(앞으로 30일 안 · 진행 중)일 때만 지도 아래에(사용자 결정, 2026-12-19).
+  // 누르면 home과 같이 다가오는 여행 전체의 남은 지도를 받는다. 지난 플랜 · 공유받은 화면에는 없다
+  const hasPrefetch = !!prefetch;
+  const prefetchHere = useMemo(() => hasPrefetch && prefetchWants([plan]).length > 0, [hasPrefetch, plan]);
   const mapCard = (large: boolean) => {
     const counts: Record<string, number> = {};
     for (const e of plan.entries) if (e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
@@ -783,6 +795,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false }: {
             {jpPrefs.length > 0 && <p className={styles.mapNote}>일본 경계 <span lang="ja">{JAPAN_GEO_CREDIT}</span></p>}
           </div>
         )}
+        {prefetchHere && prefetch && <PrefetchNow state={prefetch.state} progress={prefetch.progress} />}
       </div>
     );
   };

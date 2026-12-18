@@ -205,6 +205,7 @@ export default function App() {
             view={settings.planView}
             onOpen={openPlan}
             onBack={() => go('home')}
+            prefetch={{ state: prefetch, progress: prefetchProgress }}
           />
         </>
       );
