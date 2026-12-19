@@ -7,6 +7,7 @@ import { openInMap } from '../services/mapApp';
 import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
 import type { ActualTrack, ActualVisit } from '../types/plan';
 import { distanceKm } from '../services/nearStation';
+import { branchRoles, type BranchRole } from './branches';
 import styles from './PlanTimeline.module.css';
 
 /** 줄 높이와 갈래 간격(px). 글자 줄과 왼쪽 그래프가 같은 값을 써서 점이 줄 가운데에 온다. */
@@ -166,12 +167,19 @@ function laneSwitch(ax: number, ay: number, bx: number, by: number) {
  */
 function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
   const g = areaGroups(entries, stays);
+  const roles = branchRoles(entries);
+  // 나뉜 동안(L · R · both)은 갈래가 정해져 있고 건너가지 않는다. 나뉘지 않은 곳만 지역이 바뀔 때 건너간다
+  const apart = (r: BranchRole) => r === 'L' || r === 'R' || r === 'both';
   let lane = 0;
+  let prev = -1;
   const laneIdx = g.map((x, i) => {
-    if (i > 0 && x.group !== g[i - 1].group) lane = 1 - lane;
+    if (apart(roles[i])) return roles[i] === 'R' ? 1 : 0;
+    if (prev >= 0 && x.group !== g[prev].group) lane = 1 - lane;
+    prev = i;
     return lane;
   });
-  return { areas: g.map((x) => x.area), groups: g.map((x) => x.group), laneIdx, laneCount: laneIdx.some((l) => l === 1) ? 2 : 1 };
+  const split = roles.some(apart);
+  return { areas: g.map((x) => x.area), groups: g.map((x) => x.group), roles, laneIdx, laneCount: split || laneIdx.some((l) => l === 1) ? 2 : 1 };
 }
 
 /**
@@ -273,7 +281,7 @@ export function PlanTimeline({
     );
   }
 
-  const { areas, groups, laneIdx, laneCount } = layoutAreas(entries, stays ?? []);
+  const { areas, groups, roles, laneIdx, laneCount } = layoutAreas(entries, stays ?? []);
   // 이어진 일정(앞 일정과 장소 · 위치가 같음)은 같은 약속: 하나를 강조하면 그 약속 전체가 진해진다.
   const cont = continuations(entries);
   const rootOf = (e: PlanEntry) => cont.get(e.id) ?? e;
@@ -384,17 +392,46 @@ export function PlanTimeline({
   const height = top + 6;
   const laneX = (i: number) => PAD_L + i * LANE_GAP;
 
-  const points = rows.flatMap((r) =>
-    r.type === 'entry' ? [{ e: r.e, x: laneX(r.lane), y: r.top + ENTRY_H / 2, lane: r.lane, idx: r.idx }] : [],
-  );
-  // 같은 지역이 이어지는 구간: 그 옆에 지역 이름을 세로로 한 번
-  const spans: { area: string; x: number; y1: number; y2: number; key: string }[] = [];
-  points.forEach((p, i) => {
-    const area = areas[p.idx];
-    const last = spans[spans.length - 1];
-    if (last && i > 0 && groups[points[i - 1].idx] === groups[p.idx]) last.y2 = p.y;
-    else spans.push({ area, x: p.x, y1: p.y, y2: p.y, key: p.e.id });
+  type Pt = { e: PlanEntry; x: number; y: number; lane: number; idx: number; key: string };
+  // 두 갈래가 같이 하는 나뉜 동안의 일정은 두 갈래에 점을 하나씩 찍는다
+  const points: Pt[] = rows.flatMap((r) => {
+    if (r.type !== 'entry') return [];
+    const y = r.top + ENTRY_H / 2;
+    const lanes = roles[r.idx] === 'both' ? [0, 1] : [r.lane];
+    return lanes.map((l) => ({ e: r.e, x: laneX(l), y, lane: l, idx: r.idx, key: lanes.length > 1 ? `${r.e.id}:${l}` : r.e.id }));
   });
+  /**
+   * 선 잇기. 나뉘지 않은 곳은 앞 점에서 다음 점으로. 「[일정 분리]」 뒤에는 갈래마다 자기 앞 점에서 잇고(L은 왼쪽, R은 오른쪽만),
+   * 같이 하는 일정은 두 갈래 모두, 「[일정 합체]」는 두 갈래의 마지막 점에서 모두 이어 받는다.
+   */
+  const edges: [Pt, Pt][] = [];
+  let heads: [Pt | null, Pt | null] = [null, null];
+  for (const p of points) {
+    const role = roles[p.idx];
+    if (role === 'L' || role === 'R' || role === 'both') {
+      const h = heads[p.lane];
+      if (h) edges.push([h, p]);
+      heads[p.lane] = p;
+      continue;
+    }
+    const from = new Set([heads[0], heads[1]].filter((h): h is Pt => !!h));
+    for (const h of from) edges.push([h, p]);
+    heads = [p, p];
+  }
+  // 같은 지역이 이어지는 구간: 그 옆에 지역 이름을 세로로 한 번(나뉜 동안은 두 갈래가 섞여 적지 않는다)
+  const spans: { area: string; x: number; y1: number; y2: number; key: string }[] = [];
+  let prevTrunk: Pt | null = null;
+  for (const p of points) {
+    const role = roles[p.idx];
+    if (role !== 'trunk' && role !== 'split' && role !== 'merge') {
+      prevTrunk = null;
+      continue;
+    }
+    const last = spans[spans.length - 1];
+    if (last && prevTrunk && groups[prevTrunk.idx] === groups[p.idx]) last.y2 = p.y;
+    else spans.push({ area: areas[p.idx], x: p.x, y1: p.y, y2: p.y, key: p.e.id });
+    prevTrunk = role === 'split' ? null : p;
+  }
   const segOn = (a: PlanEntry, b: PlanEntry) =>
     focus?.kind === 'entry' ? isOn(a) || isOn(b) : isOn(a) && isOn(b);
 
@@ -428,19 +465,20 @@ export function PlanTimeline({
             </text>
           );
         })}
-        {points.slice(1).map((b, i) => {
-          const a = points[i];
+        {edges.map(([a, b]) => {
           const d = a.x === b.x ? `M${a.x},${a.y}V${b.y}` : laneSwitch(a.x, a.y, b.x, b.y);
-          return <path key={b.e.id} d={d} className={`${styles.seg} ${segOn(a.e, b.e) ? styles.segOn : ''}`} />;
+          return <path key={`${a.key}>${b.key}`} d={d} className={`${styles.seg} ${segOn(a.e, b.e) ? styles.segOn : ''}`} />;
         })}
         {points.map((p) => {
           const on = isOn(p.e);
           // 이어진 일정은 작은 속빈 점
           const r = cont.has(p.e.id) ? DOT_R - 2 : on ? DOT_R + 1.5 : DOT_R;
           const dotCls = [styles.dot, on ? styles.dotOn : '', cont.has(p.e.id) ? styles.dotCont : ''];
+          // 두 갈래가 같이 하는 일정은 오른쪽 점에서만 글까지 잇는다(왼쪽 점은 오른쪽 점까지)
+          const both = roles[p.idx] === 'both';
           return (
-            <Fragment key={p.e.id}>
-              <line x1={p.x + DOT_R + 2} x2={gutter} y1={p.y} y2={p.y} className={`${styles.conn} ${on ? styles.connOn : ''}`} />
+            <Fragment key={p.key}>
+              <line x1={p.x + DOT_R + 2} x2={both && p.lane === 0 ? laneX(1) - DOT_R - 2 : gutter} y1={p.y} y2={p.y} className={`${styles.conn} ${on ? styles.connOn : ''}`} />
               <circle cx={p.x} cy={p.y} r={r} className={dotCls.join(' ')} />
             </Fragment>
           );

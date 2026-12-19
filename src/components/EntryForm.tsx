@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
 import { lookupRegion, type RegionInfo } from '../services/regionLookup';
 import { regionLabel } from '../constants/regions';
-import { MEAL_LABEL, hasPoint, type EntryInput, type MealKind, type PlanEntry } from '../types/plan';
+import { MEAL_LABEL, hasPoint, type Branch, type EntryInput, type MealKind, type PlanEntry } from '../types/plan';
+import { MERGE_MARK, SPLIT_MARK } from './branches';
 import type { LatLng } from './PlanMap';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
@@ -22,6 +23,8 @@ export interface Draft {
   area: string;
   /** 식사면 끼니('' = 식사 아님) */
   meal: MealKind | '';
+  /** 나뉜 구간에서 가는 갈래('' 두 갈래가 같이) */
+  branch: Branch | '';
   /** 앞 일정에서 여기까지 이동: 걸린 분 · 수단 */
   moveMin: string;
   moveBy: string;
@@ -38,7 +41,7 @@ export interface Draft {
 }
 
 export const emptyDraft = (date = ''): Draft => ({
-  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', moveMin: '', moveBy: '', address: '', point: null,
+  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', branch: '', moveMin: '', moveBy: '', address: '', point: null,
 });
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -54,6 +57,7 @@ export function draftFrom(e: PlanEntry): Draft {
     place: e.place ?? '',
     area: e.area ?? '',
     meal: e.meal ?? '',
+    branch: e.branch ?? '',
     moveMin: e.move?.min != null ? String(e.move.min) : '',
     moveBy: e.move?.by ?? '',
     address: e.address ?? '',
@@ -82,6 +86,7 @@ export function entryInputFrom(draft: Draft, region: RegionInfo | null): EntryIn
     place: draft.place.trim() || undefined,
     area: draft.area.trim() || undefined,
     meal: draft.meal || undefined,
+    branch: draft.branch || undefined,
     move: draft.moveMin.trim() || draft.moveBy.trim()
       ? { ...(draft.moveMin.trim() ? { min: Number(draft.moveMin) } : {}), ...(draft.moveBy.trim() ? { by: draft.moveBy.trim() } : {}) }
       : undefined,
@@ -124,6 +129,8 @@ interface Props {
   sourced?: boolean;
   /** 해외 여행 플랜이면 그 쪽('jp' 일본 · 'world' 그 밖): 위치 찾기에 현지어 · 영어 이름 안내를 붙인다 */
   abroad?: 'jp' | 'world' | null;
+  /** 이 일정의 날짜 · 시각이 나뉜 구간(「[일정 분리]」 ~ 「[일정 합체]」) 안이면: 갈래를 고르게 한다 */
+  split?: boolean;
 }
 
 /** 해외 장소 찾기 예시: 한국어 이름은 지도 자료에 없는 곳이 많아 현지어 · 영어 이름 + 도시 이름으로 찾게 한다 */
@@ -133,7 +140,7 @@ const ABROAD_EXAMPLE = {
 } as const;
 
 /** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
-export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, sourced, abroad }: Props) {
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, sourced, abroad, split }: Props) {
   // 플랜이 해외 여행이거나, 고른 위치가 해외면 현지어 · 영어 이름 안내를 보인다
   const abroadKind = abroad ?? (draft.countryCode && draft.countryCode !== 'kr' ? (draft.countryCode === 'jp' ? 'jp' : 'world') : null);
   const example = abroadKind ? ABROAD_EXAMPLE[abroadKind] : null;
@@ -241,6 +248,16 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           <span>이름 <span className={styles.req}>(꼭)</span></span>
           <input value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="예: 친구 만남, KTX 출발" required />
         </label>
+        {split && !draft.name.includes(SPLIT_MARK) && !draft.name.includes(MERGE_MARK) && (
+          <div className={`${styles.wide} ${styles.seg}`} role="radiogroup" aria-label="갈래" title="일행이 나뉜 동안 이 일정을 하는 쪽">
+            {([['', '같이'], ['L', '왼쪽 갈래'], ['R', '오른쪽 갈래']] as const).map(([b, label]) => (
+              <button key={b || 'both'} type="button" role="radio" aria-checked={draft.branch === b}
+                className={draft.branch === b ? styles.segOn : ''} onClick={() => onChange({ ...draft, branch: b })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <label className={styles.wide}>
           장소 이름
           <input value={draft.place} onChange={(e) => set('place', e.target.value)} placeholder="예: 광화문역, 숙소" maxLength={100} />

@@ -47,9 +47,17 @@ export interface PlanEntry {
   end?: string;
   /** 메모(선택). 타임라인 이름 아래 흐린 줄, 일정 상자에서 고친다. 교통편은 transport.memo를 쓴다 */
   memo?: string;
+  /**
+   * 나뉜 구간(이름에 「[일정 분리]」가 있는 일정 뒤 ~ 「[일정 합체]」 앞)에서 이 일정이 가는 갈래: L 왼쪽 · R 오른쪽.
+   * 없으면 두 갈래가 같이 하는 일정. 나뉜 구간 밖에서는 쓰지 않는다(components/branches.ts)
+   */
+  branch?: Branch;
   /** 다른 곳(출처)에서 가져온 일정이면 그 표시(services/feedMerge.ts) */
   src?: ItemSrc;
 }
+
+/** 나뉜 구간의 갈래: L 왼쪽 · R 오른쪽 */
+export type Branch = 'L' | 'R';
 
 /**
  * 가져온 일정 · 숙박의 출처 표시. 원본이 바뀌었는지(r)와 내가 고쳤는지(h)를 지문으로 견준다.

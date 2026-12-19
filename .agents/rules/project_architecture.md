@@ -76,6 +76,7 @@
   - 원본 응답이 null이면(주소 끊김 · 배정 빠짐 · 원본 플랜 지움) 「원본에 닿지 않음」으로 적고 일정은 그대로 둔다.
   - `transport`(선택)가 있으면 교통편(비행기 · 기차 · 버스) 일정이다(사용자 결정, 2026-12-10). 새 최상위 필드를 만들지 않고 일정 배열에 넣어 보안 규칙을 다시 배포하지 않아도 되고, 출발 날짜 · 시각(date · time) 순서로 타임라인에 놓인다. name은 저장할 때 요약(「KTX 101 서울 → 부산」, `transportTitle`)으로 만든다. `Transport` = `{ kind, carrier?, number?, from?, to?, arriveDate?, arriveTime?, terminal?, passengers?, seats?: [{ from?, car?, seat? }…], ticketNo?, site?, price?, currency?, paidAt?, receipt?, memo? }`. 좌석은 첫 칸이 출발부터, 다음 칸은 「어디부터 몇 호차 몇 번」으로 바뀐 좌석.
   - 영수증 사진(`transport.receipt`)은 Firebase Storage를 쓰지 않고 줄인 JPEG data URL로 일정 안에 넣는다(`services/image.ts`: 긴 변 1280px부터, 220KB 아래). 문서 하나가 1MB까지라 저장 전에 900KB를 넘으면 막는다(`planStore.ts`의 checkDocSize). 사진이 많아지면 Storage(버킷 · 규칙 배포 필요)로 옮긴다.
+  - `branch`(선택, `'L'` · `'R'`)는 일정 나누기 · 합치기의 갈래(사용자 결정, 2026-12-19). 이름에 「[일정 분리]」가 있는 일정 뒤 ~ 「[일정 합체]」 앞에서만 쓰고, 없으면 두 갈래가 같이 하는 일정이다. 자리 계산은 `components/branches.ts`(`branchRoles` · `inSplitAt`), 그리기는 `PlanTimeline`. 고치면 `node scripts/branch-test.mjs`.
   - `area`(지역명, 선택)는 타임라인에 세로로 적는 이름(예: 종로, 서현). 비우면 `areaOf`(planFocus.ts)가 정한다: 국외는 나라(일본은 도도부현의 한국어 이름: 후쿠오카), 서울은 자치구(종로), 그 밖은 주소의 동 · 읍 · 면(서현1동 → 서현) → 구 → 시 · 군 → 시도. 「경기」처럼 넓은 이름은 쓰지 않는다(사용자 결정, 2026-12-10).
   - `place`(장소 이름)는 사람이 보기 좋은 이름(예: 광화문역), `address`는 지도에서 찾을 주소(예: 서울특별시 종로구 세종대로 172). 한 칸에 섞어 적지 않는다. 화면에는 「이름(장소 이름)」으로 보인다.
   - `scope` · `regionCode` · `sigunguCode`는 저장할 때 정한다. 사용자가 고르지 않는다(`src/services/regionLookup.ts`). 차례는
@@ -127,7 +128,7 @@
 - 지도가 다시 맞추는 조건은 점 id 묶음이 바뀔 때뿐(pointsKey). 점 하나만 옮겨졌으면 그 점으로 flyTo.
 - 판 겹침(`services/layers.ts`의 `useLayer`): 서랍 · 설정 판 · 메뉴 서랍은 열 때 판으로 초점을 옮기고 닫으면 돌려준다. Esc는 맨 위 판 하나만 닫는다. 새 판도 이 훅을 쓴다.
 - 링크로 여는 사용자 주소(예약 화면 `bookingUrl` 등)는 `safeUrl`(constants/platforms.ts)로 http · https만 받는다. 저장할 때와 그릴 때 모두.
-- 저장: `saveEntry`는 상자가 보내지 않은 칸(`move` · `moveAfter` · `meal`)을 트랜잭션 안의 최신 값으로 지킨다. 일정 · 숙박 저장 모두 문서 크기(900KB)와 배열 한도(일정 500 · 숙박 100, 보안 규칙과 같게)를 먼저 잰다.
+- 저장: `saveEntry`는 상자가 보내지 않은 칸(`move` · `moveAfter` · `meal` · `branch` 등 `KEEP_KEYS`)을 트랜잭션 안의 최신 값으로 지킨다. 일정 · 숙박 저장 모두 문서 크기(900KB)와 배열 한도(일정 500 · 숙박 100, 보안 규칙과 같게)를 먼저 잰다.
 - 상자에서 사진을 고르면(줄이는 데 시간이 걸림) 끝난 뒤 가장 새 값에 넣고, 그사이 상자가 바뀌었으면 버린다. 상자는 고치는 항목마다 key로 새로 그린다.
 - 숙박 상호 줄 수는 CSS와 같게(띄어쓰기에서만 줄바꿈, 긴 낱말은 끊음) 재고, 웹 글꼴이 오면 다시 잰다.
 - 지도 상자(`.mapCard`)는 `isolation: isolate`로 한 층에 가둔다. Leaflet 안의 층(z-index 400 · 1000)이 밖으로 새면 위의 타임라인 · 펼친 상자를 덮는다. 타임라인의 펼친 상자 높이는 callback ref + ResizeObserver로 요소가 바뀔 때마다 다시 잰다.

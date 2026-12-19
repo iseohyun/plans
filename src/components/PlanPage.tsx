@@ -10,6 +10,7 @@ import { prefetchWants, type PrefetchState } from '../services/mapPrefetch';
 import { isJapanRegion } from '../constants/regions';
 import { PrefetchNow } from './MapPrefetch';
 import { EntryForm, draftFrom, emptyDraft, entryInputFrom, resolveRegion, type Draft } from './EntryForm';
+import { MERGE_MARK, SPLIT_MARK, inSplitAt } from './branches';
 import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
 import { StayView } from './StayView';
@@ -525,6 +526,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
     setBusy(true);
     try {
       const input = entryInputFrom(draft, await resolveRegion(draft));
+      // 나뉜 구간 밖으로 옮겼거나 분리 · 합체 표시 일정이면 갈래는 지운다
+      if (!draftSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
       await saveEntry(uid, plan.id, input, editingId ?? undefined);
       // 고친 뒤에는 상자를 닫고, 새로 넣은 뒤에는 같은 날짜로 다음 일정을 받는다.
       if (editingId) closeForm();
@@ -803,6 +806,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
   // 일정 · 교통편 상자. 있는 것을 고칠 때는 타임라인에서 그 줄 바로 아래에, 새로 넣을 때는 타임라인 아래에
   const editingEntry = editingId ? plan.entries.find((x) => x.id === editingId) : undefined;
   const editingTransport = trForm?.id ? plan.entries.find((x) => x.id === trForm.id) : undefined;
+  const draftSplit = inSplitAt(plan.entries, draft.date, draft.time, editingId);
   const entryFormBox = formOpen ? (
     <div ref={formRef} className={styles.formWrap}>
       <EntryForm
@@ -817,6 +821,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
         onRemove={editingEntry ? () => remove(editingEntry) : undefined}
         sourced={!!editingEntry?.src}
         abroad={abroad}
+        split={draftSplit}
       />
     </div>
   ) : null;

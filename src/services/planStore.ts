@@ -121,7 +121,7 @@ export function newId() {
 }
 
 /** 상자가 그 칸을 보내지 않으면 지키는 칸(출처 표시 src는 어느 상자도 보내지 않으므로 늘 남는다) */
-const KEEP_KEYS = ['move', 'moveAfter', 'meal', 'end', 'memo', 'src'] as const;
+const KEEP_KEYS = ['move', 'moveAfter', 'meal', 'end', 'memo', 'branch', 'src'] as const;
 
 /** entryId가 있으면 그 일정을 바꾸고, 없으면 새로 넣는다. */
 export function saveEntry(uid: string, planId: string, input: EntryInput, entryId?: string) {
