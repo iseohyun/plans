@@ -6,6 +6,7 @@ import styles from './StayView.module.css';
 /**
  * 아래에서 올라오는 서랍. 처음에는 머리와 `children`(먼저 볼 것)까지만 보이고,
  * 서랍을 위로 끌어 올리면 `detail`(자세한 내용)이 보인다. 아래로 끌어 내리면 접히고, 더 내리면 닫힌다.
+ * 서랍은 화면 높이의 85%까지이고, 펼쳤을 때 넘치면 속을 세로로 굴린다. 먼저 볼 것만으로 가득 차면 늘 펼친 채로 둔다.
  * + 단추 대신 끌어 올리기(사용자 결정, 2026-12-10). 손잡이를 눌러도 펼치기 · 접기.
  * 본문(main)은 따로 겹침 층(isolation)이라, 헤더까지 덮도록 body에 그린다.
  */
@@ -51,13 +52,16 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
     return () => ro.disconnect();
   }, []);
 
-  const base = full ? 0 : peekOff;
-  const offset = Math.max(0, base + (drag ?? 0));
   const canGrow = peekOff > 4;
+  // 먼저 볼 것만으로 서랍이 가득 차면(화면의 85%) 접을 것이 없다: 늘 펼친 것으로 두고 속을 세로로 굴린다.
+  // 그러지 않으면 한 번 끈 뒤 잘린 채로 굴리지도 펼치지도 못한다
+  const open = full || !canGrow;
+  const base = open ? 0 : peekOff;
+  const offset = Math.max(0, base + (drag ?? 0));
 
   const onDown = (e: PointerEvent) => {
     // 펼친 채 속을 굴리는 중이면 끌기가 아니다
-    if (full && sheetRef.current && sheetRef.current.scrollTop > 0) return;
+    if (open && sheetRef.current && sheetRef.current.scrollTop > 0) return;
     // 손잡이는 끌 수 있다. 그 밖의 단추 · 링크 · 입력 칸 · 글 이름표는 누르기 그대로
     const t = e.target as HTMLElement;
     if (!t.closest('[data-grip]') && t.closest('button, a, input, img, label, textarea, select')) return;
@@ -91,7 +95,7 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
       <div className={styles.backdrop} onClick={onClose} />
       <section
         ref={sheetRef}
-        className={`${styles.sheet} ${full ? styles.sheetFull : ''} ${drag != null ? styles.dragging : ''}`}
+        className={`${styles.sheet} ${open ? styles.sheetFull : ''} ${drag != null ? styles.dragging : ''}`}
         style={{ transform: `translateY(${offset}px)` }}
         role="dialog"
         aria-modal="true"
@@ -107,9 +111,9 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
           className={styles.gripBtn}
           data-grip
           onClick={() => !justDragged.current && canGrow && setFull((v) => !v)}
-          aria-expanded={full}
-          aria-label={full ? '자세한 내용 접기' : '끌어 올려 자세한 내용 보기'}
-          title={full ? '접기' : '끌어 올려 자세히 보기'}
+          aria-expanded={open}
+          aria-label={open ? '자세한 내용 접기' : '끌어 올려 자세한 내용 보기'}
+          title={open ? '접기' : '끌어 올려 자세히 보기'}
         >
           <span className={styles.grip} aria-hidden="true" />
         </button>

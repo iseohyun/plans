@@ -1,9 +1,11 @@
-/* 공유 서랍의 「링크로 보여 주기」: 기간 · 날짜 · 내용 · 받는 사람 고르기와 만든 링크 목록 */
+/* 공유 서랍의 「링크로 보여 주기」: 항목마다 한 줄(이름표 · 고르기), 설명 글 없이. 그 아래 만든 링크 목록 */
 .section { margin: 0 0 16px; }
-.secTitle { margin: 0 0 4px; font-size: 0.95rem; }
-.lead { margin: 0 0 12px; font-size: 0.82rem; color: var(--muted); }
-.field { display: grid; gap: 6px; margin: 0 0 12px; }
+.secTitle { margin: 0 0 10px; font-size: 0.95rem; }
+/* 이름표 칸은 가장 긴 이름표(받는 사람)에 맞추고, 고르기는 남은 폭에서 줄을 바꾼다 */
+.form { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 10px 12px; margin: 0 0 14px; }
 .label { font-size: 0.8rem; font-weight: 700; }
+.ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.until { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; }
 .hint { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
@@ -17,10 +19,12 @@
   font: inherit; font-size: 0.95rem; padding: 6px 10px; min-width: 0; color: var(--fg);
   border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg);
 }
-.range { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+/* 받는 사람 메일 칸: 고르기 아래 한 줄 전체 */
+.wide { flex: 1 1 100%; }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .checks label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; }
-.made { margin-top: 12px; }
+/* 방금 만든 링크: 보이는 곳까지 굴릴 때 서랍 아래 여백을 남긴다 */
+.made { margin-top: 12px; scroll-margin-bottom: 24px; }
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .item { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
 .itemTop { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
