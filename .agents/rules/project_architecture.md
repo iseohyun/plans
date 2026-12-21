@@ -35,7 +35,7 @@
   - 행정구역 지도는 `fitPoints`로 맞춘 보기로 0.8초(`GLIDE_MS`) 옮긴 뒤 점을 움직인다(가운데는 곧게, 폭은 배율 비로). 옮기는 동안 장소 이름 자리 · 큰길 배경은 옮겨 갈 보기(`playView`)로 미리 정해 글이 흔들리지 않게 하고, 끌기 · 휠 · 두 손가락 · 두 번 누르기 · 전체 보기(`userMoveRef`)가 오면 멈춘다.
   - 거리 지도는 `flyToBounds`(0.8초, 가장자리 40px, 최대 15)를 하고 `moveend`(오지 않으면 잠시 뒤)에 점을 움직인다. 같은 범위면 바로 움직인다. 재생으로 고른 약속은 고른 약속 따라가기(`selected`)에서 지도를 옮기지 않는다.
   - 길 찾기 · 칸 자료를 고치면 `node scripts/road-test.mjs`(지도 자료 저장소의 칸 자료로, 공개된 장소 좌표만)를 돌린다.
-- 지도 고정(리모컨의 자물쇠, 2026-12-19, Plans Common GUI v0.1.2 `map-lock`): 규칙과 기기별 처음 상태(`touchFirst`, `(pointer: coarse)`면 고정)는 `components/mapLock.ts`(`useMapLock` · `asksToMove`), 자물쇠 단추 · 지도 안 알림 · 전체 보기 뒤 초점은 `MapLockParts.tsx`. 확대 · 축소 단추(+ · −)는 Leaflet 기본 것까지 두지 않는다.
+- 지도 고정(리모컨의 자물쇠, 2026-12-19, Plans 계열 v0.1.2 `map-lock`): 규칙과 기기별 처음 상태(`touchFirst`, `(pointer: coarse)`면 고정)는 `components/mapLock.ts`(`useMapLock` · `asksToMove`), 자물쇠 단추 · 지도 안 알림 · 전체 보기 뒤 초점은 `MapLockParts.tsx`. 확대 · 축소 단추(+ · −)는 Leaflet 기본 것까지 두지 않는다.
   - 행정구역 지도는 고정 중에도 포인터를 받아 옆으로 밀기 · 마우스 끌기면 켤지 묻고(`lockPtr`), 두 번째 손가락이 오면 풀고 그 두 손가락으로 바로 확대한다. 휠은 세로면 화면 굴리기 그대로, 옆이면 묻기, Ctrl+휠이면 풀고 확대. 전체 보기 단추는 처음 보기(`home`)와 다를 때만(`atHome`).
   - 거리 지도(PlanMap · OverseasMap)는 Leaflet 처리기를 끄고 `leafletBase.ts`의 `watchLockedGestures`가 손짓을 본다(상자에 `touch-action: pan-y`인 `.lockedBox`). 전체 보기 단추는 `awayFromFit`(fitBounds와 같은 셈)으로 옮겨졌을 때만 보인다.
   - 플랜 화면의 두 지도는 `PlanPage`의 `mapLocked` 하나를 함께 쓴다(지도를 바꿔도 그대로). home · 국외 보기의 지도는 저마다 따로 정한다. 고정 상태는 기억하지 않는다.
@@ -55,7 +55,7 @@
 
 ## CSS 스타일링 정책 (2026-12-04 결정)
 - **컴포넌트별 모듈형 CSS(CSS Modules)**. 컴포넌트마다 `이름.module.css`를 둔다.
-- 전역은 세 파일만: `src/styles/tokens.css`(Common GUI 토큰 + 앱 강조색), `src/styles/base.css`(초기화·글꼴·스크롤바·아이콘), `src/styles/theme-icon.css`(WebApp Common GUI 공유 파일 「테마 아이콘」. 원본을 고치지 않고 그대로 복사하고, 원본이 바뀌면 다시 복사한다).
+- 전역 css는 `main.tsx`가 이 차례로 불러온다. 공유 파일 `tokens.css` · `shell.css` · `theme-icon.css`(WebApp Common GUI 원본을 고치지 않고 그대로 복사, 원본이 바뀌면 다시 복사하고 `manifest.json`의 hash와 맞춰 봄) → `app-tokens.css`(이 앱의 강조색 초록 · 위험색 · 일본어 글꼴) → `base.css`(초기화 · 글꼴 · 스크롤바 · 아이콘). 역할 아이콘 짝 `icon-roles.json` · `plans-icon-roles.json`도 같은 폴더에 원본 그대로 둔다(적합성 검사가 봄).
 - 테마 아이콘의 색은 지금 테마와 상관없이 늘 같으므로 `theme-icon.css`와 사용자 테마 아이콘의 테두리 두 색(`SettingsParts.tsx`)만 역할 토큰 대신 색 값을 쓴다.
 - 컴포넌트는 색 값을 직접 쓰지 않고 역할 토큰(`--bg`, `--fg`, `--accent` …)만 쓴다.
 
@@ -118,8 +118,9 @@
 
 ## 화면
 - 화면 · 동작 설계는 **`docs/design-spec.md`(표준설계서)** 한 곳에 지금 유효한 것만 둔다. 사용자가 화면을 새로 정하면 그 문서를 고치고 「결정 기록」에 날짜를 적는다. 이 파일에는 구현 규칙만.
-- WebApp Common GUI를 따른다. 기록은 `.agents/rules/common-gui.md`.
-- 폭 기준은 `src/constants/breakpoints.ts`의 `BP` 한 곳(화면 틀 960 · home 나란히 900 · 좁은 폰 560). 화면 틀과 폰은 창 폭(`@media`), home의 배치는 본문 상자 폭(`.content`의 `@container content`). CSS는 숫자를 그대로 적고 옆에 `BP` 이름을 단다. 고치면 `node scripts/layout-test.mjs`.
+- WebApp Common GUI와 그 Plans 계열을 따른다. 기록은 `.agents/rules/common-gui.md` 한 파일. 배포 워크플로가 빌드 전에 공개된 적합성 검사(`check-app.mjs`)를 돌리고, 오류면 배포하지 않는다.
+- 화면 틀(레일 · 패널 · 헤더 · 본문 · 서랍)은 공유 파일 `shell.css`의 `cg-` 클래스로 그린다(`App.tsx`의 `cg-shell data-side="right"` · `RightSidebar` · `HeaderBar`). 패널 상태는 칸마다: 전체는 설정 `panelOpen`, 반쪽은 `App`의 `halfPanel`(처음 닫힘, 플랜 · 페이지를 고르거나 Esc면 닫음), 모바일은 서랍(`drawerOpen`). 토스트는 공유 `.cg-toast` 대신 `HeaderBar`의 `Toast`(판보다 위)
+- 폭 기준은 `src/constants/breakpoints.ts`의 `BP` 한 곳(세 칸 축 모바일 600 · 전체 1280, home 나란히 900). 화면 틀은 창 폭(`@media`, 스크립트는 `services/axis.ts`의 `useAxis`: mobile · half · full), home의 배치는 본문 상자 폭(`.content`의 `@container content`). CSS는 숫자를 그대로 적고 옆에 `BP` 이름을 단다. 고치면 `node scripts/layout-test.mjs`.
 - 서비스 워커(`public/sw.js`, 캐시 `plans-v1`): 화면 파일은 네트워크 먼저(통신이 없으면 저장본), 글꼴은 저장본 먼저. 저장본의 빌드 파일은 가장 새 빌드 표시 둘의 것만 남긴다. 캐시 이름을 바꾸면 `offline.ts`의 `SHELL_CACHE`도 함께 바꾼다.
 - 서랍 · 판(`BottomSheet` · `StayView` · `TransportView` · `MoveSheet` · `QuickSettings`)은 `document.body`에 portal로 그린다. 본문(`main`)이 `isolation: isolate`라 그 안에 그리면 헤더가 막 위로 올라온다.
 - 타임라인은 줄마다 top을 계산해 absolute로 놓는다(`PlanTimeline`). 줄을 더하면 높이 상수(ENTRY_H · MOVE_H · MENU_H …)와 행 목록을 함께 고친다. 펼친 상자 높이는 ResizeObserver로 잰다.

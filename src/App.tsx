@@ -19,7 +19,7 @@ import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
 import { loadJapaneseFont } from './services/fonts';
 import { isJapanRegion } from './constants/regions';
 import { compareEntries, defaultPlan, type EntryRow } from './types/plan';
-import { BP } from './constants/breakpoints';
+import { useAxis } from './services/axis';
 import { showToast } from './services/toast';
 import { usePinSizes, useStacked } from './services/mapPin';
 import { markPrefetchAsked, prefetchAsked, setPrefetchMode, setPrefetchPlans, usePrefetch } from './services/mapPrefetch';
@@ -62,6 +62,9 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [route, setRoute] = useState<Route>(() => readHash({ kind: 'all' }));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  /** 세 칸 축(mobile · half · full). 전체는 설정 panelOpen을 기억하고, 반쪽 패널은 처음에 닫혀 있다가 본문 위에 덮어 열린다 */
+  const axis = useAxis();
+  const [halfPanel, setHalfPanel] = useState(false);
   /** 플랜 화면의 편집 모드(헤더의 연필). 아니면 읽기만. 다른 화면 · 다른 플랜으로 가면 끈다 */
   const [editMode, setEditMode] = useState(false);
   /** 플랜 목록에서 펼친 플랜. 지도는 그 플랜의 구역을 굵게 보인다 */
@@ -95,8 +98,14 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  // 메뉴 서랍도 판 하나: Esc는 맨 위 판만 닫는다
+  // 메뉴 서랍 · 반쪽에서 덮어 연 패널도 판 하나: Esc는 맨 위 판만 닫는다
   useLayer(drawerOpen, () => setDrawerOpen(false));
+  useLayer(axis === 'half' && halfPanel, () => setHalfPanel(false));
+  // 칸이 바뀌면 그 칸에 맞지 않는 서랍 · 덮은 패널을 닫는다(반쪽은 다시 들어오면 닫힌 채로 시작)
+  useEffect(() => {
+    if (axis !== 'mobile') setDrawerOpen(false);
+    if (axis !== 'half') setHalfPanel(false);
+  }, [axis]);
 
   const patchSettings = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
 
@@ -161,9 +170,16 @@ export default function App() {
   const currentPlan = user && route.page === 'plan' ? plans.find((p) => p.id === route.planId) : undefined;
   const visible = useMemo(() => rows.filter((r) => matchesSel(r, route.sel)), [rows, route.sel]);
 
-  const toggleMenu = () => {
-    if (window.matchMedia(`(max-width: ${BP.frame}px)`).matches) setDrawerOpen((v) => !v);
-    else setSettings((s) => ({ ...s, panelOpen: !s.panelOpen }));
+  /** 패널(리스트 보기)이 열렸나: 전체는 설정, 반쪽은 이번에 연 것, 모바일은 서랍 안에 늘 펼침 */
+  const panelOpen = axis === 'full' ? settings.panelOpen : axis === 'half' ? halfPanel : true;
+  const setPanel = (open: boolean) => {
+    if (axis === 'full') setSettings((s) => ({ ...s, panelOpen: open }));
+    else if (axis === 'half') setHalfPanel(open);
+  };
+  /** 사이드바에서 무언가를 골랐을 때: 모바일 서랍과 반쪽의 덮은 패널을 닫는다(전체의 패널은 그대로) */
+  const closeOverlays = () => {
+    setDrawerOpen(false);
+    setHalfPanel(false);
   };
 
   // 지도 붙이기(WebApp 「지도 고정」): home에서 지도와 목록이 쌓였을 때만. 켜면 지도는 헤더 아래에 남고 목록만 상자 안에서 넘긴다
@@ -245,11 +261,41 @@ export default function App() {
   return (
     <SettingsContext.Provider value={settings}>
     <ErrorBoundary>
-      <div className={styles.shell}>
-        <div className={styles.column}>
+      {/* 화면 틀: 공유 파일 shell.css(WebApp Common GUI, 고치지 않음). Plans 계열은 레일 · 패널을 오른쪽에(data-side="right") */}
+      <div className="cg-shell" data-side="right" data-panel={panelOpen ? 'open' : undefined} data-drawer={drawerOpen ? 'open' : undefined}>
+        <RightSidebar
+          panelOpen={panelOpen}
+          plans={user ? plans : null}
+          currentPlanId={route.page === 'plan' ? route.planId : null}
+          userInitial={user ? (user.displayName || user.email || '?').slice(0, 1).toUpperCase() : null}
+          page={route.page === 'login' || route.page === 'about' || route.page === 'settings' ? route.page : null}
+          onTogglePanel={() => setPanel(!panelOpen)}
+          onClosePanel={() => setPanel(false)}
+          onCloseDrawer={() => setDrawerOpen(false)}
+          onOpenPlan={(id) => {
+            closeOverlays();
+            openPlan(id);
+          }}
+          onPage={(p) => {
+            closeOverlays();
+            go(p);
+          }}
+          onNewPlan={() => {
+            closeOverlays();
+            openPlan('new');
+          }}
+          newPlanActive={route.page === 'plan' && route.planId === 'new'}
+          planView={currentPlan ? (currentPlan.actual ? settings.planView : 'plan') : null}
+          hasActual={!!currentPlan?.actual}
+          onPlanView={(planView) => {
+            closeOverlays();
+            patchSettings({ planView });
+          }}
+        />
+        <div className={`cg-column ${styles.column}`}>
           <HeaderBar
             title={(route.page === 'share' ? sharedTitle : currentPlan?.title) || 'Plans'}
-            onMenu={toggleMenu}
+            onMenu={axis === 'mobile' ? () => setDrawerOpen((v) => !v) : undefined}
             theme={settings.theme}
             onTheme={(theme) => setSettings((s) => ({ ...s, theme }))}
             screenSettings={route.page === 'plan' && route.planId !== 'new' ? (
@@ -259,54 +305,24 @@ export default function App() {
               </>
             ) : undefined}
             onSettingsPage={() => {
-              setDrawerOpen(false);
+              closeOverlays();
               go('settings');
             }}
             onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
             editActive={editMode}
             shareLink={currentPlan && user ? { uid: user.uid, plan: currentPlan, shares: shares.filter((x) => x.planId === currentPlan.id) } : undefined}
             onHome={route.page === 'plan' ? () => {
-              setDrawerOpen(false);
+              closeOverlays();
               go('home');
             } : undefined}
             mapPin={onHomeDash && stacked ? { on: settings.mapPinned, onToggle: toggleMapPin } : undefined}
           />
-          <main ref={mainRef} className={styles.main}>
-            <div ref={contentRef} className={styles.content}>
+          <main ref={mainRef} className={`cg-main ${styles.main}`}>
+            <div ref={contentRef} className={`cg-content ${styles.content}`}>
               <ErrorBoundary>{body()}</ErrorBoundary>
             </div>
           </main>
         </div>
-        <RightSidebar
-          panelOpen={settings.panelOpen}
-          drawerOpen={drawerOpen}
-          plans={user ? plans : null}
-          currentPlanId={route.page === 'plan' ? route.planId : null}
-          userInitial={user ? (user.displayName || user.email || '?').slice(0, 1).toUpperCase() : null}
-          page={route.page === 'login' || route.page === 'about' || route.page === 'settings' ? route.page : null}
-          onTogglePanel={() => setSettings((s) => ({ ...s, panelOpen: !s.panelOpen }))}
-          onClosePanel={() => setSettings((s) => ({ ...s, panelOpen: false }))}
-          onCloseDrawer={() => setDrawerOpen(false)}
-          onOpenPlan={(id) => {
-            setDrawerOpen(false);
-            openPlan(id);
-          }}
-          onPage={(p) => {
-            setDrawerOpen(false);
-            go(p);
-          }}
-          onNewPlan={() => {
-            setDrawerOpen(false);
-            openPlan('new');
-          }}
-          newPlanActive={route.page === 'plan' && route.planId === 'new'}
-          planView={currentPlan ? (currentPlan.actual ? settings.planView : 'plan') : null}
-          hasActual={!!currentPlan?.actual}
-          onPlanView={(planView) => {
-            setDrawerOpen(false);
-            patchSettings({ planView });
-          }}
-        />
       </div>
       {askPrefetch && prefetch && (
         <PrefetchAsk

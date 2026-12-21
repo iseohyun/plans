@@ -126,7 +126,7 @@
   font-size: 0.68rem; color: var(--muted); background: color-mix(in srgb, var(--surface) 75%, transparent);
 }
 .attribution > span { display: block; }
-/* 좁은 폰(BP.phone, 창 폭): 국내 경계 출처는 지도에서 숨기고 문서 정보에만 둔다(WebApp 「지도」 출처). 큰길 출처는 그대로 */
-@media (max-width: 560px) {
+/* 모바일(BP.phone, 창 폭): 국내 경계 출처는 지도에서 숨기고 문서 정보에만 둔다(WebApp 「지도」 출처). 큰길 출처는 그대로 */
+@media (max-width: 600px) {
   .wideOnly, .attribution > .wideOnly { display: none; }
 }

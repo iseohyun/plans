@@ -1,4 +1,4 @@
-/* WebApp Common GUI 테마 아이콘 · v0.6.5
+/* Common GUI 테마 아이콘 · v0.7.0
    테마를 고르는 단추의 동그라미 아이콘. 어느 앱에서나 이 파일을 그대로 가져다 쓰고 고치지 않는다.
    뜻과 쓰는 법은 rules/screen.md 「테마 아이콘」. 아이콘 색은 지금 테마와 상관없이 늘 같다.
    - 테두리: 밝은 테마는 흰색, 어두운 테마는 어두운 색. 두께는 지름의 1/8
@@ -9,7 +9,7 @@
      <button type="button" class="theme-choice" aria-pressed="false" title="퍼플">
        <span class="theme-icon" data-theme-icon="purple" aria-hidden="true"></span><span class="theme-name">퍼플</span>
      </button>
-   - 넓은 화면(961px 이상)은 아이콘 24px과 이름, 좁은 화면(960px 이하)은 아이콘 32px만 (이름은 읽어 주기에만 남긴다)
+   - 넓은 화면(반쪽 · 전체, 601px 이상)은 아이콘 24px과 이름, 좁은 화면(모바일, 600px 이하)은 아이콘 32px만 (이름은 읽어 주기에만 남긴다)
    - 고른 것은 단추의 aria-pressed="true" → 아이콘 바깥 고리. 단추 면은 채우지 않는다(아이콘 색이 묻히지 않게)
    - 사용자 테마는 앱이 아이콘의 style에 --theme-ring(바탕이 밝으면 #ffffff, 어두우면 #141615)과 --theme-core(강조색)를 넣는다
    - 바꾼 테마는 토스트로만 알린다(「테마: 퍼플」)
@@ -80,8 +80,8 @@
   gap: 6px;
 }
 
-/* 좁은 화면은 아이콘만. 이름은 화면에서 감추고 읽어 주기에만 남긴다 */
-@media (max-width: 960px) {
+/* 좁은 화면(모바일)은 아이콘만. 이름은 화면에서 감추고 읽어 주기에만 남긴다 */
+@media (max-width: 600px) {
   .theme-choice {
     --theme-icon-size: 32px;
   }

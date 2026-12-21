@@ -1,0 +1,13 @@
+{
+  "$comment": "Plans 계열이 더한 역할 → 아이콘 · v0.3.0. Common icon-roles.json의 역할은 그대로 쓰고 여기에는 더한 것만. 그림은 이 폴더의 icons.svg.",
+  "version": "v0.3.0",
+  "base": "Common icon-roles.json v0.7.0",
+  "roles": {
+    "edit":      { "name": "편집 모드 · 고치기", "icon": "i-edit",    "lucide": "pencil" },
+    "add":       { "name": "새 항목",           "icon": "i-plus",    "lucide": "plus" },
+    "map-lock":  { "name": "지도 고정(리모컨)",  "icon": "i-lock",    "lucide": "lock", "note": "풀림은 i-unlock" },
+    "map-unlock":{ "name": "지도 고정 풀림",     "icon": "i-unlock",  "lucide": "lock-open" },
+    "install":   { "name": "앱 설치",           "icon": "i-install", "lucide": "download" },
+    "map-attach":{ "name": "지도 붙이기(home)",  "icon": "i-map",     "lucide": "map", "note": "Common 「지도 고정」과 같은 기능, 이 계열의 이름" }
+  }
+}

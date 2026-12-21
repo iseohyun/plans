@@ -1,12 +1,12 @@
-/* WebApp Common GUI 토큰 · v0.5.4 (빌드 20261114v2) + 테마 열한 가지 · 하늘색 지도 바다 · 경계 토큰(theme-set-2 · custom-theme · map-sea · map-edge · sea-pick)
-   컴포넌트는 색 값을 직접 쓰지 않고 아래 역할 이름만 쓴다. 뜻과 쓰이는 곳은 design/01-화면.md 의 「색과 테마」「토큰 목록」.
+/* WebApp Common GUI 토큰 · v0.6.4
+   컴포넌트는 색 값을 직접 쓰지 않고 아래 역할 이름만 쓴다. 뜻과 쓰이는 곳은 rules/screen.md 의 「색과 테마」「토큰 목록」.
    - 맨 위 :root            밝은 값이자 기본값
    - prefers-color-scheme   기기 설정이 어두울 때 (테마를 「시스템」으로 두었을 때)
    - [data-theme]           이 문서를 보여 주는 뷰어가 붙이는 값. 실제 프로젝트에서는 지워도 된다
-   - [data-skin]            사용자가 설정에서 고른 테마
+   - [data-skin]            사용자가 전체 설정에서 고른 테마
        밝은 바탕: light 밝게 · gray 스톤 · brown 브라운 · gold 골드 · purple 퍼플 · ivory 아이보리 · pink 핑크
        어두운 바탕: dark 어둡게 · navy 네이비 · contrast 고대비
-       custom 사용자: 사용자가 고른 바탕 · 글자 · 강조에서 나머지를 계산해 :root의 style에 바로 넣는다(services/themeColors.ts)
+       custom 사용자: 바탕 · 글자 · 강조 세 색에서 나머지를 계산해 :root의 style에 넣는다(rules/screen.md 「사용자 테마」)
    테마 블록은 역할 색을 모두 적는다. 하나라도 빠지면 기기가 어두울 때 어두운 값이 새어 들어온다. */
 :root {
   --bg: #f5f6f5;
@@ -19,6 +19,9 @@
   --scrim: rgba(20, 24, 22, 0.42);
   --day-sun: #b3261e;
   --day-sat: #2456a6;
+  --heat: #e8590c;              /* 1년 보기 · 지도의 많고 적음 */
+  --hol-1: var(--day-sun);      /* 공휴일 층: 첫째 나라 */
+  --hol-2: #2f7be5;             /* 공휴일 층: 둘째 나라 */
 
   --font-body: 'IBM Plex Sans KR', 'Malgun Gothic', '맑은 고딕', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', 'D2Coding', Consolas, monospace;
@@ -46,6 +49,7 @@
     --bg: #141615; --surface: #1c1f1e; --sunken: #0f1110; --line: #303533;
     --fg: #e8ebe9; --muted: #9aa39f; --active: #2c312f; --scrim: rgba(0, 0, 0, 0.6);
     --day-sun: #f0958d; --day-sat: #8fb4ef;
+    --heat: #ff8a4c; --hol-2: #7fb0f5;
     color-scheme: dark;
   }
 }
@@ -53,124 +57,117 @@
   --bg: #141615; --surface: #1c1f1e; --sunken: #0f1110; --line: #303533;
   --fg: #e8ebe9; --muted: #9aa39f; --active: #2c312f; --scrim: rgba(0, 0, 0, 0.6);
   --day-sun: #f0958d; --day-sat: #8fb4ef;
+  --heat: #ff8a4c; --hol-2: #7fb0f5;
   color-scheme: dark;
 }
-
 /* 테마와 함께 바뀌는 색의 기본값(밝게). 테마 블록이 필요한 것만 바꾼다.
-   --accent-theme  테마의 기본 강조색. 설정의 강조색이 「기본」이면 --accent가 이 값을 따른다
-   --alert         경고 · 재생 중인 약속 · 오류 글자. 어두운 테마(어둡게 · 네이비)는 밝은 빨강이라 어두운 면에서 4.5:1, 지도 바다 위에서 3:1
-   --danger        되돌릴 수 없는 일(플랜 삭제) 단추와 「!」. 늘 빨강 계열
-   --map-sea-theme 테마의 기본 바다(행정경계 지도): 테마마다 고른 하늘색. 땅(--sunken)과 밝은 테마 1.3:1 · 어두운 테마 2:1 이상,
-                   경고 · 강조와 3:1 이상, 출처 글자(흐린 글자, 표면 75% 바탕)와 4.5:1 이상(services/themeColors.ts의 fitSea와 같은 기준)
-   --map-sea       지도가 칠하는 바다. 테마 기본을 따르고, 설정의 「지도 바다」에서 다른 색을 고르면 applyLook이 :root의 style에 바로 넣는다
-   --map-edge      행정구역 지도에서 구역과 구역 사이 선. 보통은 표면색, 고대비는 밝은 선 */
+   --accent-theme  테마가 권하는 강조색. 중립 테마(밝게 · 어둡게 · 스톤 · 네이비)는 글자색이고, 앱은 여기에 자기 강조색을 넣는다.
+                   색 테마 · 고대비 · 사용자는 그 테마의 색. 앱은 --accent: var(--accent-theme)처럼 받는다
+   --map-sea-theme 테마의 기본 바다(행정구역 보기): 테마마다 고른 하늘색. 땅(--sunken)과 밝은 테마 1.3:1 · 어두운 테마 2:1 이상,
+                   알림 · 테마 강조와 3:1 이상, 출처 글자(흐린 글자, 표면 75% 바탕)와 4.5:1 이상
+   --map-sea       지도가 칠하는 바다. 테마 기본을 따르고, 전체 설정의 「지도 바다」에서 다른 색을 고르면 앱이 :root의 style에 넣는다
+   --map-edge      행정구역 보기의 경계선. 보통은 표면색, 고대비는 밝은 선
+   --map-bg        지도 API 보기의 바탕(아직 그리지 못한 지도 그림 자리). 지도 그림은 테마와 상관없이 밝으므로 밝은 회색 한 값
+   --map-alert     지도 API 보기의 지도 그림 위에 바로 그리는 알림 선(경로 재생의 지난 구간 · 지금 구간 같은 것). 알림과 같고,
+                   어두운 테마는 밝은 테마의 빨강 #d32f2f(지도 그림의 땅 4.1:1 · 물 3.1:1). 표면색 테두리 · 글자가 있는 표시는 --alert */
 :root {
-  --accent-theme: #2f7d5b;
-  --alert: #d32f2f;
-  --danger: #d32f2f; --on-danger: #fff;
+  --accent-theme: var(--fg);
   --map-sea-theme: #add2ec;
   --map-sea: var(--map-sea-theme);
   --map-edge: var(--surface);
+  --map-bg: #ece9e2;
+  --map-alert: var(--alert);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-skin]) { --accent-theme: #5fc496; --alert: #ff7a70; --map-sea-theme: #2d536e; }
+  :root:not([data-theme="light"]):not([data-skin]) { --alert: #ff7a70; --map-sea-theme: #2d536e; --map-alert: #d32f2f; }
 }
+:root[data-theme="dark"]:not([data-skin]) { --alert: #ff7a70; --map-sea-theme: #2d536e; --map-alert: #d32f2f; }
 
 /* 설정에서 고르는 테마. 보는 사람의 시스템 설정보다 우선한다. */
 :root[data-skin="light"] {
   --bg: #f5f6f5; --surface: #ffffff; --sunken: #e9eceb; --line: #d5dad7;
   --fg: #1b1e1d; --muted: #5c6461; --active: #dce1de; --scrim: rgba(20, 24, 22, 0.42);
   --day-sun: #b3261e; --day-sat: #2456a6;
+  --heat: #e8590c; --hol-2: #2f7be5;
   color-scheme: light;
 }
 :root[data-skin="dark"] {
   --bg: #141615; --surface: #1c1f1e; --sunken: #0f1110; --line: #303533;
   --fg: #e8ebe9; --muted: #9aa39f; --active: #2c312f; --scrim: rgba(0, 0, 0, 0.6);
   --day-sun: #f0958d; --day-sat: #8fb4ef;
-  --accent-theme: #5fc496; --alert: #ff7a70; --map-sea-theme: #2d536e;
+  --heat: #ff8a4c; --hol-2: #7fb0f5;
+  --alert: #ff7a70; --map-sea-theme: #2d536e; --map-alert: #d32f2f;
   color-scheme: dark;
 }
-/* 스톤: 색상을 쓰지 않는 돌빛 회색. 경고도 검정 */
 :root[data-skin="gray"] {
   --bg: #e6e6e6; --surface: #f3f3f3; --sunken: #d6d6d6; --line: #bcbcbc;
   --fg: #1f1f1f; --muted: #575757; --active: #c8c8c8; --scrim: rgba(0, 0, 0, 0.45);
   --day-sun: #1f1f1f; --day-sat: #575757;
-  --accent-theme: #2b2b2b; --alert: #1f1f1f; --map-sea-theme: #a3bacb;
+  --heat: #1f1f1f; --hol-2: #8a8a8a;
+  --map-sea-theme: #a3bacb;
   color-scheme: light;
 }
 :root[data-skin="navy"] {
   --bg: #0f1b2d; --surface: #16263d; --sunken: #0a1322; --line: #2a3d5a;
   --fg: #e6edf7; --muted: #9db0c9; --active: #233652; --scrim: rgba(0, 0, 0, 0.6);
   --day-sun: #ff9d94; --day-sat: #9cc4ff;
-  --accent-theme: #5fc496; --alert: #ff7a70; --map-sea-theme: #285180;
+  --heat: #ffa35c; --hol-2: #9cc4ff;
+  --alert: #ff7a70; --map-sea-theme: #285180; --map-alert: #d32f2f;
   color-scheme: dark;
 }
-/* 고대비: 검정 바탕 · 흰 글자 · 노랑 강조 · 밝은 선. 글자 대비는 모두 7:1(AAA) 이상.
-   빨강도 밝은 빨강에 검정 글자(9.2:1) */
+/* 고대비: 검정 바탕 · 흰 글자 · 노랑 강조 · 밝은 선. 글자 대비는 모두 7:1(AAA) 이상 */
 :root[data-skin="contrast"] {
   --bg: #000000; --surface: #0e0e0e; --sunken: #121212; --line: #b0b0b0;
   --fg: #ffffff; --muted: #d4d4d4; --active: #3a3a3a; --scrim: rgba(0, 0, 0, 0.75);
   --day-sun: #ff9a9a; --day-sat: #9cc8ff;
-  --accent-theme: #ffd400; --alert: #ff8a80; --danger: #ff8a80; --on-danger: #000;
-  --map-sea-theme: #2b5981; --map-edge: #c8c8c8;
+  --heat: #ffd400; --hol-2: #9cc8ff;
+  --accent-theme: #ffd400; --alert: #ff8a80;
+  --map-sea-theme: #2b5981; --map-edge: #c8c8c8; --map-alert: #d32f2f;
   color-scheme: dark;
 }
-/* 색이 있는 밝은 테마 다섯. 글자 · 흐린 글자 · 강조 · 요일 · 경고 글자는 바탕 · 표면 · 가라앉은 면 어디서나 4.5:1(AA) 이상.
-   빨강(--danger)은 옅은 색 바탕에서 글자로도 4.5:1이 되게 조금 진하게(흰 글자와도 6:1 이상) */
+/* 색이 있는 밝은 테마 다섯. 글자 · 흐린 글자 · 강조 · 요일 · 알림 글자는 바탕 · 표면 · 가라앉은 면 어디서나 4.5:1(AA) 이상 */
 :root[data-skin="brown"] {
   --bg: #f2e9dd; --surface: #fbf6ef; --sunken: #e6d8c5; --line: #d4c0a8;
   --fg: #2b1f16; --muted: #69513f; --active: #dfcbb3; --scrim: rgba(43, 31, 22, 0.45);
   --day-sun: #a4301b; --day-sat: #28528c;
-  --accent-theme: #875122; --alert: #a9331d; --danger: #b22424; --map-sea-theme: #96bfdc;
+  --heat: #a0612a; --hol-2: #2f66c4;
+  --accent-theme: #875122; --alert: #a9331d; --map-sea-theme: #96bfdc;
   color-scheme: light;
 }
 :root[data-skin="gold"] {
   --bg: #f6eed8; --surface: #fdfaf0; --sunken: #ebdfba; --line: #dacb98;
   --fg: #29220f; --muted: #65562c; --active: #e6d6a4; --scrim: rgba(41, 34, 15, 0.45);
   --day-sun: #a3301c; --day-sat: #28508a;
-  --accent-theme: #7e5c04; --alert: #b1351e; --danger: #b22424; --map-sea-theme: #9dc3de;
+  --heat: #a07408; --hol-2: #2f66c4;
+  --accent-theme: #7e5c04; --alert: #b1351e; --map-sea-theme: #9dc3de;
   color-scheme: light;
 }
 :root[data-skin="purple"] {
   --bg: #f3eff9; --surface: #fcfaff; --sunken: #e5ddf2; --line: #d2c6e7;
   --fg: #231a33; --muted: #5c5174; --active: #dcd0ee; --scrim: rgba(35, 26, 51, 0.45);
   --day-sun: #ad2638; --day-sat: #2a51a6;
-  --accent-theme: #6941b6; --alert: #ba2626; --danger: #b22424; --map-sea-theme: #a7c2e5;
+  --heat: #7c4ddb; --hol-2: #2f66c4;
+  --accent-theme: #6941b6; --alert: #ba2626; --map-sea-theme: #a7c2e5;
   color-scheme: light;
 }
 :root[data-skin="ivory"] {
   --bg: #f8f4e8; --surface: #fffdf6; --sunken: #ece5d0; --line: #dcd2b8;
   --fg: #25211a; --muted: #5f5848; --active: #e5dcc3; --scrim: rgba(37, 33, 26, 0.42);
   --day-sun: #a8301c; --day-sat: #285296;
-  --accent-theme: #2c5a8a; --alert: #b83729; --danger: #b22424; --map-sea-theme: #a3c9e0;
+  --heat: #c0612b; --hol-2: #2f66c4;
+  --accent-theme: #2c5a8a; --alert: #b83729; --map-sea-theme: #a3c9e0;
   color-scheme: light;
 }
-/* 핑크: 강조(장미)와 경고가 붙어 보이지 않게 경고는 주황 쪽 빨강 */
+/* 핑크: 강조(장미)와 알림이 붙어 보이지 않게 알림은 주황 쪽 빨강 */
 :root[data-skin="pink"] {
   --bg: #fbf0f3; --surface: #fffafb; --sunken: #f1dce3; --line: #e4c5cf;
   --fg: #2b1820; --muted: #6b5060; --active: #ecd2db; --scrim: rgba(43, 24, 32, 0.45);
   --day-sun: #ad2420; --day-sat: #2953a6;
-  --accent-theme: #b2305f; --alert: #b2370e; --danger: #b22424; --map-sea-theme: #95c7e0;
+  --heat: #c93f72; --hol-2: #2f66c4;
+  --accent-theme: #b2305f; --alert: #b2370e; --map-sea-theme: #95c7e0;
   color-scheme: light;
 }
-
-/* plans 앱이 얹는 강조색(고른 일정 · 선 · 지도와 히스토리 그래프의 진하기). 테마의 기본 강조색을 따르고,
-   설정에서 다른 색을 고르면 applyLook이 :root의 style에 바로 넣는다. */
-:root { --accent: var(--accent-theme); }
-
-/* 거리 지도(OSM 조각) 바탕(표준 map-bg). 조각은 테마와 상관없이 밝으므로 한 값만 둔다.
-   지도가 옮겨 가는 동안 아직 그리지 못한 조각 자리에 이 색이 비친다(어두운 배경이면 검은 상자로 보임). */
-:root { --map-bg: #ece9e2; }
-
-/* 거리 지도 위 재생 경로 선(표준 map-alert). 조각이 늘 밝으므로 어두운 테마(어둡게 · 네이비 · 고대비 · 기기가 어두운 시스템)도
-   밝은 테마의 빨강을 쓴다(조각과 4.1:1). 밝은 테마는 경고색 그대로. 바탕이 어두운 사용자 테마는 services/themeColors.ts가 넣는다.
-   번호 표시 · 움직이는 점은 표면색 글자 · 테두리가 있어 --alert 그대로 둔다. */
-:root { --map-alert: var(--alert); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-skin]) { --map-alert: #d32f2f; }
-}
-:root:is([data-skin="dark"], [data-skin="navy"], [data-skin="contrast"]) { --map-alert: #d32f2f; }
-
-/* plans 앱: 일본 일정의 일본 한자(数 · 内 · 区 …)는 맑은 고딕에 없고, 한국어 Windows 기본 상태에는 일본어 글꼴도 없어 네모로 보인다.
-   한국어 글꼴 뒤에 일본어 글꼴을 둔다. Noto Sans JP(웹 글꼴)는 일본 일정이 있을 때만 붙인다(services/fonts.ts). */
-:root { --font-body: 'IBM Plex Sans KR', 'Malgun Gothic', '맑은 고딕', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif; }
+/* 알림(--alert): 기본은 빨강, 스톤은 검정. 어둡게 · 네이비(기기가 어두운 시스템 포함)는 위 블록의 밝은 빨강 #ff7a70이라
+   어두운 바탕 · 표면 · 가라앉은 면 · 선택 면에서 4.5:1 이상, 지도 바다(하늘색) 위에서 3:1 이상. 흰 글자는 얹지 않는다(2.5:1) */
+:root { --alert: #d32f2f; }
+:root[data-skin="gray"] { --alert: #1f1f1f; }
