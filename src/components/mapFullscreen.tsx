@@ -109,7 +109,13 @@ export function MapFullscreenHost({ full, children }: { full: boolean; children:
     },
     [full, host],
   );
-  useEffect(() => () => host.remove(), [host]);
+  // 개발 모드(StrictMode)는 효과를 한 번 걷었다 다시 거는데, ref는 다시 불리지 않으므로 여기서 도로 붙인다
+  useEffect(() => {
+    const target = full ? document.body : slot.current;
+    if (target && host.parentNode !== target) target.appendChild(host);
+    return () => host.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 붙이는 자리 바꾸기는 place가 맡음, 여기는 다시 걸 때만
+  }, [host]);
   return (
     <>
       <div ref={place} style={{ display: 'contents' }} />
