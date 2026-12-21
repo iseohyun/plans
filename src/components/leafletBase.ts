@@ -31,9 +31,18 @@ export function textTooltip(text: string) {
   return el;
 }
 
-/** 지도 상자의 크기가 바뀌면(사이드바 여닫기 등) 지도에 다시 재라고 알린다. */
-export function watchSize(map: L.Map, el: HTMLElement) {
-  const ro = new ResizeObserver(() => map.invalidateSize());
+/**
+ * 지도 상자의 크기가 바뀌면(사이드바 여닫기 · 크게 보기 등) 지도에 다시 재라고 알린다.
+ * fit을 주면, 바뀌기 전에 「전체 보기」 자리였던 지도는 새 크기에서도 전체가 들어오게 다시 맞춘다
+ * (크게 보기로 상자만 커지고 배율은 그대로라 빈 땅만 더 보이던 문제). 사용자가 옮겨 둔 지도는 그대로 둔다.
+ */
+export function watchSize(map: L.Map, el: HTMLElement, fit?: { at: () => boolean; refit: () => void }) {
+  const ro = new ResizeObserver(() => {
+    // getSize()는 invalidateSize 전까지 예전 크기라, 예전 크기로 「전체 보기」 자리였는지 본다
+    const wasFit = !!fit?.at();
+    map.invalidateSize({ animate: false });
+    if (wasFit) fit?.refit();
+  });
   ro.observe(el);
   return () => ro.disconnect();
 }

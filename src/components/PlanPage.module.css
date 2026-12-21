@@ -28,6 +28,16 @@
 .seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 12px; font-size: 0.8rem; font-weight: 700; }
 .seg button.segOn { background: var(--fg); color: var(--bg); }
 .regionWrap { padding: 0; }
+/* 크게 보기 = 화면 가득(mapFullscreen.tsx). 머리줄 · 서랍 위로 앱 화면 전체를 덮고, 지도 위 줄 아래를 지도가 다 채운다.
+   브라우저 전체 화면이 켜지면 같은 상자가 그대로 화면 전체가 된다 */
+.mapFull {
+  position: fixed; inset: 0; z-index: var(--z-drawer); background: var(--bg);
+  display: flex; flex-direction: column;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  --map-h: 100%; /* 행정경계 지도(RegionMap) 높이 */
+}
+.mapFull .mapBody, .mapFull .regionWrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mapFull .mapBody > :first-child, .mapFull .regionWrap > :first-child { flex: 1; min-height: 0; }
 .mapNote { margin: 6px 4px 0; font-size: 0.78rem; color: var(--muted); }
 
 .formHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

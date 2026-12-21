@@ -39,7 +39,7 @@ interface Props {
   selected: Focus;
   onHover: (f: Focus) => void;
   onSelect: (f: Focus) => void;
-  /** 크게 보기 */
+  /** 크게 보기: 감싼 상자(화면 가득)를 다 채운다 */
   large?: boolean;
   /** 감싼 상자를 꽉 채운다(재생 화면) */
   /** 재생 중인 약속(첫 일정 id). 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색 */
@@ -114,7 +114,15 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     layerRef.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
     mapRef.current = map;
-    const unwatch = watchSize(map, el);
+    const pts = () => entriesRef.current.filter(hasPoint).map((e) => [e.lat!, e.lng!] as L.LatLngTuple);
+    const unwatch = watchSize(map, el, {
+      at: () => !awayFromFit(map, pts(), FIT_PAD, FIT_MAX, EMPTY_VIEW),
+      refit: () => {
+        const p = pts();
+        if (p.length) map.fitBounds(L.latLngBounds(p), { padding: [FIT_PAD, FIT_PAD], maxZoom: FIT_MAX, animate: false });
+        else map.setView(EMPTY_VIEW.center, EMPTY_VIEW.zoom, { animate: false });
+      },
+    });
     return () => {
       unwatch();
       disposeMap(map);
@@ -124,6 +132,15 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
       pickRef.current = null;
     };
   }, []);
+
+  // 크게 보기 · 위치 고르기 표시는 classList로만 바꾼다. className을 React가 다시 쓰면 Leaflet이 붙인
+  // leaflet-container 등이 지워져 지도 조각이 상자 밖으로 넘친다
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    el.classList.toggle(styles.boxLarge, !!large);
+    el.classList.toggle(styles.picking, !!onPick);
+  }, [large, onPick]);
 
   // 일정 번호와 이동 경로. 강조는 아래에서 클래스만 바꾼다(다시 만들면 올려 둔 마우스가 떨어져 깜빡인다).
   useEffect(() => {
@@ -400,7 +417,7 @@ export function PlanMap({ entries, pick, focusKey, onPick, focus, selected, onHo
     <div className={remote.mapWrap}>
       <div
         ref={boxRef}
-        className={`${large ? styles.boxLarge : styles.box} ${onPick ? styles.picking : ''}`}
+        className={styles.box}
         role="application"
         aria-label={onPick ? '플랜 지도. 누르면 그 자리를 위치로 고릅니다.' : '플랜 지도'}
       />

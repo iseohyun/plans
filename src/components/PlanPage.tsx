@@ -9,6 +9,7 @@ import { JAPAN_GEO_CREDIT, JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from 
 import { prefetchWants, type PrefetchState } from '../services/mapPrefetch';
 import { isJapanRegion } from '../constants/regions';
 import { PrefetchNow } from './MapPrefetch';
+import { MapFullscreenHost, useMapFullscreen } from './mapFullscreen';
 import { EntryForm, draftFrom, emptyDraft, entryInputFrom, resolveRegion, type Draft } from './EntryForm';
 import { MERGE_MARK, SPLIT_MARK, inSplitAt } from './branches';
 import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
@@ -203,7 +204,7 @@ type MapMode = 'street' | 'region';
  * 플랜 한 개. 위에서부터 타임라인 → (열린 상자) → 지도를 상자로 묶지 않고 화면 너비 그대로 쌓는다.
  * 평소에는 읽기만: 숙박 줄을 누르면 예약 내용을 본다. 헤더의 연필(편집 모드)에서만
  * 제목 고치기(맨 위) · 일정 넣기(+) · 고치기 · 지우기 · 숙박 넣기/고치기 · 플랜 삭제(맨 아래 빨간 버튼).
- * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도를 더 높게 그린다.
+ * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도로 화면을 가득 채운다(리모컨의 「원래 크기로」 · Esc · 뒤로 가기로 닫음).
  * 타임라인 · 지도에서 일정이나 날짜에 마우스를 올리거나 고르면 양쪽에서 같이 진하게 보인다.
  */
 function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefetch }: {
@@ -222,7 +223,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(lastDate));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [mapLarge, setMapLarge] = useState(false);
+  /** 지도 크게 보기 = 화면 가득(mapFullscreen.tsx) */
+  const mapFull = useMapFullscreen<HTMLDivElement>();
   const { mapDefault } = useSettings();
   const [mapMode, setMapMode] = useState<MapMode>(mapDefault);
   /** 지도 고정(리모컨의 자물쇠): 거리 · 행정경계 지도가 함께 쓴다. 터치 기기는 고정된 채, 마우스면 풀린 채로 시작한다 */
@@ -719,7 +721,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
     // 일본 약속이 있으면 일본 도도부현과 들른 현의 시정촌 경계를 함께 그린다. 국내 약속이 없으면(국내 공항을 뺀 일본 여행) 한국은 이웃 나라로만
     const jpPrefs = [...new Set(route.flatMap((r) => (isJapanRegion(r.regionCode) ? [r.regionCode!] : [])))].sort();
     const homeStops = route.some((r) => !isJapanRegion(r.regionCode));
-    // 지도 리모컨 맨 아래에 더하는 단추: 지도 바꾸기, 크게 보기(지도 고정 · 전체 보기는 지도가 그린다)
+    // 지도 리모컨 맨 아래에 더하는 단추: 지도 바꾸기, 크게 보기 ↔ 원래 크기로(지도 고정 · 전체 보기는 지도가 그린다)
     const remoteBottom = (
       <>
         <span className={remote.ctlSep} aria-hidden="true" />
@@ -728,14 +730,15 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
           aria-label={mapMode === 'street' ? '지도: 거리 지도. 누르면 행정경계' : '지도: 행정경계. 누르면 거리 지도'}>
           <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-layers" /></svg>
         </button>
-        <button className={`${remote.ctl} ${large ? remote.ctlOn : ''}`} onClick={() => setMapLarge((v) => !v)}
-          title={large ? '작게 보기' : '크게 보기'} aria-label={large ? '지도 작게 보기' : '지도 크게 보기'} aria-pressed={large}>
-          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-frame" /></svg>
+        <button className={remote.ctl} onClick={large ? mapFull.close : mapFull.open}
+          title={large ? '원래 크기로' : '크게 보기'} aria-label={large ? '지도 원래 크기로' : '지도 크게 보기(화면 가득)'}>
+          <svg className="ico" aria-hidden="true"><use href={large ? '/icons.svg#i-unframe' : '/icons.svg#i-frame'} /></svg>
         </button>
       </>
     );
     return (
-      <div className={styles.mapCard}>
+      <div ref={mapFull.ref} className={`${styles.mapCard} ${large ? styles.mapFull : ''}`}
+        role={large ? 'dialog' : undefined} aria-modal={large || undefined} aria-label={large ? '지도 크게 보기' : undefined}>
         {/* 지도 위 줄: 왼쪽 기간(또는 고른 일정의 날짜 · 이름), 오른쪽 ◀ ▶ */}
         <div className={styles.mapBar}>
           <PrismText
@@ -754,6 +757,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
             </button>
           </div>
         </div>
+        <div className={styles.mapBody}>
         {mapMode === 'street' ? (
           <PlanMap
             entries={mapEntries}
@@ -798,7 +802,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
             {jpPrefs.length > 0 && <p className={styles.mapNote}>일본 경계 <span lang="ja">{JAPAN_GEO_CREDIT}</span></p>}
           </div>
         )}
-        {prefetchHere && prefetch && <PrefetchNow state={prefetch.state} progress={prefetch.progress} />}
+        </div>
+        {!large && prefetchHere && prefetch && <PrefetchNow state={prefetch.state} progress={prefetch.progress} />}
       </div>
     );
   };
@@ -1028,7 +1033,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
         />
       )}
 
-      {mapCard(mapLarge)}
+      <MapFullscreenHost full={mapFull.full}>{mapCard(mapFull.full)}</MapFullscreenHost>
 
       {editMode && (
         <div className={styles.dangerZone}>
