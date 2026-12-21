@@ -23,9 +23,9 @@
 .nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; width: 1%; }
 .where { color: var(--muted); }
 
-/* 좁은 화면(960px 이하)은 플랜마다 상자를 두지 않고 줄 사이 선으로 가른다(WebApp narrow-no-box).
+/* 모바일(600px 이하)은 플랜마다 상자를 두지 않고 줄 사이 선으로 가른다(WebApp narrow-no-box).
    펼친 플랜의 머리줄(가라앉은 면)은 그대로 */
-@media (max-width: 960px) {
+@media (max-width: 600px) {
   .groups { gap: 0; border-top: 1px solid var(--line); }
   .group { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
   .toggle { padding-left: 4px; }

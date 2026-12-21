@@ -9,7 +9,8 @@ import { ShareSheet, type ShareLinkProps } from './ShareSheet';
 
 interface Props {
   title: string;
-  onMenu: () => void;
+  /** 주면(모바일에서만, Plans 계열 「칸마다」) 오른쪽 끝에 메뉴 아이콘: 오른쪽 서랍을 연다 */
+  onMenu?: () => void;
   theme: Theme;
   onTheme: (t: Theme) => void;
   /** 현재 화면 설정 맨 아래 「설정 페이지로 →」 */
@@ -43,8 +44,8 @@ function Toast({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
       onToast((text) => {
         const r = anchor.current?.getBoundingClientRect();
         const vw = document.documentElement.clientWidth;
-        // 헤더 아이콘 줄의 오른쪽 끝(헤더 오른쪽 안쪽 여백 12px)에 맞춘다
-        setShown({ text, top: (r?.bottom ?? 48) + 6, right: vw - (r?.right ?? vw) + 12 });
+        // 헤더 아이콘 줄의 오른쪽 끝(헤더 오른쪽 안쪽 여백 8px, shell.css)에 맞춘다
+        setShown({ text, top: (r?.bottom ?? 48) + 6, right: vw - (r?.right ?? vw) + 8 });
       }),
     [anchor],
   );
@@ -75,7 +76,8 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
   };
 
   return (
-    <header ref={headerRef} className={styles.header}>
+    // 헤더 틀은 공유 파일 shell.css(cg-header · cg-header-end · cg-icon-btn). 제목은 좁은 폰에서도 보이게 이 앱의 .title(cg-title은 559px 이하에서 숨김)
+    <header ref={headerRef} className="cg-header">
       <div className={styles.left}>
         {onHome && (
           <button className={styles.homeBtn} title="전체 일정 보기" aria-label="전체 일정 보기" onClick={onHome}>
@@ -84,10 +86,10 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
         )}
         <span className={styles.title} title={title}>{title}</span>
       </div>
-      <div className={styles.right}>
+      <div className="cg-header-end">
         {mapPin && (
           <button
-            className={`${styles.iconBtn} ${mapPin.on ? styles.iconOn : ''}`}
+            className="cg-icon-btn"
             title={mapPin.on ? '지도 붙이기 해제' : '지도 붙이기'}
             aria-label="지도 붙이기"
             aria-pressed={mapPin.on}
@@ -98,7 +100,7 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
         )}
         {onEdit && (
           <button
-            className={`${styles.iconBtn} ${editActive ? styles.iconOn : ''}`}
+            className="cg-icon-btn"
             title={editActive ? '편집 끝내기' : '편집'}
             aria-label={editActive ? '편집 끝내기' : '편집'}
             aria-pressed={!!editActive}
@@ -107,11 +109,11 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
             <Icon name="edit" />
           </button>
         )}
-        <button className={`${styles.iconBtn} ${shareOpen ? styles.iconOn : ''}`} title="공유" aria-label="공유" aria-expanded={shareOpen} onClick={() => setShareOpen((v) => !v)}>
+        <button className={`cg-icon-btn ${shareOpen ? styles.iconOn : ''}`} title="공유" aria-label="공유" aria-expanded={shareOpen} onClick={() => setShareOpen((v) => !v)}>
           <Icon name="share" />
         </button>
         <button
-          className={`${styles.iconBtn} ${settingsOpen ? styles.iconOn : ''}`}
+          className={`cg-icon-btn ${settingsOpen ? styles.iconOn : ''}`}
           title="설정"
           aria-label="설정"
           aria-expanded={settingsOpen}
@@ -119,9 +121,11 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
         >
           <Icon name="gear" />
         </button>
-        <button className={styles.iconBtn} title="메뉴" aria-label="메뉴" onClick={onMenu}>
-          <Icon name="menu" />
-        </button>
+        {onMenu && (
+          <button className="cg-icon-btn" title="메뉴" aria-label="메뉴" onClick={onMenu}>
+            <Icon name="menu" />
+          </button>
+        )}
       </div>
 
       <QuickSettings

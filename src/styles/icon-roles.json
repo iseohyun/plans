@@ -1,0 +1,33 @@
+{
+  "$comment": "Common GUI 역할 → 아이콘 · v0.7.0. 같은 기능(역할)은 어느 앱 · 계열에서나 같은 아이콘을 쓴다. 계열은 역할을 더할 수만 있고 바꿀 수 없다. 뜻은 rules/icons.md 「역할 아이콘」. icon은 icons.svg의 symbol id, lucide는 Lucide를 쓰는 앱의 이름.",
+  "version": "v0.7.0",
+  "roles": {
+    "menu":      { "name": "메뉴",           "icon": "i-menu",    "lucide": "menu" },
+    "toc":       { "name": "목차 · 리스트",   "icon": "i-list",    "lucide": "list" },
+    "filter":    { "name": "필터",           "icon": "i-filter",  "lucide": "filter" },
+    "share":     { "name": "공유",           "icon": "i-share",   "lucide": "share-2" },
+    "settings":  { "name": "설정",           "icon": "i-gear",    "lucide": "settings", "note": "화면별 설정 · 전체 설정 페이지 모두 톱니" },
+    "info":      { "name": "문서 정보",       "icon": "i-info",    "lucide": "info" },
+    "login":     { "name": "로그인 · 계정",   "icon": "i-user",    "lucide": "user", "note": "로그인 전에는 사람 아이콘, 로그인 뒤에는 이름 첫 글자" },
+    "search":    { "name": "검색",           "icon": "i-search",  "lucide": "search" },
+    "close":     { "name": "닫기 · 지우기",   "icon": "i-x",       "lucide": "x" },
+    "back":      { "name": "뒤로 가기",       "icon": "i-back",    "lucide": "arrow-left" },
+    "forward":   { "name": "앞으로 가기",     "icon": "i-arrow",   "lucide": "arrow-right" },
+    "reset":     { "name": "되돌리기",        "icon": "i-reset",   "lucide": "rotate-ccw" },
+    "copy":      { "name": "클립보드에 복사", "icon": "i-copy",    "lucide": "copy" },
+    "calendar":  { "name": "달력 보기",       "icon": "i-cal",     "lucide": "calendar" },
+    "table":     { "name": "표 보기",         "icon": "i-table",   "lucide": "table" },
+    "cards":     { "name": "카드 보기",       "icon": "i-grid",    "lucide": "layout-grid" },
+    "map":       { "name": "지도",           "icon": "i-map",     "lucide": "map", "note": "지도 고정(지도와 목록이 쌓였을 때)도 이 아이콘" },
+    "region":    { "name": "행정구역",        "icon": "i-layers",  "lucide": "layers" },
+    "place":     { "name": "위치",           "icon": "i-pin",     "lucide": "map-pin" },
+    "fullscreen":{ "name": "전체 화면",       "icon": "i-frame",   "lucide": "maximize" },
+    "play":      { "name": "재생",           "icon": "i-play",    "lucide": "play" },
+    "stop":      { "name": "정지",           "icon": "i-stop",    "lucide": "square" },
+    "captions":  { "name": "자막",           "icon": "i-cc",      "lucide": "captions" }
+  },
+  "retired": {
+    "i-login":   "로그인 역할은 i-user(사람)로. 그림은 icons.svg에 남겨 두지만 로그인 단추에 쓰지 않는다",
+    "i-sliders": "설정 역할은 i-gear(톱니)로. 그림은 남겨 두지만 설정 단추에 쓰지 않는다"
+  }
+}

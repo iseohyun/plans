@@ -84,7 +84,7 @@
 }
 .linkBtn:hover { color: var(--fg); }
 
-@media (max-width: 560px) {
+@media (max-width: 600px) {
   .form { grid-template-columns: minmax(0, 1fr); }
 }
 /* 재생 버튼의 빠르기 글(x2 · x4) */
@@ -135,8 +135,8 @@
 .nearOk { color: var(--muted); }
 .nearNo { color: var(--danger, #b3261e); }
 .nearNote { margin: 0; font-size: 0.78rem; color: var(--muted); }
-/* 좁은 화면(960px 이하)은 고치는 상자 안에 상자를 겹치지 않는다(WebApp narrow-no-box): 위아래 점선만 */
-@media (max-width: 960px) {
+/* 모바일(600px 이하)은 고치는 상자 안에 상자를 겹치지 않는다(WebApp narrow-no-box): 위아래 점선만 */
+@media (max-width: 600px) {
   .nearBox { padding: 8px 0; border-width: 1px 0; border-style: dashed; border-radius: 0; background: none; }
 }
 .mapBar > :first-child { flex: 1; min-width: 0; }

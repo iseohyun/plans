@@ -9,7 +9,6 @@ export type SidePage = 'login' | 'about' | 'settings';
 
 interface Props {
   panelOpen: boolean;
-  drawerOpen: boolean;
   /** 로그인 전이면 null */
   plans: Plan[] | null;
   /** 지금 보고 있는 플랜 */
@@ -37,7 +36,8 @@ function yyMm(date: string) {
 }
 
 /**
- * 오른쪽 사이드바. Common GUI의 레일 + 패널을 좌우로 뒤집어 오른쪽에 둔다.
+ * 오른쪽 사이드바(Plans 계열 「화면 틀」). Common GUI의 레일 + 패널을 좌우로 뒤집어 오른쪽에 둔다.
+ * 칸마다(세 칸 축): 전체는 패널이 본문을 밀고, 반쪽은 본문 위에 덮어 열리고, 모바일은 레일과 함께 오른쪽 서랍.
  * 패널은 「리스트 보기」 하나: 플랜을 시작 날짜의 역순으로(날짜가 없는 새 플랜이 맨 위).
  */
 export function RightSidebar(p: Props) {
@@ -56,26 +56,96 @@ export function RightSidebar(p: Props) {
 
   return (
     <>
-      {p.drawerOpen && <div className={styles.backdrop} onClick={p.onCloseDrawer} />}
-      <aside className={`${styles.sidebar} ${p.drawerOpen ? styles.drawerOpen : ''}`} aria-label="리스트 보기">
-        <section className={`${styles.panel} ${p.panelOpen ? styles.panelOpen : ''}`}>
-          <div className={styles.panelHead}>
+      {/* 화면 틀은 공유 파일 shell.css(cg-). 레일을 먼저 두면 data-side="right"가 뒤집어 패널 · 레일 차례로 오른쪽에 놓는다 */}
+      <aside className="cg-sidebar" aria-label="리스트 보기">
+        <nav className="cg-rail">
+          <div className="cg-rail-group">
+            <button className="cg-rail-btn" title="리스트 보기" aria-label="리스트 보기" aria-pressed={p.panelOpen} onClick={p.onTogglePanel}>
+              <Icon name="list" size={24} />
+            </button>
+            {/* 플랜 화면: 계획만 깔끔하게 · 실제 동선으로 본 결과 */}
+            {p.planView && (
+              <>
+                <span className={styles.railSep} aria-hidden="true" />
+                <button
+                  className="cg-rail-btn"
+                  title="계획 보기"
+                  aria-label="계획 보기"
+                  aria-pressed={p.planView === 'plan'}
+                  onClick={() => p.onPlanView('plan')}
+                >
+                  <Icon name="cal" size={24} />
+                </button>
+                <button
+                  className={`cg-rail-btn ${styles.railBtn}`}
+                  title={p.hasActual ? '실제 보기(위치 기록)' : '실제 보기: 편집 모드에서 「+ 실제 동선」으로 위치 기록 파일을 넣으면 쓸 수 있습니다'}
+                  aria-label="실제 보기"
+                  aria-pressed={p.planView === 'actual'}
+                  disabled={!p.hasActual}
+                  onClick={() => p.onPlanView('actual')}
+                >
+                  <Icon name="steps" size={24} />
+                </button>
+              </>
+            )}
+          </div>
+          <div className="cg-rail-group">
+            {/* 로그인 · 계정(WebApp 역할 아이콘): 로그인 전에는 사람, 로그인 뒤에는 이름 첫 글자 */}
+            <button
+              className="cg-rail-btn"
+              title={p.userInitial ? '계정' : '로그인'}
+              aria-label={p.userInitial ? '계정' : '로그인'}
+              aria-pressed={p.page === 'login'}
+              onClick={() => p.onPage('login')}
+            >
+              {p.userInitial ? <span className={styles.initial}>{p.userInitial}</span> : <Icon name="user" size={24} />}
+            </button>
+            {/* 설정 페이지(지도 앱 · 글자 크기 · 메모 진하기 등): 헤더의 현재 화면 설정과 같은 톱니(WebApp 역할 아이콘) */}
+            <button
+              className="cg-rail-btn"
+              title="설정"
+              aria-label="설정 페이지"
+              aria-pressed={p.page === 'settings'}
+              onClick={() => p.onPage('settings')}
+            >
+              <Icon name="gear" size={24} />
+            </button>
+            <button
+              className="cg-rail-btn"
+              title="문서 정보"
+              aria-label="문서 정보"
+              aria-pressed={p.page === 'about'}
+              onClick={() => p.onPage('about')}
+            >
+              <Icon name="info" size={24} />
+            </button>
+            {/* 앱 설치(manifest): 맨 아래. 설치했거나 설치한 앱으로 열렸으면 숨긴다 */}
+            {!app.installed && (
+              <button className="cg-rail-btn" title="앱 설치" aria-label="앱 설치" onClick={onInstall}>
+                <Icon name="install" size={24} />
+              </button>
+            )}
+          </div>
+        </nav>
+        <section className="cg-panel">
+          <div className="cg-panel-head">
             <strong>리스트 보기</strong>
             {/* 새 플랜 만들기: 헤더에서 옮겨 옴(사용자 결정, 2026-12-11) */}
             <button
-              className={`${styles.iconBtn} ${styles.headPlus} ${p.newPlanActive ? styles.iconOn : ''}`}
+              className={`cg-icon-btn ${styles.headPlus}`}
               aria-label="새 플랜 만들기"
               title="새 플랜 만들기"
               aria-current={p.newPlanActive ? 'page' : undefined}
+              aria-pressed={p.newPlanActive}
               onClick={p.onNewPlan}
             >
               <Icon name="plus" />
             </button>
-            <button className={styles.iconBtn} aria-label="패널 닫기" title="패널 닫기" onClick={p.onClosePanel}>
+            <button className={`cg-icon-btn ${styles.closeBtn}`} aria-label="패널 닫기" title="패널 닫기" onClick={p.onClosePanel}>
               <Icon name="x" />
             </button>
           </div>
-          <div className={styles.panelBody}>
+          <div className="cg-panel-body">
             {!p.plans ? (
               <p className={styles.hint}>로그인하면 플랜 목록이 나옵니다.</p>
             ) : list.length === 0 ? (
@@ -101,79 +171,10 @@ export function RightSidebar(p: Props) {
               </ul>
             )}
           </div>
-          <div className={styles.panelFoot}>{APP_VERSION_DISPLAY}</div>
+          <div className="cg-panel-foot">{APP_VERSION_DISPLAY}</div>
         </section>
-        <nav className={styles.rail}>
-          <div className={styles.railGroup}>
-            <button
-              className={`${styles.railBtn} ${p.panelOpen ? styles.railOn : ''}`}
-              title="리스트 보기"
-              aria-label="리스트 보기"
-              onClick={p.onTogglePanel}
-            >
-              <Icon name="list" size={24} />
-            </button>
-            {/* 플랜 화면: 계획만 깔끔하게 · 실제 동선으로 본 결과 */}
-            {p.planView && (
-              <>
-                <span className={styles.railSep} aria-hidden="true" />
-                <button
-                  className={`${styles.railBtn} ${p.planView === 'plan' ? styles.railOn : ''}`}
-                  title="계획 보기"
-                  aria-label="계획 보기"
-                  aria-pressed={p.planView === 'plan'}
-                  onClick={() => p.onPlanView('plan')}
-                >
-                  <Icon name="cal" size={24} />
-                </button>
-                <button
-                  className={`${styles.railBtn} ${p.planView === 'actual' ? styles.railOn : ''}`}
-                  title={p.hasActual ? '실제 보기(위치 기록)' : '실제 보기: 편집 모드에서 「+ 실제 동선」으로 위치 기록 파일을 넣으면 쓸 수 있습니다'}
-                  aria-label="실제 보기"
-                  aria-pressed={p.planView === 'actual'}
-                  disabled={!p.hasActual}
-                  onClick={() => p.onPlanView('actual')}
-                >
-                  <Icon name="steps" size={24} />
-                </button>
-              </>
-            )}
-          </div>
-          <div className={styles.railGroup}>
-            <button
-              className={`${styles.railBtn} ${p.page === 'login' ? styles.railOn : ''}`}
-              title={p.userInitial ? '계정' : '로그인'}
-              aria-label={p.userInitial ? '계정' : '로그인'}
-              onClick={() => p.onPage('login')}
-            >
-              {p.userInitial ? <span className={styles.initial}>{p.userInitial}</span> : <Icon name="login" size={24} />}
-            </button>
-            {/* 설정 페이지: 지도 앱 · 글자 크기 · 메모 진하기 등 */}
-            <button
-              className={`${styles.railBtn} ${p.page === 'settings' ? styles.railOn : ''}`}
-              title="설정"
-              aria-label="설정 페이지"
-              onClick={() => p.onPage('settings')}
-            >
-              <Icon name="sliders" size={24} />
-            </button>
-            <button
-              className={`${styles.railBtn} ${p.page === 'about' ? styles.railOn : ''}`}
-              title="문서 정보"
-              aria-label="문서 정보"
-              onClick={() => p.onPage('about')}
-            >
-              <Icon name="info" size={24} />
-            </button>
-            {/* 앱 설치(manifest): 맨 아래. 설치했거나 설치한 앱으로 열렸으면 숨긴다 */}
-            {!app.installed && (
-              <button className={styles.railBtn} title="앱 설치" aria-label="앱 설치" onClick={onInstall}>
-                <Icon name="install" size={24} />
-              </button>
-            )}
-          </div>
-        </nav>
       </aside>
+      <div className="cg-backdrop" onClick={p.onCloseDrawer} />
     </>
   );
 }

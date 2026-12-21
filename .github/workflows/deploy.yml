@@ -25,6 +25,11 @@ jobs:
           cache: npm
       - uses: actions/configure-pages@v5
       - run: npm ci
+      # WebApp Common GUI 적합성 검사(check-app): 공개된 표준과 견주어 오류(「적용」으로 정한 항목을 어김)면 배포하지 않는다
+      - name: Common GUI check
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/check-app.mjs" https://iseohyun.com/sh-standard/webapp-common-gui/check-app.mjs
+          node "$RUNNER_TEMP/check-app.mjs" . --base https://iseohyun.com/sh-standard/webapp-common-gui/
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

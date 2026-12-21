@@ -1,7 +1,7 @@
 /* 가져온 플랜의 출처 줄 · 고르기 · 기록 서랍, 가져오기 미리 보기 */
 .bar { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken); font-size: 0.85rem; }
-/* 좁은 화면(960px 이하)은 출처 줄을 상자로 감싸지 않고 위아래 선만(WebApp narrow-no-box) */
-@media (max-width: 960px) {
+/* 모바일(600px 이하)은 출처 줄을 상자로 감싸지 않고 위아래 선만(WebApp narrow-no-box) */
+@media (max-width: 600px) {
   .bar { padding: 8px 0; border-width: 1px 0; border-radius: 0; background: none; }
 }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

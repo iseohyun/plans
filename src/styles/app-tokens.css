@@ -1,0 +1,18 @@
+/* plans 앱 토큰. 공유 파일 tokens.css(WebApp Common GUI 원본, 고치지 않음) 다음에 불러와 이 앱의 값만 덮는다.
+   - 강조색: 중립 테마(밝게 · 어둡게 · 스톤 · 네이비)의 테마 강조색을 이 앱의 초록으로. 색 테마 · 고대비 · 사용자는 표준 값 그대로
+   - 위험색(--danger · --on-danger): 되돌릴 수 없는 일(플랜 삭제) 단추와 「!」. 늘 빨강 계열
+   - 글꼴: 일본 일정의 일본 한자(数 · 内 · 区 …)는 맑은 고딕에 없어 일본어 글꼴을 뒤에 둔다(Noto Sans JP는 services/fonts.ts가 필요할 때만 붙임)
+   강조색(--accent)은 테마 강조색을 따르고, 설정에서 다른 색을 고르면 applyLook이 :root의 style에 바로 넣는다. */
+:root {
+  --accent-theme: #2f7d5b; --accent: var(--accent-theme);
+  --danger: #d32f2f; --on-danger: #fff;
+  --font-body: 'IBM Plex Sans KR', 'Malgun Gothic', '맑은 고딕', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-skin]) { --accent-theme: #5fc496; }
+}
+:root[data-theme="dark"]:not([data-skin]), :root[data-skin="dark"], :root[data-skin="navy"] { --accent-theme: #5fc496; }
+:root[data-skin="gray"] { --accent-theme: #2b2b2b; }
+/* 고대비는 밝은 빨강에 검정 글자(9.2:1). 색이 있는 밝은 테마는 옅은 바탕에서 글자로도 4.5:1이 되게 조금 진하게(흰 글자와도 6:1 이상) */
+:root[data-skin="contrast"] { --danger: #ff8a80; --on-danger: #000; }
+:root:is([data-skin="brown"], [data-skin="gold"], [data-skin="purple"], [data-skin="ivory"], [data-skin="pink"]) { --danger: #b22424; }

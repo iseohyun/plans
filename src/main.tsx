@@ -1,9 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+// WebApp Common GUI 공유 파일(tokens · shell · theme-icon): 표준 원본을 고치지 않고 그대로 복사해 둔다(manifest.json의 hash로 확인).
+// 이 앱의 값은 그다음 app-tokens.css · base.css · *.module.css에서 덮는다
 import './styles/tokens.css';
-import './styles/base.css';
-// WebApp Common GUI 공유 파일(theme-icon): 홈페이지 저장소의 원본을 고치지 않고 그대로 복사해 둔다
+import './styles/shell.css';
 import './styles/theme-icon.css';
+import './styles/app-tokens.css';
+import './styles/base.css';
 import App from './App';
 
 createRoot(document.getElementById('root')!).render(
