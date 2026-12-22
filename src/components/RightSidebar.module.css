@@ -1,9 +1,19 @@
-/* 오른쪽 사이드바: 레일 · 패널 · 서랍 · 덮개의 모양과 세 칸 축은 공유 파일 shell.css(cg-)가 그린다. 여기는 이 앱이 더하는 것만 */
+/* 사이드바: 레일 · 패널 · 서랍 · 덮개 · 리사이저의 뼈대는 공유 파일 shell.css(cg-)가 그린다. 여기는 이 앱이 더하는 것만 */
+/* 레일 맨 위 앱 대표 아이콘(홈 이동) */
+.homeLogo { width: 26px; height: 26px; border-radius: 6px; display: block; }
 /* 실제 보기: 위치 기록이 없으면 누를 수 없음 */
 .railBtn:disabled { opacity: 0.35; cursor: default; background: transparent; }
 /* 리스트 보기와 계획 · 실제 보기 사이 가는 금 */
 .railSep { width: 24px; height: 1px; background: var(--line); align-self: center; margin: 2px 0; }
-.initial { font-weight: 700; font-size: 1rem; }
+/* 로그인 후 레일 아이콘: 썸네일 또는 i-user 하이라이트 + 우하단 플랫폼 배지 */
+.avatar { width: 28px; height: 28px; border-radius: var(--r-pill); object-fit: cover; display: block; border: 1px solid var(--line); }
+.userWrap { position: relative; display: grid; place-items: center; width: 28px; height: 28px; }
+.userAuthed { color: var(--accent); }
+.providerBadge {
+  position: absolute; right: -3px; bottom: -3px; width: 14px; height: 14px; border-radius: var(--r-pill);
+  background: var(--fg); color: var(--bg); border: 1.5px solid var(--sunken);
+  display: grid; place-items: center; font-size: 9px; font-weight: 800; line-height: 1;
+}
 /* 리스트 보기 머리: 이름 · (오른쪽 정렬) + · 닫기 */
 .headPlus { margin-left: auto; }
 .list { list-style: none; margin: 0; padding: 0; }
@@ -16,7 +26,48 @@
 .itemOn { background: var(--active); font-weight: 700; }
 /* 플랜 이름은 한 줄, 넘치면 말줄임. 날짜(YY/MM)는 오른쪽에 붙여 줄지 않게 */
 .itemName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linkOk { flex: none; display: inline-flex; color: var(--muted); }
+.linkUpdate { flex: none; display: inline-flex; color: var(--accent); }
+.linkBroken { flex: none; display: inline-flex; color: var(--alert); }
 .count { flex: none; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hint { font-size: 0.8rem; color: var(--muted); padding: 8px 12px; margin: 0; }
-/* 모바일(BP.phone) 서랍에서는 패널을 닫지 않는다(서랍째 닫음): 닫기 자리만 남긴다 */
-@media (max-width: 600px) { .closeBtn { visibility: hidden; } }
+/* 정보 서랍 · 로그인 패널 내부 */
+.infoList { list-style: none; margin: 0; padding: 4px 0; display: grid; gap: 2px; }
+.infoGroup { padding: 8px 12px 4px; font-size: 0.74rem; font-weight: 700; color: var(--muted); }
+.infoSub { padding-left: 22px; }
+.panelHr { border: 0; border-top: 1px solid var(--line); margin: 12px 4px; }
+.loginPane { display: grid; gap: 10px; padding: 8px 6px; }
+.loginUser { display: flex; align-items: center; gap: 10px; padding: 4px 6px; }
+.loginMeta { min-width: 0; display: grid; gap: 2px; }
+.loginName { font-size: 0.9rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loginEmail { font-size: 0.78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loginBtn {
+  width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); color: var(--fg); font-size: 0.86rem; font-weight: 700; text-align: center;
+  text-decoration: none; display: block;
+}
+.loginBtn:hover { background: var(--active); }
+.loginBtnPrimary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.loginBtnPrimary:hover { opacity: 0.9; background: var(--fg); }
+.loginErr { margin: 0; padding: 0 4px; font-size: 0.8rem; color: var(--danger); }
+/* 패널 하단 버전 버튼 (클릭 시 최신 버전 수동 확인) */
+.footBtn {
+  width: 100%; padding: 0; border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.footBtn:hover { color: var(--fg); }
+.footStatus { margin-top: 6px; font-size: 0.74rem; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; white-space: normal; }
+.footNewer { color: var(--accent); font-weight: 700; }
+.footReload {
+  padding: 2px 8px; border: 0; border-radius: var(--r-sm); background: var(--fg); color: var(--bg);
+  font-size: 0.72rem; font-weight: 700; cursor: pointer;
+}
+/* 리사이저 드래그 중에는 폭 transition을 꺼서 즉시 따라오게 */
+.panelResizing { transition: none; }
+/* 모바일(BP.phone) 서랍에서는 패널을 닫지 않는다(서랍째 닫음): 닫기 자리만 남긴다.
+   데스크톱에서 패널 폭(--panel-w)을 크게 늘렸더라도 모바일 화면을 넘치지 않게 제한 */
+@media (max-width: 600px) {
+  .closeBtn { visibility: hidden; }
+  .panelBox { max-width: calc(100vw - var(--rail-w) - 12px); }
+  .panelBodyBox { min-width: 0; }
+}

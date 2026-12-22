@@ -3,6 +3,7 @@ import { nightsOf, type Stay } from '../types/plan';
 import { platformUrl, safeUrl } from '../constants/platforms';
 import { openInMap } from '../services/mapApp';
 import { BottomSheet } from './BottomSheet';
+import { AssetImg } from './AssetImg';
 import { dayLabel } from './planFocus';
 import styles from './StayView.module.css';
 
@@ -109,7 +110,7 @@ export function StayView({ stay, onClose, onEdit, overseas }: { stay: Stay; onCl
     >
       {/* 먼저 볼 네 칸은 비어 있어도 자리를 둔다 */}
       <dl className={styles.kv}>{main.map(row)}</dl>
-      {showCapture && s.capture && <img className={styles.capture} src={s.capture} alt="예약 화면 캡처" />}
+      {showCapture && s.capture && <AssetImg className={styles.capture} src={s.capture} alt="예약 화면 캡처" />}
     </BottomSheet>
   );
 }

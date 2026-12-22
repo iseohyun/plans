@@ -9,7 +9,7 @@ import { ShareSheet, type ShareLinkProps } from './ShareSheet';
 
 interface Props {
   title: string;
-  /** 주면(모바일에서만, Plans 계열 「칸마다」) 오른쪽 끝에 메뉴 아이콘: 오른쪽 서랍을 연다 */
+  /** 모바일(600px 이하)에서 서랍을 여는 메뉴 아이콘(.cg-menu-btn). shell.css가 601px 이상에서 숨기고 data-side="right"일 때 오른쪽 끝으로 옮긴다 */
   onMenu?: () => void;
   theme: Theme;
   onTheme: (t: Theme) => void;
@@ -22,6 +22,8 @@ interface Props {
   editActive?: boolean;
   /** 주면(플랜 화면) 제목 왼쪽에 앱 아이콘을 두고, 누르면 전체 일정(home)으로 간다 */
   onHome?: () => void;
+  /** 페이지 공유 아이콘 노출 여부(기본 숨김, Common GUI share-opt-in) */
+  showShare?: boolean;
   /** 주면(내 플랜 화면) 공유 서랍에서 그 플랜의 기간 제한 링크를 만들고 끊는다 */
   shareLink?: ShareLinkProps;
   /**
@@ -29,13 +31,15 @@ interface Props {
    * 켜지면 채운 모양(WebApp 「지도」 「지도 고정」)
    */
   mapPin?: { on: boolean; onToggle: () => void };
+  /** 전체 설정 화면일 때 true: 상단 설정 아이콘(i-gear)을 생략한다 */
+  hideSettingsIcon?: boolean;
+  /** 전체 설정 화면에서 이전 화면이 세팅이 아닐 때 상단 설정 아이콘 자리에 유턴 되돌아가기 아이콘(i-undo)을 표시한다 */
+  onSettingsBack?: () => void;
 }
 
 /**
  * 토스트(WebApp 「화면」 「토스트」): 헤더 오른쪽 끝 바로 아래(6px)에 한 줄, 1.6초. 새 글이 오면 바꿔 쓰고 시간을 다시 잰다.
- * 현재 화면 설정 판 · 서랍보다 위에 떠야 해서 body에 그리고, 자리는 띄울 때 헤더의 끝에서 잰다
- * (넓은 화면에서는 오른쪽 사이드바가 헤더 옆에 있어 화면 끝이 헤더 끝이 아니다).
- * 읽어 주기 자리(role="status")는 늘 두고 글만 넣었다 뺀다.
+ * 현재 화면 설정 판 · 서랍보다 위에 떠야 해서 body에 그리고, 자리는 띄울 때 헤더의 끝에서 잰다.
  */
 function Toast({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
   const [shown, setShown] = useState<{ text: string; top: number; right: number } | null>(null);
@@ -44,7 +48,6 @@ function Toast({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
       onToast((text) => {
         const r = anchor.current?.getBoundingClientRect();
         const vw = document.documentElement.clientWidth;
-        // 헤더 아이콘 줄의 오른쪽 끝(헤더 오른쪽 안쪽 여백 8px, shell.css)에 맞춘다
         setShown({ text, top: (r?.bottom ?? 48) + 6, right: vw - (r?.right ?? vw) + 8 });
       }),
     [anchor],
@@ -62,7 +65,22 @@ function Toast({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
   );
 }
 
-export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, screenSettings, onEdit, editActive, onHome, shareLink, mapPin }: Props) {
+export function HeaderBar({
+  title,
+  onMenu,
+  theme,
+  onTheme,
+  onSettingsPage,
+  screenSettings,
+  onEdit,
+  editActive,
+  onHome,
+  showShare = false,
+  shareLink,
+  mapPin,
+  hideSettingsIcon = false,
+  onSettingsBack,
+}: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const headerRef = useRef<HTMLElement | null>(null);
@@ -75,9 +93,30 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
     showToast(msg);
   };
 
+  useEffect(() => {
+    if (hideSettingsIcon) setSettingsOpen(false);
+  }, [hideSettingsIcon]);
+  useEffect(() => {
+    if (!showShare) setShareOpen(false);
+  }, [showShare]);
+
   return (
-    // 헤더 틀은 공유 파일 shell.css(cg-header · cg-header-end · cg-icon-btn). 제목은 좁은 폰에서도 보이게 이 앱의 .title(cg-title은 559px 이하에서 숨김)
     <header ref={headerRef} className="cg-header">
+      {/* 햄버거 메뉴 아이콘: shell.css의 .cg-menu-btn이 601px 이상 숨김 + data-side="right"일 때 오른쪽 끝(order: 10) 이동을 처리 */}
+      {onMenu && (
+        <button
+          className={`cg-icon-btn cg-menu-btn ${styles.menuBtn}`}
+          title="메뉴"
+          aria-label="메뉴"
+          onClick={() => {
+            setSettingsOpen(false);
+            setShareOpen(false);
+            onMenu();
+          }}
+        >
+          <Icon name="menu" />
+        </button>
+      )}
       <div className={styles.left}>
         {onHome && (
           <button className={styles.homeBtn} title="전체 일정 보기" aria-label="전체 일정 보기" onClick={onHome}>
@@ -109,38 +148,56 @@ export function HeaderBar({ title, onMenu, theme, onTheme, onSettingsPage, scree
             <Icon name="edit" />
           </button>
         )}
-        <button className={`cg-icon-btn ${shareOpen ? styles.iconOn : ''}`} title="공유" aria-label="공유" aria-expanded={shareOpen} onClick={() => setShareOpen((v) => !v)}>
-          <Icon name="share" />
-        </button>
-        <button
-          className={`cg-icon-btn ${settingsOpen ? styles.iconOn : ''}`}
-          title="설정"
-          aria-label="설정"
-          aria-expanded={settingsOpen}
-          onClick={() => setSettingsOpen((v) => !v)}
-        >
-          <Icon name="gear" />
-        </button>
-        {onMenu && (
-          <button className="cg-icon-btn" title="메뉴" aria-label="메뉴" onClick={onMenu}>
-            <Icon name="menu" />
+        {showShare && (
+          <button
+            className={`cg-icon-btn ${shareOpen ? styles.iconOn : ''}`}
+            title="공유"
+            aria-label="공유"
+            aria-expanded={shareOpen}
+            onClick={() => setShareOpen((v) => !v)}
+          >
+            <Icon name="share" />
+          </button>
+        )}
+        {hideSettingsIcon ? (
+          onSettingsBack && (
+            <button
+              className={`cg-icon-btn ${styles.backUndoBtn}`}
+              title="되돌아가기"
+              aria-label="되돌아가기"
+              onClick={onSettingsBack}
+            >
+              <Icon name="undo" />
+            </button>
+          )
+        ) : (
+          <button
+            className={`cg-icon-btn ${settingsOpen ? styles.iconOn : ''}`}
+            title="설정"
+            aria-label="설정"
+            aria-expanded={settingsOpen}
+            onClick={() => setSettingsOpen((v) => !v)}
+          >
+            <Icon name="gear" />
           </button>
         )}
       </div>
 
-      <QuickSettings
-        open={settingsOpen}
-        top={headerRef.current?.getBoundingClientRect().bottom ?? 48}
-        onClose={closeSettings}
-        theme={theme}
-        onTheme={onTheme}
-        screen={screenSettings}
-        onSettingsPage={() => {
-          setSettingsOpen(false);
-          onSettingsPage();
-        }}
-      />
-      {shareOpen && <ShareSheet title={title} onClose={closeShare} onDone={shareDone} link={shareLink} />}
+      {!hideSettingsIcon && (
+        <QuickSettings
+          open={settingsOpen}
+          top={headerRef.current?.getBoundingClientRect().bottom ?? 48}
+          onClose={closeSettings}
+          theme={theme}
+          onTheme={onTheme}
+          screen={screenSettings}
+          onSettingsPage={() => {
+            setSettingsOpen(false);
+            onSettingsPage();
+          }}
+        />
+      )}
+      {showShare && shareOpen && <ShareSheet title={title} onClose={closeShare} onDone={shareDone} link={shareLink} />}
       <Toast anchor={headerRef} />
     </header>
   );

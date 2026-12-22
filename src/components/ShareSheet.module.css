@@ -36,3 +36,19 @@
 }
 .small:hover { background: var(--active); }
 .danger { color: var(--alert); }
+.ownerTitle {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 0.92rem; font-weight: 700; color: var(--fg); margin: 0;
+}
+.ownerBtn {
+  border: 0; background: transparent; padding: 2px 4px; margin: -2px -4px; border-radius: var(--r-sm);
+  color: var(--fg); font: inherit; font-weight: 700; cursor: pointer; text-align: left;
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.ownerBtn:hover { background: var(--active); }
+.headActions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.modeNote { margin: 4px 0 0; font-size: 0.78rem; color: var(--muted); flex-basis: 100%; }
+.footerBtns {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin-top: 12px;
+}
+.footerBtns > button { justify-content: center; width: 100%; }

@@ -369,8 +369,8 @@ export function PlanTimeline({
       rows.push({ type: 'editor', e, top });
       top += editorH;
     }
-    // 연필을 누른 일정 아래: 편집 · 세부 · ↑ 위 메모 · ↓ 아래 메모
-    else if (!editable && menuId === e.id) {
+    // 편집 모드에서 연필을 누른 일정 아래: 편집 · 아이콘 · ↑ 위 메모 · ↓ 아래 메모
+    else if (editable && !readOnly && menuId === e.id) {
       rows.push({ type: 'menu', e, top });
       top += MENU_H;
     }
@@ -830,38 +830,38 @@ export function PlanTimeline({
                 aria-label={`${e.name}: 계획과 다름. 실제로 반영 또는 수정`} aria-expanded={decideId === e.id}
                 onClick={() => { setActEdit(null); setDecideId(decideId === e.id ? null : e.id); }}>!</button>
             )}
-            {isSel && editable && (
+            {/* 편집 모드에서만 각 일정 오른쪽에 편집(i-edit) · 지우기(i-x) 버튼 노출 */}
+            {editable && !readOnly && (
               <span className={styles.actions}>
-                {onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
+                {isSel && onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
                     onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>
                 )}
-                <button className={styles.linkBtn} onClick={() => onEdit(e)}>고치기</button>
+                <button
+                  className={`${styles.pen} ${menuId === e.id ? styles.penOn : ''}`}
+                  title="편집 · 아이콘 · 메모"
+                  aria-label={`${e.name} 편집`}
+                  aria-expanded={menuId === e.id}
+                  onClick={() => { setIconPick(false); setMenuId(menuId === e.id ? null : e.id); }}
+                >
+                  <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>
+                </button>
                 <button className={styles.del} title="지우기" aria-label={`${e.name} 지우기`} onClick={() => onRemove(e)}>
                   <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-x" /></svg>
                 </button>
               </span>
             )}
-            {/* 읽기 모드: 고른 줄 오른쪽에 연필. 누르면 「고치기 · 식사 넣기」(지우기는 편집 모드에서만) */}
+            {/* 읽기 모드: 각 일정 오른쪽에 편집 버튼은 노출하지 않고, 위치가 있을 때 지도 앱 열기(i-pin)만 표시 */}
             {isSel && !editable && (
               <span className={styles.actions}>
                 {onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
                     onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>
                 )}
-                {/* 위치가 있으면 지도 앱으로 열기(앱은 설정에서 고른다) */}
-                {menuId !== e.id && !e.transport && (hasPoint(e) || e.address) && (
+                {!e.transport && (hasPoint(e) || e.address) && (
                   <button className={styles.pen} title="지도 앱으로 열기" aria-label={`${e.place || e.name} 지도 앱으로 열기`}
                     onClick={() => openInMap({ name: e.place || e.name, lat: e.lat, lng: e.lng, address: e.address, overseas: e.scope ? e.scope === 'overseas' : !!abroad })}>
                     <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
-                  </button>
-                )}
-                {/* 연필: 누르면 아래에 단추 줄(편집 · 아이콘 · 위 메모 · 아래 메모), 다시 누르면 접힌다. 공유받은 플랜에는 없다 */}
-                {!readOnly && (
-                  <button className={`${styles.pen} ${menuId === e.id ? styles.penOn : ''}`} title="편집 · 아이콘 · 메모"
-                    aria-label={`${e.name} 편집 단추 ${menuId === e.id ? '접기' : '펼치기'}`} aria-expanded={menuId === e.id}
-                    onClick={() => { setIconPick(false); setMenuId(menuId === e.id ? null : e.id); }}>
-                    <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>
                   </button>
                 )}
               </span>

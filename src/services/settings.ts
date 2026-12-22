@@ -11,19 +11,48 @@ export type Theme = 'system' | 'light' | 'dark' | 'gray' | 'navy' | 'contrast' |
 export const THEME_IDS: Theme[] = ['system', 'light', 'dark', 'gray', 'navy', 'contrast', 'brown', 'gold', 'purple', 'ivory', 'pink', 'custom'];
 export type { CustomTheme };
 /** 위치를 누르면 열 지도 앱 */
-export type MapApp = 'naver' | 'kakao' | 'google';
-export const MAP_APPS: MapApp[] = ['naver', 'kakao', 'google'];
-/** 글자 크기 */
-export type TextSize = 'small' | 'normal' | 'large';
-export const TEXT_SIZES: TextSize[] = ['small', 'normal', 'large'];
-const TEXT_SCALE: Record<TextSize, number> = { small: 0.92, normal: 1, large: 1.12 };
+export type MapApp = 'naver' | 'kakao' | 'google' | 'apple';
+export const MAP_APPS: MapApp[] = ['naver', 'kakao', 'google', 'apple'];
+/** 글자 크기 배율 (70% ~ 160%, 10%p 단위 중첩) */
+export const FONT_SCALE_MIN = 0.7;
+export const FONT_SCALE_MAX = 1.6;
+export const FONT_SCALE_STEP = 0.1;
+export function stepScale(cur: number, delta: number): number {
+  const next = Math.round((cur + delta) * 10) / 10;
+  return Math.max(FONT_SCALE_MIN, Math.min(FONT_SCALE_MAX, next));
+}
+/** 레일 위치: Plans 계열 기본값은 오른쪽, 사용자 설정이 우선 */
+export type RailSide = 'left' | 'right';
+export const RAIL_SIDES: { id: RailSide; label: string }[] = [
+  { id: 'left', label: '왼쪽' },
+  { id: 'right', label: '오른쪽' },
+];
+/** 서랍(패널) 폭 범위(px) */
+export const PANEL_W_MIN = 180;
+export const PANEL_W_MAX = 480;
+export const PANEL_W_DEFAULT = 240;
+/** 도로 표시 단계: 0 숨김 · 1 고속/국도 · 2 주요 도로까지 */
+export type MapRoadLevel = 0 | 1 | 2;
+export const MAP_ROAD_LEVELS: { id: MapRoadLevel; label: string; title: string }[] = [
+  { id: 0, label: '0', title: '도로 숨김' },
+  { id: 1, label: '1', title: '도로 1단계 (고속·국도)' },
+  { id: 2, label: '2', title: '도로 2단계 (주요 도로)' },
+];
+/** 범례 표시: auto(600px 이하 꺼짐 · 그 밖 켜짐) · true · false */
+export type MapLegendPref = 'auto' | 'true' | 'false';
+
 export interface Settings {
   theme: Theme;
   /** 사용자 테마의 세 색(바탕 · 글자 · 강조). 테마가 custom일 때만 쓴다 */
   customTheme: CustomTheme;
   panelOpen: boolean;
+  /** 서랍(패널) 드래그 조절 폭(px) */
+  panelWidth: number;
+  /** 레일 · 패널 위치(왼쪽 · 오른쪽). Plans 계열 기본값은 오른쪽 */
+  railSide: RailSide;
   mapApp: MapApp;
-  textSize: TextSize;
+  /** 본문 글자 크기 배율 (0.7 ~ 1.6) */
+  textScale: number;
   /** 타임라인 이동 메모(21분 · 3호선)의 진하기 0.3 ~ 1 */
   memoOpacity: number;
   /** 이동 메모 글자 크기 배율 0.8 ~ 1.2 */
@@ -36,6 +65,22 @@ export interface Settings {
   font: FontId;
   /** 플랜 화면(현재 화면 설정): 지도를 처음 열 때의 보기 */
   mapDefault: 'region' | 'street';
+  /** 지도 도로 표시 단계 (0 · 1 · 2) */
+  mapRoadLevel: MapRoadLevel;
+  /** 지도 범례 표시 여부 */
+  mapShowLegend: MapLegendPref;
+  /** 지도 타이틀바(현재 일정 + 앞/뒤로 가기) 표시 여부 (기본 켜기) */
+  mapShowTitlebar: boolean;
+  /** 지도 레이블 · 번호 글자 크기 배율 (0.7 ~ 1.6) */
+  mapFontScale: number;
+  /** 지도+일정 화면 배치(Common GUI map-layout-modes) */
+  mapLayout: MapLayout;
+  mapVerticalOrder: MapVerticalOrder;
+  mapSplitSide: MapSplitSide;
+  /** 2단 보기 지도 폭 비율(30 ~ 75%, null이면 기본 52%) */
+  mapSplitW: number | null;
+  /** 2단 보기 지도 높이(300 ~ 900px, null이면 기본 550px) */
+  mapSplitH: number | null;
   /** 플랜 화면: 일정 사이 이동 메모(21분 · 3호선) 줄을 보인다 */
   showMoves: boolean;
   /** 플랜 화면: 오늘 이전 일정을 흐리게 */
@@ -58,7 +103,32 @@ export interface Settings {
    * (연결 종류를 모르는 휴대폰은 미리 받을 것이 처음 생길 때 한 번 묻는다. PC · Wi-Fi를 아는 기기는 정하지 않아도 Wi-Fi에서만처럼 받는다)
    */
   mapPrefetch: MapPrefetch;
+  /** 잔디(1년 보기): 왼쪽 요일 라벨 표시 */
+  yearShowWeekday: boolean;
+  /** 잔디(1년 보기): 월 표시(체크 시 「6월」, 해제 시 「6」) */
+  yearShowMonthUnit: boolean;
+  /** 잔디(1년 보기): 공휴일 표시 */
+  yearShowHoliday: boolean;
 }
+
+/** 지도 배치 모드: auto(모바일·반쪽 세로, 전체 2단) · vertical(세로) · split(2단, 모바일은 세로 고정) */
+export type MapLayout = 'auto' | 'vertical' | 'split';
+export type MapVerticalOrder = 'map-first' | 'plan-first';
+export type MapSplitSide = 'left' | 'right';
+
+export const MAP_LAYOUTS: { id: MapLayout; label: string }[] = [
+  { id: 'auto', label: '자동' },
+  { id: 'vertical', label: '세로보기' },
+  { id: 'split', label: '2단 보기' },
+];
+export const MAP_VERTICAL_ORDERS: { id: MapVerticalOrder; label: string }[] = [
+  { id: 'map-first', label: '지도 우선' },
+  { id: 'plan-first', label: '일정 우선' },
+];
+export const MAP_SPLIT_SIDES: { id: MapSplitSide; label: string }[] = [
+  { id: 'left', label: '왼쪽' },
+  { id: 'right', label: '오른쪽' },
+];
 
 export type MapPrefetch = 'wifi' | 'always' | 'never' | null;
 export const MAP_PREFETCH_OPTIONS: { id: Exclude<MapPrefetch, null>; label: string }[] = [
@@ -106,16 +176,53 @@ export const SEA_PRESETS: { id: Exclude<Sea, 'theme' | 'custom'>; label: string;
 export const DEFAULT_CUSTOM_SEA: SeaPair = { ...SKY };
 export type FontId = 'plex' | 'system' | 'serif';
 export const FONTS: { id: FontId; label: string; stack: string }[] = [
-  { id: 'plex', label: '기본(IBM Plex)', stack: "'IBM Plex Sans KR', 'Malgun Gothic', '맑은 고딕', system-ui, sans-serif" },
-  { id: 'system', label: '시스템 고딕', stack: "system-ui, 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', sans-serif" },
+  { id: 'plex', label: '기본', stack: "'IBM Plex Sans KR', 'Malgun Gothic', '맑은 고딕', system-ui, sans-serif" },
+  { id: 'system', label: '고딕', stack: "system-ui, 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', sans-serif" },
   { id: 'serif', label: '명조', stack: "'Noto Serif KR', 'Nanum Myeongjo', 'Batang', '바탕', serif" },
 ];
 
 const KEY = 'plans_settings_v1';
 /** 사용자 테마를 처음 고를 때의 색: 옅은 민트 바탕 · 짙은 청록 글자 · 청록 강조 */
 export const DEFAULT_CUSTOM_THEME: CustomTheme = { bg: '#edf5f2', fg: '#14302a', accent: '#0d7a6b' };
-export const DEFAULTS: Settings = { theme: 'system', customTheme: DEFAULT_CUSTOM_THEME, panelOpen: true, mapApp: 'naver', textSize: 'normal', memoOpacity: 0.75, memoScale: 1, accent: 'theme', laneColor: 'muted', font: 'plex', mapDefault: 'region', showMoves: true, dimPast: false, highlightNow: true, planView: 'plan', sea: 'theme', customSea: DEFAULT_CUSTOM_SEA, mapPinned: false, mapPrefetch: null };
-const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+export const DEFAULTS: Settings = {
+  theme: 'system',
+  customTheme: DEFAULT_CUSTOM_THEME,
+  panelOpen: true,
+  panelWidth: PANEL_W_DEFAULT,
+  railSide: 'right',
+  mapApp: 'naver',
+  textScale: 1,
+  memoOpacity: 0.75,
+  memoScale: 1,
+  accent: 'theme',
+  laneColor: 'muted',
+  font: 'plex',
+  mapDefault: 'region',
+  mapRoadLevel: 1,
+  mapShowLegend: 'auto',
+  mapShowTitlebar: true,
+  mapFontScale: 1,
+  mapLayout: 'auto',
+  mapVerticalOrder: 'map-first',
+  mapSplitSide: 'left',
+  mapSplitW: null,
+  mapSplitH: null,
+  showMoves: true,
+  dimPast: false,
+  highlightNow: true,
+  planView: 'plan',
+  sea: 'theme',
+  customSea: DEFAULT_CUSTOM_SEA,
+  mapPinned: false,
+  mapPrefetch: null,
+  yearShowWeekday: true,
+  yearShowMonthUnit: true,
+  yearShowHoliday: true,
+};
+const clamp = (v: unknown, lo: number, hi: number, d: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+const round10 = (v: number) => Math.round(v * 10) / 10;
+
 /** 사용자 테마 색 읽기: 세 색 모두 #rrggbb여야 하고, 하나라도 어긋나면 처음 색으로 */
 function readCustomTheme(v: unknown): CustomTheme {
   const c = v as Partial<CustomTheme> | null;
@@ -133,21 +240,47 @@ function readSeaPair(v: unknown): SeaPair {
   return { ...DEFAULT_CUSTOM_SEA };
 }
 
+/** 예전 textSize('small'|'normal'|'large')에서 textScale(숫자)로 호환 변환 */
+function readTextScale(raw: Record<string, unknown>): number {
+  if (typeof raw.textScale === 'number' && Number.isFinite(raw.textScale)) {
+    return round10(clamp(raw.textScale, FONT_SCALE_MIN, FONT_SCALE_MAX, DEFAULTS.textScale));
+  }
+  if (raw.textSize === 'small') return 0.9;
+  if (raw.textSize === 'large') return 1.1;
+  return DEFAULTS.textScale;
+}
+
 export function loadSettings(): Settings {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<Settings>;
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<Settings> & Record<string, unknown>;
+    const roadLv = raw.mapRoadLevel === 0 || raw.mapRoadLevel === 1 || raw.mapRoadLevel === 2 ? raw.mapRoadLevel : DEFAULTS.mapRoadLevel;
+    const legendPref: MapLegendPref =
+      raw.mapShowLegend === 'true' || raw.mapShowLegend === 'false' || raw.mapShowLegend === 'auto'
+        ? raw.mapShowLegend
+        : DEFAULTS.mapShowLegend;
     return {
       theme: THEME_IDS.includes(raw.theme as Theme) ? (raw.theme as Theme) : DEFAULTS.theme,
       customTheme: readCustomTheme(raw.customTheme),
       panelOpen: typeof raw.panelOpen === 'boolean' ? raw.panelOpen : DEFAULTS.panelOpen,
+      panelWidth: Math.round(clamp(raw.panelWidth, PANEL_W_MIN, PANEL_W_MAX, DEFAULTS.panelWidth)),
+      railSide: raw.railSide === 'left' || raw.railSide === 'right' ? raw.railSide : DEFAULTS.railSide,
       mapApp: MAP_APPS.includes(raw.mapApp as MapApp) ? (raw.mapApp as MapApp) : DEFAULTS.mapApp,
-      textSize: TEXT_SIZES.includes(raw.textSize as TextSize) ? (raw.textSize as TextSize) : DEFAULTS.textSize,
+      textScale: readTextScale(raw),
       memoOpacity: clamp(raw.memoOpacity, 0.3, 1, DEFAULTS.memoOpacity),
       memoScale: clamp(raw.memoScale, 0.8, 1.2, DEFAULTS.memoScale),
       accent: ACCENTS.some((a) => a.id === raw.accent) ? (raw.accent as Accent) : DEFAULTS.accent,
       laneColor: LANE_COLORS.some((a) => a.id === raw.laneColor) ? (raw.laneColor as LaneColor) : DEFAULTS.laneColor,
       font: FONTS.some((a) => a.id === raw.font) ? (raw.font as FontId) : DEFAULTS.font,
       mapDefault: raw.mapDefault === 'street' ? 'street' : 'region',
+      mapRoadLevel: roadLv,
+      mapShowLegend: legendPref,
+      mapShowTitlebar: typeof raw.mapShowTitlebar === 'boolean' ? raw.mapShowTitlebar : DEFAULTS.mapShowTitlebar,
+      mapFontScale: round10(clamp(raw.mapFontScale, FONT_SCALE_MIN, FONT_SCALE_MAX, DEFAULTS.mapFontScale)),
+      mapLayout: raw.mapLayout === 'vertical' || raw.mapLayout === 'split' || raw.mapLayout === 'auto' ? raw.mapLayout : DEFAULTS.mapLayout,
+      mapVerticalOrder: raw.mapVerticalOrder === 'plan-first' ? 'plan-first' : 'map-first',
+      mapSplitSide: raw.mapSplitSide === 'right' ? 'right' : 'left',
+      mapSplitW: typeof raw.mapSplitW === 'number' && Number.isFinite(raw.mapSplitW) ? Math.round(clamp(raw.mapSplitW, 30, 75, 52)) : null,
+      mapSplitH: typeof raw.mapSplitH === 'number' && Number.isFinite(raw.mapSplitH) ? Math.round(clamp(raw.mapSplitH, 300, 900, 550)) : null,
       showMoves: typeof raw.showMoves === 'boolean' ? raw.showMoves : DEFAULTS.showMoves,
       dimPast: typeof raw.dimPast === 'boolean' ? raw.dimPast : DEFAULTS.dimPast,
       highlightNow: typeof raw.highlightNow === 'boolean' ? raw.highlightNow : DEFAULTS.highlightNow,
@@ -156,6 +289,9 @@ export function loadSettings(): Settings {
       customSea: readSeaPair(raw.customSea),
       mapPinned: raw.mapPinned === true,
       mapPrefetch: MAP_PREFETCH_OPTIONS.some((o) => o.id === raw.mapPrefetch) ? (raw.mapPrefetch as MapPrefetch) : null,
+      yearShowWeekday: typeof raw.yearShowWeekday === 'boolean' ? raw.yearShowWeekday : DEFAULTS.yearShowWeekday,
+      yearShowMonthUnit: typeof raw.yearShowMonthUnit === 'boolean' ? raw.yearShowMonthUnit : DEFAULTS.yearShowMonthUnit,
+      yearShowHoliday: typeof raw.yearShowHoliday === 'boolean' ? raw.yearShowHoliday : DEFAULTS.yearShowHoliday,
     };
   } catch (err) {
     console.warn('[plans] 설정 읽기 실패, 기본값을 씁니다', err);
@@ -248,8 +384,10 @@ if (typeof window !== 'undefined' && window.matchMedia) {
   });
 }
 
-/** 글자 크기 · 메모 진하기 · 메모 크기 · 강조색 · 사용자 테마의 색 · 지도 바다를 화면 전체의 CSS 변수로 */
-export function applyLook(s: Pick<Settings, 'theme' | 'customTheme' | 'textSize' | 'memoOpacity' | 'memoScale' | 'accent' | 'laneColor' | 'font' | 'sea' | 'customSea'>) {
+/** 글자 크기 · 메모 진하기 · 메모 크기 · 강조색 · 사용자 테마의 색 · 지도 바다 · 패널 폭을 화면 전체의 CSS 변수로 */
+export function applyLook(
+  s: Pick<Settings, 'theme' | 'customTheme' | 'textScale' | 'memoOpacity' | 'memoScale' | 'accent' | 'laneColor' | 'font' | 'sea' | 'customSea' | 'panelWidth'>,
+) {
   applyCustomTheme(s.theme === 'custom' ? s.customTheme : null);
   const st = document.documentElement.style;
   const acc = ACCENTS.find((a) => a.id === s.accent);
@@ -258,9 +396,10 @@ export function applyLook(s: Pick<Settings, 'theme' | 'customTheme' | 'textSize'
   st.setProperty('--lane', s.laneColor === 'muted' ? 'var(--muted)' : `var(--${s.laneColor})`);
   st.setProperty('--lane-opacity', s.laneColor === 'muted' ? '0.35' : '0.7');
   st.setProperty('--font-body', FONTS.find((f) => f.id === s.font)?.stack ?? FONTS[0].stack);
-  st.setProperty('--text-scale', String(TEXT_SCALE[s.textSize]));
+  st.setProperty('--text-scale', String(s.textScale));
   st.setProperty('--memo-opacity', String(s.memoOpacity));
   st.setProperty('--memo-scale', String(s.memoScale));
+  st.setProperty('--panel-w', `${s.panelWidth}px`);
   // 바다는 땅 · 강조색을 보고 맞추므로 맨 끝에
   applySea(s);
 }
@@ -268,3 +407,5 @@ export function applyLook(s: Pick<Settings, 'theme' | 'customTheme' | 'textSize'
 /** 화면 어디서나 설정을 읽는다(App이 넣어 준다) */
 export const SettingsContext = createContext<Settings>(DEFAULTS);
 export const useSettings = () => useContext(SettingsContext);
+export const SettingsPatchContext = createContext<(patch: Partial<Settings>) => void>(() => {});
+export const usePatchSettings = () => useContext(SettingsPatchContext);

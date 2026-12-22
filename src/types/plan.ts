@@ -249,6 +249,35 @@ export function compareStays(a: Stay, b: Stay) {
   return a.checkIn.localeCompare(b.checkIn) || a.checkOut.localeCompare(b.checkOut) || a.name.localeCompare(b.name);
 }
 
+/** BYOS 실시간 공유 링크에서 받아 연동된 플랜의 출처 · 버전 비교 상태 (SH BYOS byos-link-sync 표준) */
+export type LinkedStatus = 'linked' | 'update-available' | 'broken';
+
+export interface PlanImportedFrom {
+  /** 원본 실시간 공유 참조 (예: #s/gd/{fileId}, #s/url/..., #s/od/...) */
+  ref: string;
+  title?: string;
+  /** 내가 마지막으로 받아 반영한 원본 rev */
+  rev: number;
+  /** 가장 최근 확인한 원본의 rev (remoteRev > rev이면 업데이트 있음) */
+  remoteRev?: number;
+  importedAt: string;
+  lastCheckedAt?: string;
+  status: LinkedStatus;
+}
+
+/** BYOS 공유 사본(Google Drive shared/{id}.share.json) 메타 */
+export interface PlanByosShare {
+  id: string;
+  provider: 'gdrive' | 'onedrive' | 'url';
+  fileId: string;
+  audience: 'anyone' | 'emails';
+  emails?: string[];
+  /** ISO 8601 만료 시각 */
+  expiresAt?: string;
+  scope?: { from?: string; to?: string; memo: boolean; seats: boolean; booking: boolean; actual: boolean };
+  sourceHash?: string;
+}
+
 export interface Plan {
   id: string;
   title: string;
@@ -258,6 +287,16 @@ export interface Plan {
   actual?: ActualTrack;
   /** 다른 곳(예: 회사 관리 앱)에서 복사해 온 플랜이면 그 출처. 확인 위치(비밀 주소)는 sources 문서에 따로 */
   source?: PlanSource;
+  /** BYOS 낙관적 동시성 버전 번호(수정할 때마다 +1) */
+  rev?: number;
+  /** BYOS 실시간 공유 링크에서 받아온 경우 원본 연동 · 업데이트 감지 상태 */
+  importedFrom?: PlanImportedFrom;
+  /** 이 플랜에서 발급한 BYOS 클라우드 공유 사본 목록 */
+  byosShares?: PlanByosShare[];
+  /** 숨김 여부(편집 모드 하단 「일정 숨기기」). 숨기면 기본 목록 · 홈에서 감추고 사이드바 「숨긴 일정」에서 복원 가능 */
+  hidden?: boolean;
+  /** 원본 사용자 메타(meta.owner, 공유 서랍 타이틀 표시용) */
+  owner?: { name?: string; email?: string };
 }
 
 /**

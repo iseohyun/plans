@@ -26,8 +26,9 @@ export function isOverseasTarget(t: MapTarget) {
   return false;
 }
 
-/** 실제로 열 앱: 해외 위치는 네이버 · 카카오를 골랐어도 구글 지도 */
-export const appFor = (app: MapApp, t: MapTarget): MapApp => (app !== 'google' && isOverseasTarget(t) ? 'google' : app);
+/** 실제로 열 앱: 해외 위치는 네이버 · 카카오를 골랐어도 구글 지도(애플 · 구글 지도는 해외도 그대로) */
+export const appFor = (app: MapApp, t: MapTarget): MapApp =>
+  app !== 'google' && app !== 'apple' && isOverseasTarget(t) ? 'google' : app;
 
 const APP_NAME = 'com.iseohyun.plans';
 const enc = encodeURIComponent;
@@ -42,6 +43,10 @@ export function mapUrl(app: MapApp, t: MapTarget, android = /Android/i.test(navi
         : `https://map.kakao.com/link/search/${enc(query)}`;
     case 'google':
       return `https://www.google.com/maps/search/?api=1&query=${hasPt ? `${t.lat},${t.lng}` : enc(query)}`;
+    case 'apple':
+      return hasPt
+        ? `https://maps.apple.com/?ll=${t.lat},${t.lng}&q=${enc(t.name || '위치')}`
+        : `https://maps.apple.com/?q=${enc(query)}`;
     case 'naver':
     default:
       if (android) {

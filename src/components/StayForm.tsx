@@ -5,6 +5,7 @@ import { Icon } from './Icon';
 import { CURRENCIES, nightsOf, type StayInput, type StayPayment } from '../types/plan';
 import { dayLabel } from './planFocus';
 import page from './Page.module.css';
+import { AssetImg } from './AssetImg';
 import styles from './PlanPage.module.css';
 
 /** 입력 중인 숙박. 숫자 · 선택 값도 입력 칸 그대로 글로 둔다 */
@@ -227,7 +228,7 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
           <span className={styles.receiptLabel}>예약 화면 캡처 <span className={styles.req}>(선택 · 주소가 없을 때 보임)</span></span>
           {draft.capture ? (
             <div className={styles.receiptBox}>
-              <img src={draft.capture} alt="예약 화면 캡처" />
+              <AssetImg src={draft.capture} alt="예약 화면 캡처" />
               <button type="button" className={page.btn} onClick={() => set('capture', '')}>캡처 빼기</button>
             </div>
           ) : (

@@ -1,33 +1,60 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { BottomSheet } from './BottomSheet';
-import { describeError } from '../services/planStore';
-import { createShare, deleteShare } from '../services/shareStore';
+import { createByosDriveShare, deleteByosDriveShare, describeError } from '../services/planStore';
+import { pullLinkedPlanUpdate, unlinkPlan } from '../services/byosLinkSync';
 import {
-  DEFAULT_SCOPE, MAX_SHARE_DAYS, MAX_SHARE_EMAILS, expiryOf, leftText, parseEmails, scopeText, shareUrl, untilText,
-  type ShareAudience, type ShareDoc, type ShareScope,
+  DEFAULT_SCOPE,
+  MAX_SHARE_DAYS,
+  MAX_SHARE_EMAILS,
+  expiryOf,
+  leftText,
+  parseEmails,
+  scopeText,
+  untilText,
+  type ShareAudience,
+  type ShareDoc,
+  type ShareScope,
 } from '../services/share';
-import { planRange, todayStr, type Plan } from '../types/plan';
+import { connectGoogleDrive, getDriveAccessToken, signInWithGoogle } from '../services/firebase';
+import { planRange, todayStr, type Plan, type PlanByosShare } from '../types/plan';
+import { ShByos, buildByosCompactLink, planToByos } from '../services/byosPlan';
+import { showToast } from '../services/toast';
 import page from './Page.module.css';
 import styles from './StayView.module.css';
 import s from './ShareSheet.module.css';
 
-/** 플랜 화면에서 열 때: 이 플랜의 기간 제한 링크를 만들고 끊는다 */
+/** 플랜 화면 공유 서랍 속성 (Common GUI share-sheet-owner-and-mode 표준) */
 export interface ShareLinkProps {
   uid: string;
   plan: Plan;
-  /** 이 플랜의 공유 링크(새것이 위) */
   shares: ShareDoc[];
+  /** 현재 로그인 사용자(원본 사용자 meta.owner가 없을 때 기본 표시) */
+  owner?: { name?: string; email?: string } | null;
+  onRequestLogin?: () => void;
 }
 
-/**
- * 공유 서랍(헤더의 공유 아이콘).
- * - 플랜 화면: 「링크로 보여 주기」 — 항목마다 한 줄로 기간(날짜 칸 + 1일 · 7일 · 30일 · 끝날) · 날짜(첫날 ~ 끝날) · 내용 ·
- *   받는 사람을 골라 링크를 만든다. 설명 글은 두지 않는다(만든 링크가 가려지지 않게, 사용자 결정 2026-12-19).
- *   아래에 만든 링크 목록(남은 기간 · 복사 · 끊기)과 이 화면 주소(나만 열림).
- * - 그 밖의 화면: 이 화면 주소를 보이고, 복사하거나 폰의 공유 창(다른 앱)으로 보낸다(내용은 보내지 않음).
- */
-export function ShareSheet({ title, onClose, onDone, link }: {
+function byosShareUrl(fileId: string) {
+  const base = `${location.origin}${location.pathname}`;
+  return `${base.endsWith('/') ? base : `${base}/`}#s/gd/${fileId}`;
+}
+
+function formatOwnerText(owner?: { name?: string; email?: string } | null): string | null {
+  if (!owner) return null;
+  const name = owner.name?.trim();
+  const email = owner.email?.trim();
+  if (name && email) return `사용자: ${name}(${email})`;
+  if (name) return `사용자: ${name}`;
+  if (email) return `사용자: ${email}`;
+  return null;
+}
+
+export function ShareSheet({
+  title,
+  onClose,
+  onDone,
+  link,
+}: {
   title: string;
   onClose: () => void;
   onDone: (msg: string) => void;
@@ -35,6 +62,8 @@ export function ShareSheet({ title, onClose, onDone, link }: {
 }) {
   const url = location.href;
   const canShare = typeof navigator.share === 'function';
+  const [syncBusy, setSyncBusy] = useState(false);
+
   const copyText = async (text: string, okMsg: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -49,13 +78,11 @@ export function ShareSheet({ title, onClose, onDone, link }: {
       await navigator.share({ title, url: u });
       onDone('');
     } catch (err) {
-      // 사용자가 공유 창을 닫은 것(AbortError)은 실패가 아니다
       if ((err as Error).name !== 'AbortError') onDone('공유하지 못했습니다');
     }
   };
-  // 받은 사람이 보는 공유 화면(#s/…)의 주소는 링크 그 자체
+
   const onShareRoute = location.hash.startsWith('#s/');
-  /** 이 화면 주소 · 복사 · 공유. 링크 서랍에서는 안내 줄 대신 제목에 「나만 열림」 */
   const screen = (note: boolean) => (
     <>
       <p className={styles.shareUrl}>{url}</p>
@@ -71,11 +98,52 @@ export function ShareSheet({ title, onClose, onDone, link }: {
       </div>
       {note && (
         <p className={styles.shareNote}>
-          {onShareRoute ? '이 주소를 가진 사람은 링크를 만든 사람이 정한 기한까지 볼 수 있습니다.' : '이 화면 주소로는 로그인한 본인만 열 수 있습니다.'}
+          {onShareRoute
+            ? '이 링크를 열면 공유받은 일정을 읽기 전용으로 보고 내 저장소로 복사할 수 있습니다.'
+            : '이 화면 주소로는 본인 기기(또는 본인 계정)에서만 열 수 있습니다.'}
         </p>
       )}
     </>
   );
+
+  // 타이틀: 원본 사용자(meta.owner 또는 로그인 사용자), 없으면 「사용자: 이름없음」(클릭 시 로그인 유도)
+  const resolvedOwner = link?.plan.owner ?? link?.owner ?? null;
+  const ownerLabel = formatOwnerText(resolvedOwner);
+  const imported = link?.plan.importedFrom;
+
+  const onRefreshUplink = async () => {
+    if (!link?.plan.importedFrom || syncBusy) return;
+    setSyncBusy(true);
+    try {
+      const r = await pullLinkedPlanUpdate(link.plan);
+      if (r.ok) showToast('업링크에서 최신 변경 내용을 반영했습니다');
+      else showToast(r.error || '업링크를 확인하지 못했습니다');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const onUnlinkUplink = async () => {
+    if (!link?.plan.importedFrom || syncBusy) return;
+    if (!confirm('원본 공유 링크와의 연결을 끊을까요? 저장된 내 일정은 그대로 남습니다.')) return;
+    setSyncBusy(true);
+    try {
+      await unlinkPlan(link.plan.id);
+      showToast('업링크 연결을 끊었습니다');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const triggerLogin = () => {
+    if (link?.onRequestLogin) {
+      onClose();
+      link.onRequestLogin();
+    } else {
+      void signInWithGoogle();
+    }
+  };
+
   return (
     <BottomSheet
       labelledBy="share-title"
@@ -84,34 +152,88 @@ export function ShareSheet({ title, onClose, onDone, link }: {
       head={
         <div className={styles.head}>
           <span className={styles.kindIcon}><Icon name="share" /></span>
-          <h3 id="share-title" className={styles.name}>공유</h3>
-          <button type="button" className={styles.iconBtn} onClick={onClose} title="닫기" aria-label="공유 서랍 닫기">
-            <Icon name="x" />
-          </button>
+          {link ? (
+            ownerLabel ? (
+              <h3 id="share-title" className={s.ownerTitle} title={ownerLabel}>{ownerLabel}</h3>
+            ) : (
+              <h3 id="share-title" className={s.ownerTitle}>
+                <button
+                  type="button"
+                  className={s.ownerBtn}
+                  onClick={triggerLogin}
+                  title="로그인하여 Google Drive 실시간 공유를 사용하세요"
+                >
+                  사용자: 이름없음
+                </button>
+              </h3>
+            )
+          ) : (
+            <h3 id="share-title" className={styles.name}>공유</h3>
+          )}
+          <div className={s.headActions}>
+            {imported && (
+              <>
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  disabled={syncBusy}
+                  onClick={() => void onRefreshUplink()}
+                  title="업링크에서 최신 일정 다시 받기"
+                  aria-label="업링크 새로고침"
+                >
+                  <Icon name="refresh" />
+                </button>
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  disabled={syncBusy}
+                  onClick={() => void onUnlinkUplink()}
+                  title={imported.status === 'broken' ? '링크 끊김 · 클릭하여 연결 해제' : '업링크 연결됨 · 클릭하여 연결 끊기'}
+                  aria-label="업링크 연결 끊기"
+                >
+                  <Icon name={imported.status === 'broken' ? 'unlink' : 'link'} />
+                </button>
+              </>
+            )}
+            <button type="button" className={styles.iconBtn} onClick={onClose} title="닫기" aria-label="공유 서랍 닫기">
+              <Icon name="x" />
+            </button>
+          </div>
         </div>
       }
-      detail={link ? (
-        <>
-          <MadeLinks shares={link.shares} onCopy={(t) => void copyText(shareUrl(t), '링크를 복사했습니다')} />
-          <section className={s.section} aria-labelledby="share-screen-title">
-            <h4 id="share-screen-title" className={s.secTitle}>이 화면 주소 <span className={s.hint}>나만 열림</span></h4>
-            {screen(false)}
-          </section>
-        </>
-      ) : undefined}
+      detail={
+        link ? (
+          <>
+            <MadeByosLinks
+              planId={link.plan.id}
+              shares={link.plan.byosShares ?? []}
+              onCopy={(fid) => void copyText(byosShareUrl(fid), '실시간 공유 링크(#s/gd/)를 복사했습니다')}
+            />
+            <section className={s.section} aria-labelledby="share-screen-title">
+              <h4 id="share-screen-title" className={s.secTitle}>이 화면 주소 <span className={s.hint}>나만 열림</span></h4>
+              {screen(false)}
+            </section>
+          </>
+        ) : undefined
+      }
     >
       {link ? (
         <LinkMaker
           {...link}
-          onCopy={(t) => void copyText(shareUrl(t), '링크를 복사했습니다')}
-          onShare={canShare ? (t) => void shareText(shareUrl(t)) : undefined}
+          onClose={onClose}
+          onCopy={(fid) => void copyText(byosShareUrl(fid), '실시간 공유 링크(#s/gd/)를 복사했습니다')}
+          onCopyRaw={(rawUrl, msg) => void copyText(rawUrl, msg)}
+          onExportMsg={(msg) => onDone(msg)}
+          onShare={canShare ? (fid) => void shareText(byosShareUrl(fid)) : undefined}
         />
-      ) : screen(true)}
+      ) : (
+        screen(true)
+      )}
     </BottomSheet>
   );
 }
 
-/** 기간의 지름길: 날짜 칸을 그날로 채운다. 1일 · 7일 · 30일은 오늘부터 며칠 뒤, 끝날은 여행 마지막 날 */
+type ShareMode = 'link' | 'file';
 type ExpiryChip = 'd1' | 'd7' | 'd30' | 'tripEnd';
 const EXPIRY_CHIPS: { id: ExpiryChip; label: string }[] = [
   { id: 'd1', label: '1일' },
@@ -125,24 +247,31 @@ const addDays = (date: string, n: number) => {
   const [y, m, d] = date.split('-').map(Number);
   return todayStr(new Date(y, m - 1, d + n));
 };
-/** 2026-12-24 → 12/24 */
 const md = (date: string) => date.slice(5).replace('-', '/');
 
-/** 링크 만들기: 항목마다 한 줄로 기간 · 날짜 · 내용 · 받는 사람을 고른다 */
-function LinkMaker({ uid, plan, onCopy, onShare }: ShareLinkProps & { onCopy: (token: string) => void; onShare?: (token: string) => void }) {
+function LinkMaker({
+  plan,
+  onClose,
+  onCopy,
+  onCopyRaw,
+  onExportMsg,
+  onShare,
+}: ShareLinkProps & {
+  onClose: () => void;
+  onCopy: (fileId: string) => void;
+  onCopyRaw: (rawUrl: string, msg: string) => void;
+  onExportMsg: (msg: string) => void;
+  onShare?: (fileId: string) => void;
+}) {
+  const [mode, setMode] = useState<ShareMode>('link');
   const range = planRange(plan);
   const today = todayStr();
-  /** 「끝날」(여행 마지막 날이 끝날 때까지)을 고를 수 없는 까닭: 날짜 없음 · 이미 끝남 · 365일 넘음 */
   const tripEndError = expiryOf({ kind: 'tripEnd' }, plan).error;
   const chipDate = (c: ExpiryChip) => (c === 'tripEnd' ? range?.end ?? today : addDays(today, CHIP_DAYS[c]));
   const firstChip: ExpiryChip = tripEndError ? 'd7' : 'tripEnd';
-  /** 누른 지름길(날짜 칸을 직접 고치면 null). 지름길이면 날짜는 그때그때 오늘 · 플랜 날짜에서 다시 센다 */
   const [chip, setChip] = useState<ExpiryChip | null>(firstChip);
-  /** 날짜 칸에 직접 넣은 날 */
   const [pickedEnd, setPickedEnd] = useState('');
-  /** 링크가 열리는 마지막 날: 그날 밤 12시까지 */
   const endDate = chip ? chipDate(chip) : pickedEnd;
-  // 보여 줄 날짜: 고르지 않았으면 플랜의 첫날 ~ 끝날을 따라간다(서랍을 연 뒤 플랜 날짜가 늘어도 「전체」 그대로)
   const [pickFrom, setPickFrom] = useState<string | null>(null);
   const [pickTo, setPickTo] = useState<string | null>(null);
   const from = pickFrom ?? range?.start ?? today;
@@ -152,16 +281,13 @@ function LinkMaker({ uid, plan, onCopy, onShare }: ShareLinkProps & { onCopy: (t
   const [emailText, setEmailText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** 방금 만든 링크의 열쇠 */
-  const [made, setMade] = useState<string | null>(null);
+  const [madeFileId, setMadeFileId] = useState<string | null>(null);
   const madeRef = useRef<HTMLDivElement>(null);
 
-  // 방금 만든 링크가 서랍 아래로 숨지 않게 보이는 곳까지 굴린다
   useEffect(() => {
-    if (made) madeRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [made]);
+    if (madeFileId) madeRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [madeFileId]);
 
-  // 플랜의 날짜(첫날 ~ 끝날): 보여 줄 날짜를 이 안에서 고른다
   const days = useMemo(() => {
     if (!range) return [];
     const out: string[] = [];
@@ -170,33 +296,83 @@ function LinkMaker({ uid, plan, onCopy, onShare }: ShareLinkProps & { onCopy: (t
   }, [range?.start, range?.end]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const expiry = expiryOf({ kind: 'date', date: endDate }, plan);
-  /** 첫날 ~ 끝날을 다 고르면 「전체」: 뒤에 플랜 날짜가 늘어도 링크에 보인다 */
   const partial = !!range && (from !== range.start || to !== range.end);
   const { emails, bad } = parseEmails(emailText);
-  const problem =
-    expiry.error ??
-    (partial && from > to ? '보여 줄 날짜의 처음이 끝보다 늦습니다.' : null) ??
-    (audience === 'emails' && bad.length ? `메일 주소를 확인해 주세요: ${bad.slice(0, 3).join(', ')}` : null) ??
-    (audience === 'emails' && !emails.length ? '받는 사람의 구글 계정 메일을 적어 주세요.' : null) ??
-    (audience === 'emails' && emails.length > MAX_SHARE_EMAILS ? `받는 사람은 ${MAX_SHARE_EMAILS}명까지 적을 수 있습니다.` : null);
 
-  /** 골라 놓은 값을 바꾸면 방금 만든 링크 글은 치운다(만든 링크 목록에는 남음) */
+  const problem =
+    (partial && from > to ? '보여 줄 날짜의 처음이 끝보다 늦습니다.' : null) ??
+    (mode === 'link'
+      ? expiry.error ??
+        (audience === 'emails' && bad.length ? `메일 주소를 확인해 주세요: ${bad.slice(0, 3).join(', ')}` : null) ??
+        (audience === 'emails' && !emails.length ? '받는 사람의 구글 계정 메일을 적어 주세요.' : null) ??
+        (audience === 'emails' && emails.length > MAX_SHARE_EMAILS ? `받는 사람은 ${MAX_SHARE_EMAILS}명까지 적을 수 있습니다.` : null)
+      : null);
+
   const change = (apply: () => void) => {
     apply();
-    setMade(null);
+    setMadeFileId(null);
   };
   const setFlag = (k: 'memo' | 'seats' | 'booking' | 'actual', v: boolean) => change(() => setScope((sc) => ({ ...sc, [k]: v })));
 
-  const create = async () => {
-    if (problem || !expiry.at) return;
-    setBusy(true);
+  const buildScope = (): ShareScope => ({
+    memo: scope.memo,
+    seats: scope.seats,
+    booking: scope.booking,
+    actual: !!plan.actual && scope.actual,
+    ...(partial ? { from, to } : {}),
+  });
+
+  const runShare = async () => {
+    if (problem) return;
     setError(null);
+
+    if (mode === 'file') {
+      // 파일복사: 선택한 범위로 민감 정보를 제거한 .plan.json 파일 다운로드
+      const { doc, strippedImages } = planToByos(plan);
+      const copy = ShByos.buildShareCopy(doc, buildScope());
+      const safeName = (plan.title || doc.id)
+        .trim()
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .replace(/\s+/g, '-')
+        .slice(0, 60);
+      const filename = `${safeName || doc.id}.plan.json`;
+      ShByos.exportJsonFile(copy, filename);
+      onExportMsg(
+        strippedImages > 0
+          ? `${filename} 내보냄 (Base64 이미지 ${strippedImages}건 제외)`
+          : `${filename} 내보냄`,
+      );
+      return;
+    }
+
+    // 링크 공유: Google Drive 실시간 링크(#s/gd/) 생성 (Drive 미연결·오류 시 압축 링크 #s/z/ 대체 가능)
+    if (!expiry.at) return;
+    setBusy(true);
     try {
-      const sc: ShareScope = { memo: scope.memo, seats: scope.seats, booking: scope.booking, actual: !!plan.actual && scope.actual, ...(partial ? { from, to } : {}) };
-      const token = await createShare(uid, plan, { scope: sc, audience, emails, expiresAt: expiry.at });
-      setMade(token);
+      if (!getDriveAccessToken()) {
+        await connectGoogleDrive();
+      }
+      const created = await createByosDriveShare(plan.id, {
+        scope: buildScope(),
+        audience,
+        emails,
+        expiresAtMs: expiry.at.getTime(),
+      });
+      setMadeFileId(created.fileId);
     } catch (err) {
-      console.error('[plans] 공유 링크 만들기 실패', err);
+      console.error('[plans] BYOS Drive 공유 링크 만들기 실패', err);
+      // 비로그인/Drive 미연결 사용자가 누구나 링크를 원한 경우 압축 링크(#s/z/)로 안내
+      if (audience === 'anyone') {
+        try {
+          const { url, length } = await buildByosCompactLink(plan, buildScope());
+          if (length <= 16000) {
+            onCopyRaw(url, 'Google Drive 미연결로 압축 링크(#s/z/)를 복사했습니다');
+            return;
+          }
+        } catch {
+          // fallthrough to error
+        }
+      }
       setError(`링크를 만들지 못했습니다: ${describeError(err)}`);
     } finally {
       setBusy(false);
@@ -204,26 +380,72 @@ function LinkMaker({ uid, plan, onCopy, onShare }: ShareLinkProps & { onCopy: (t
   };
 
   return (
-    <section className={s.section} aria-labelledby="share-link-title">
-      <h4 id="share-link-title" className={s.secTitle}>링크로 보여 주기</h4>
+    <section className={s.section} aria-label="공유 설정">
       <div className={s.form}>
-        <span className={s.label} id="share-expiry">기간</span>
+        <span className={s.label} id="share-mode">공유방식</span>
         <div className={s.ctrl}>
-          <span className={s.until}>
-            <input className={s.input} type="date" value={endDate} min={today} max={addDays(today, MAX_SHARE_DAYS - 1)} aria-label="링크가 열리는 마지막 날"
-              onChange={(e) => change(() => { setPickedEnd(e.target.value); setChip(null); })} />
-            까지
-          </span>
-          <div className={s.chips} role="radiogroup" aria-labelledby="share-expiry">
-            {EXPIRY_CHIPS.map((c) => (
-              <button key={c.id} type="button" role="radio" aria-checked={chip === c.id} className={s.chip}
-                disabled={c.id === 'tripEnd' && !!tripEndError} title={c.id === 'tripEnd' ? (tripEndError ?? '여행 마지막 날까지') : undefined}
-                onClick={() => change(() => setChip(c.id))}>
-                {c.label}
-              </button>
-            ))}
+          <div className={s.chips} role="radiogroup" aria-labelledby="share-mode">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={mode === 'link'}
+              className={s.chip}
+              onClick={() => change(() => setMode('link'))}
+            >
+              링크
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={mode === 'file'}
+              className={s.chip}
+              onClick={() => change(() => setMode('file'))}
+            >
+              파일복사
+            </button>
           </div>
+          <p className={s.modeNote}>
+            {mode === 'link'
+              ? '사후 편집이 서로에게 업데이트 됩니다.'
+              : '독립적인 일정으로 파일이 전달됩니다.'}
+          </p>
         </div>
+
+        {mode === 'link' && (
+          <>
+            <span className={s.label} id="share-expiry">기간</span>
+            <div className={s.ctrl}>
+              <span className={s.until}>
+                <input
+                  className={s.input}
+                  type="date"
+                  value={endDate}
+                  min={today}
+                  max={addDays(today, MAX_SHARE_DAYS - 1)}
+                  aria-label="링크가 열리는 마지막 날"
+                  onChange={(e) => change(() => { setPickedEnd(e.target.value); setChip(null); })}
+                />
+                까지
+              </span>
+              <div className={s.chips} role="radiogroup" aria-labelledby="share-expiry">
+                {EXPIRY_CHIPS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={chip === c.id}
+                    className={s.chip}
+                    disabled={c.id === 'tripEnd' && !!tripEndError}
+                    title={c.id === 'tripEnd' ? (tripEndError ?? '여행 마지막 날까지') : undefined}
+                    onClick={() => change(() => setChip(c.id))}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
 
         {range && (
           <>
@@ -250,51 +472,76 @@ function LinkMaker({ uid, plan, onCopy, onShare }: ShareLinkProps & { onCopy: (t
           )}
         </div>
 
-        <span className={s.label} id="share-who">받는 사람</span>
-        <div className={s.ctrl}>
-          <div className={s.chips} role="radiogroup" aria-labelledby="share-who">
-            <button type="button" role="radio" aria-checked={audience === 'anyone'} className={s.chip} onClick={() => change(() => setAudience('anyone'))}>링크 있는 누구나</button>
-            <button type="button" role="radio" aria-checked={audience === 'emails'} className={s.chip} onClick={() => change(() => setAudience('emails'))}>구글 계정 지정</button>
-          </div>
-          {audience === 'emails' && (
-            <input className={`${s.input} ${s.wide}`} type="text" inputMode="email" autoComplete="off" spellCheck={false} value={emailText}
-              placeholder={`구글 계정 메일, 쉼표로 ${MAX_SHARE_EMAILS}명까지`} aria-label="받는 사람 구글 계정 메일"
-              onChange={(e) => change(() => setEmailText(e.target.value))} />
-          )}
-        </div>
+        {mode === 'link' && (
+          <>
+            <span className={s.label} id="share-who">받는 사람</span>
+            <div className={s.ctrl}>
+              <div className={s.chips} role="radiogroup" aria-labelledby="share-who">
+                <button type="button" role="radio" aria-checked={audience === 'anyone'} className={s.chip} onClick={() => change(() => setAudience('anyone'))}>링크 있는 누구나</button>
+                <button type="button" role="radio" aria-checked={audience === 'emails'} className={s.chip} onClick={() => change(() => setAudience('emails'))}>구글 계정 지정</button>
+              </div>
+              {audience === 'emails' && (
+                <input
+                  className={`${s.input} ${s.wide}`}
+                  type="text"
+                  inputMode="email"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={emailText}
+                  placeholder={`구글 계정 메일, 쉼표로 ${MAX_SHARE_EMAILS}명까지`}
+                  aria-label="받는 사람 구글 계정 메일"
+                  onChange={(e) => change(() => setEmailText(e.target.value))}
+                />
+              )}
+            </div>
+          </>
+        )}
       </div>
 
-      <div className={page.row}>
-        <button type="button" className={page.btnPrimary} onClick={() => void create()} disabled={busy || !!problem}>
-          {busy ? '만드는 중…' : '링크 만들기'}
-        </button>
-        {problem && <span className={s.hint}>{problem}</span>}
-      </div>
+      {problem && <p className={s.hint} style={{ margin: '0 0 8px' }}>{problem}</p>}
       {error && <p className={page.error}>{error}</p>}
-      {made && (
+
+      {madeFileId && (
         <div ref={madeRef} className={s.made} role="status">
-          <p className={styles.shareUrl}>{shareUrl(made)}</p>
+          <p className={styles.shareUrl}>{byosShareUrl(madeFileId)}</p>
           <div className={styles.shareBtns}>
-            <button type="button" className={styles.shareBtn} onClick={() => onCopy(made)}><Icon name="copy" /> 링크 복사</button>
-            {onShare && <button type="button" className={styles.shareBtn} onClick={() => onShare(made)}><Icon name="share" /> 다른 앱으로 공유</button>}
+            <button type="button" className={styles.shareBtn} onClick={() => onCopy(madeFileId)}><Icon name="copy" /> 링크 복사</button>
+            {onShare && <button type="button" className={styles.shareBtn} onClick={() => onShare(madeFileId)}><Icon name="share" /> 다른 앱으로 공유</button>}
           </div>
         </div>
       )}
+
+      {/* 가장 아래 행: 공유 · 취소 2개 버튼이 가로 폭 100% (Common GUI share-sheet-owner-and-mode) */}
+      <div className={s.footerBtns}>
+        <button type="button" className={page.btnPrimary} onClick={() => void runShare()} disabled={busy || !!problem}>
+          {busy ? '공유 중…' : '공유'}
+        </button>
+        <button type="button" className={page.btn} onClick={onClose}>
+          취소
+        </button>
+      </div>
     </section>
   );
 }
 
-/** 만든 링크 목록: 기한 · 범위 · 받는 사람, 복사 · 끊기. 없으면 그리지 않는다 */
-function MadeLinks({ shares, onCopy }: { shares: ShareDoc[]; onCopy: (token: string) => void }) {
+function MadeByosLinks({
+  planId,
+  shares,
+  onCopy,
+}: {
+  planId: string;
+  shares: PlanByosShare[];
+  onCopy: (fileId: string) => void;
+}) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const now = Date.now();
-  const cut = async (sh: ShareDoc) => {
-    if (!confirm('이 링크를 끊을까요? 받은 사람은 바로 열 수 없게 됩니다. 되돌릴 수 없고, 필요하면 새로 만들어 다시 보내야 합니다.')) return;
-    setBusy(sh.token);
+  const cut = async (sh: PlanByosShare) => {
+    if (!confirm('이 공유 링크를 끊을까요? Google Drive의 공유 사본 파일이 삭제되어 받은 사람은 더 이상 열 수 없습니다.')) return;
+    setBusy(sh.id);
     setError(null);
     try {
-      await deleteShare(sh.token);
+      await deleteByosDriveShare(planId, sh.id);
     } catch (err) {
       setError(`끊지 못했습니다: ${describeError(err)}`);
     } finally {
@@ -304,23 +551,26 @@ function MadeLinks({ shares, onCopy }: { shares: ShareDoc[]; onCopy: (token: str
   if (!shares.length && !error) return null;
   return (
     <section className={s.section} aria-labelledby="share-made-title">
-      <h4 id="share-made-title" className={s.secTitle}>만든 링크 {shares.length}개</h4>
+      <h4 id="share-made-title" className={s.secTitle}>만든 실시간 링크 {shares.length}개</h4>
       <ul className={s.list}>
-        {shares.map((sh) => (
-          <li key={sh.token} className={s.item}>
-            <div className={s.itemTop}>
-              <b>{untilText(sh.expiresAt)}</b>
-              <span className={s.hint}>{leftText(sh.expiresAt, now)}</span>
-            </div>
-            <div className={s.itemSub}>{scopeText(sh.scope, sh.audience, sh.emails)}</div>
-            <div className={s.itemBtns}>
-              <button type="button" className={s.small} onClick={() => onCopy(sh.token)}>링크 복사</button>
-              <button type="button" className={`${s.small} ${s.danger}`} disabled={busy === sh.token} onClick={() => void cut(sh)}>
-                {busy === sh.token ? '…' : '끊기'}
-              </button>
-            </div>
-          </li>
-        ))}
+        {shares.map((sh) => {
+          const expMs = sh.expiresAt ? Date.parse(sh.expiresAt) : 0;
+          return (
+            <li key={sh.id} className={s.item}>
+              <div className={s.itemTop}>
+                <b>{expMs ? untilText(expMs) : '기한 없음'}</b>
+                {expMs > 0 && <span className={s.hint}>{expMs > now ? leftText(expMs, now) : '만료됨'}</span>}
+              </div>
+              {sh.scope && <div className={s.itemSub}>{scopeText(sh.scope, sh.audience, sh.emails ?? [])}</div>}
+              <div className={s.itemBtns}>
+                <button type="button" className={s.small} onClick={() => onCopy(sh.fileId)}>링크 복사</button>
+                <button type="button" className={`${s.small} ${s.danger}`} disabled={busy === sh.id} onClick={() => void cut(sh)}>
+                  {busy === sh.id ? '…' : '끊기'}
+                </button>
+              </div>
+            </li>
+          );
+        })}
       </ul>
       {error && <p className={page.error}>{error}</p>}
     </section>

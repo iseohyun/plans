@@ -5,7 +5,16 @@
 }
 .tag { font-size: 0.78rem; font-weight: 700; padding: 2px 8px; border-radius: var(--r-pill); background: var(--fg); color: var(--bg); }
 .info { font-size: 0.82rem; color: var(--muted); }
-.seg { margin-left: auto; display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-pill); overflow: hidden; }
+.actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.actionBtn {
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--fg);
+  padding: 4px 11px; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+}
+.actionBtn:hover:not(:disabled) { background: var(--active); }
+.actionBtn:disabled { opacity: 0.5; cursor: default; }
+.actionPrimary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.actionPrimary:hover:not(:disabled) { opacity: 0.9; background: var(--fg); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-pill); overflow: hidden; }
 .seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 12px; font-size: 0.8rem; font-weight: 700; }
 .seg button[aria-pressed='true'] { background: var(--fg); color: var(--bg); }
 /* 모바일(600px 이하)은 안내 줄을 상자로 감싸지 않고 아래 선만(WebApp narrow-no-box) */

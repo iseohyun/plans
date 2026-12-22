@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HeaderBar } from './components/HeaderBar';
-import { RightSidebar, type SidePage } from './components/RightSidebar';
+import { RightSidebar, type PanelTab, type SidePage } from './components/RightSidebar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RegionMap } from './components/RegionMap';
 import { OverseasMap } from './components/OverseasMap';
@@ -10,9 +10,21 @@ import { PlanPage } from './components/PlanPage';
 import { LoginPage } from './components/LoginPage';
 import { SharedPlanPage } from './components/SharedPlanPage';
 import { AboutPage } from './components/AboutPage';
+import { OpenSourcePage } from './components/OpenSourcePage';
+import { HelpPage } from './components/HelpPage';
+import { QnaPage } from './components/QnaPage';
 import { useAuthUser, useMyShares, usePlans } from './services/hooks';
-import { SettingsContext, applyLook, applyTheme, loadSettings, saveSettings, syncSystemBars, type Settings } from './services/settings';
-import { PlanScreenSettings } from './components/SettingsParts';
+import {
+  SettingsContext,
+  SettingsPatchContext,
+  applyLook,
+  applyTheme,
+  loadSettings,
+  saveSettings,
+  syncSystemBars,
+  type Settings,
+} from './services/settings';
+import { HomeScreenSettings, PlanScreenSettings } from './components/SettingsParts';
 import { useLayer } from './services/layers';
 import { SettingsPage } from './components/SettingsPage';
 import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
@@ -20,6 +32,7 @@ import { loadJapaneseFont } from './services/fonts';
 import { isJapanRegion } from './constants/regions';
 import { compareEntries, defaultPlan, type EntryRow } from './types/plan';
 import { useAxis } from './services/axis';
+import { useDrawerSwipe } from './services/drawerSwipe';
 import { showToast } from './services/toast';
 import { usePinSizes, useStacked } from './services/mapPin';
 import { markPrefetchAsked, prefetchAsked, setPrefetchMode, setPrefetchPlans, usePrefetch } from './services/mapPrefetch';
@@ -33,26 +46,21 @@ import styles from './App.module.css';
 
 /** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에. share: 공유받은 플랜(#s/열쇠) */
 type PageId = 'home' | SidePage | 'plan' | 'share';
-const PAGES: PageId[] = ['home', 'login', 'about', 'settings', 'plan'];
-/** 예전 탭 주소(#map · #history · #list)는 한 화면(home)으로 */
+const PAGES: PageId[] = ['home', 'login', 'about', 'opensource', 'help', 'qna', 'settings', 'plan'];
 const OLD_TABS = ['map', 'history', 'list'];
 
 interface Route {
   page: PageId;
   sel: ViewSel;
-  /** page가 'plan'일 때: 'new' 또는 플랜 id */
   planId: string;
-  /** page가 'share'일 때: 공유 링크의 열쇠 */
   token?: string;
 }
 
-/**
- * 주소: #화면/보기 (예: #home/seoul, #home/2026), 플랜은 #plan/new · #plan/플랜id, 공유받은 플랜은 #s/열쇠.
- * 플랜 화면의 주소에는 보기가 없으므로 앞에서 고른 보기를 그대로 둔다.
- */
 function readHash(prevSel: ViewSel): Route {
-  const [p, s] = location.hash.replace(/^#/, '').split('/');
-  if (p === 's') return { page: 'share', sel: prevSel, planId: '', token: s ?? '' };
+  const raw = location.hash.replace(/^#/, '');
+  // #s/ 뒤 전체를 token으로 보존(기존 32자 Firestore 토큰과 BYOS #s/z/... · #s/url/... · #s/gd/... · #s/od/... 모두 수용)
+  if (raw.startsWith('s/')) return { page: 'share', sel: prevSel, planId: '', token: raw.slice(2) };
+  const [p, s] = raw.split('/');
   const pageId = (PAGES.includes(p as PageId) && !OLD_TABS.includes(p) ? p : 'home') as PageId;
   if (pageId === 'plan') return { page: 'plan', sel: prevSel, planId: s || 'new' };
   return { page: pageId, sel: parseSel(s), planId: '' };
@@ -62,30 +70,30 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [route, setRoute] = useState<Route>(() => readHash({ kind: 'all' }));
   const [drawerOpen, setDrawerOpen] = useState(false);
-  /** 세 칸 축(mobile · half · full). 전체는 설정 panelOpen을 기억하고, 반쪽 패널은 처음에 닫혀 있다가 본문 위에 덮어 열린다 */
   const axis = useAxis();
   const [halfPanel, setHalfPanel] = useState(false);
-  /** 플랜 화면의 편집 모드(헤더의 연필). 아니면 읽기만. 다른 화면 · 다른 플랜으로 가면 끈다 */
+  const [panelTab, setPanelTab] = useState<PanelTab>('list');
   const [editMode, setEditMode] = useState(false);
-  /** 플랜 목록에서 펼친 플랜. 지도는 그 플랜의 구역을 굵게 보인다 */
   const [openId, setOpenId] = useState<string | null>(null);
   const { user, ready } = useAuthUser();
   const { plans, error, loaded } = usePlans(user?.uid ?? null);
-  /** 내가 만든 공유 링크. 플랜이 바뀌면 링크로 보이는 사본도 여기서 맞춘다(플랜을 오류 없이 받은 주인만) */
   const shares = useMyShares(user?.uid ?? null, plans, loaded && !error);
-  /** 공유받은 플랜 화면의 제목(헤더) */
   const [sharedTitle, setSharedTitle] = useState('');
-  /** 주소 없이(#…) 들어왔으면 플랜을 다 읽은 뒤 기본 플랜(진행 중 · 가장 가까운)을 연다. 한 번만 */
   const landing = useRef(!location.hash.replace(/^#/, ''));
-  /** 본문 스크롤 영역 · 본문 상자 · home의 지도 칸(지도 붙이기가 잰다) */
   const mainRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const mapBoxRef = useRef<HTMLElement | null>(null);
-  /** home의 지도와 플랜 목록이 위아래로 쌓였는가(본문 상자 폭 < BP.homeSide). 그때만 헤더에 「지도 붙이기」 */
   const stacked = useStacked(contentRef);
 
+  /** 설정 화면 진입 직전 화면 기억(이전 화면이 세팅이 아니면 헤더에 유턴 되돌아가기 아이콘 i-undo 표시) */
+  const prevNonSettingsHashRef = useRef<string | null>(route.page === 'settings' ? null : location.hash || '#home');
+  useEffect(() => {
+    if (route.page !== 'settings') {
+      prevNonSettingsHashRef.current = location.hash || '#home';
+    }
+  }, [route]);
+
   useEffect(() => applyTheme(settings.theme), [settings.theme]);
-  // 테마가 「시스템」이면 기기의 밝게 · 어둡게가 바뀔 때 폰 막대 색도 따라간다
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', syncSystemBars);
@@ -98,16 +106,14 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  // 메뉴 서랍 · 반쪽에서 덮어 연 패널도 판 하나: Esc는 맨 위 판만 닫는다
   useLayer(drawerOpen, () => setDrawerOpen(false));
   useLayer(axis === 'half' && halfPanel, () => setHalfPanel(false));
-  // 칸이 바뀌면 그 칸에 맞지 않는 서랍 · 덮은 패널을 닫는다(반쪽은 다시 들어오면 닫힌 채로 시작)
   useEffect(() => {
     if (axis !== 'mobile') setDrawerOpen(false);
     if (axis !== 'half') setHalfPanel(false);
   }, [axis]);
 
-  const patchSettings = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
+  const patchSettings = useCallback((patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch })), []);
 
   const go = (p: 'home' | SidePage, sel: ViewSel = route.sel) => {
     const hash = `#${p}${sel.kind === 'all' ? '' : `/${selId(sel)}`}`;
@@ -115,7 +121,6 @@ export default function App() {
     else setRoute({ page: p, sel, planId: '' });
   };
 
-  /** replace: 방금 만든 플랜으로 갈 때처럼 「새 플랜」 화면을 방문 기록에 남기지 않을 때 */
   const openPlan = (id: string, replace = false) => {
     const hash = `#plan/${id}`;
     if (location.hash === hash) return;
@@ -123,30 +128,28 @@ export default function App() {
     else location.hash = hash;
   };
 
+  const activeUid = user?.uid ?? 'local';
+
   useEffect(() => {
-    if (!landing.current || !user || !loaded) return;
+    if (!landing.current || !loaded) return;
     landing.current = false;
-    if (location.hash.replace(/^#/, '')) return; // 그새 다른 화면으로 갔으면 그대로
+    if (location.hash.replace(/^#/, '')) return;
     const p = defaultPlan(plans);
     if (p) openPlan(p.id, true);
-  }, [user, loaded, plans]);
+  }, [loaded, plans]);
 
   useEffect(() => setEditMode(false), [route.page, route.planId]);
 
-  // 지도 미리 받기: 설정값과, 앞으로 30일 안의 플랜 지도 자료를 받기 모듈에 알린다(받을지는 기기 · 연결 · 설정으로 받기 모듈이 정함)
   useEffect(() => setPrefetchMode(settings.mapPrefetch), [settings.mapPrefetch]);
   useEffect(() => {
-    if (!user) setPrefetchPlans([]);
-    else if (loaded) setPrefetchPlans(plans);
-  }, [user, loaded, plans]);
-  // 지도 받기(오프라인) 자동 받기: 출발 7일 전 ~ 끝나는 날인 플랜을 하루 한 번, 화면을 그리고 조금 뒤에
+    if (loaded) setPrefetchPlans(plans);
+  }, [loaded, plans]);
   useEffect(() => {
-    if (!user || !loaded) return;
+    if (!loaded || plans.length === 0) return;
     const t = window.setTimeout(() => void autoOffline(plans), 8000);
     return () => window.clearTimeout(t);
-  }, [user, loaded, plans]);
-  const { state: prefetch, progress: prefetchProgress } = usePrefetch(!!user);
-  /** 연결 종류를 모르는 휴대폰에 「지도 미리 받기」를 한 번 묻는 서랍(답하지 않고 닫아도 다시 묻지 않음) */
+  }, [loaded, plans]);
+  const { state: prefetch, progress: prefetchProgress } = usePrefetch(loaded);
   const [askDone, setAskDone] = useState(prefetchAsked);
   const askPrefetch = !!prefetch?.ask && prefetch.pending.files > 0 && settings.mapPrefetch === null && !askDone;
   const closeAsk = () => {
@@ -154,36 +157,62 @@ export default function App() {
     setAskDone(true);
   };
 
-  // 모든 플랜의 일정을 한 줄로. 지도 · 히스토리는 이것으로 센다.
+  const activePlans = useMemo(() => plans.filter((p) => !p.hidden), [plans]);
   const rows = useMemo<EntryRow[]>(
     () =>
-      plans
+      activePlans
         .flatMap((p) => p.entries.map((e) => ({ ...e, planId: p.id, planTitle: p.title })))
         .sort(compareEntries),
-    [plans],
+    [activePlans],
   );
-  // 일본 일정(또는 다른 곳에서 가져온 플랜)이 있으면 일본어 글꼴을 붙인다. 일본 한자가 네모로 보이지 않게
   useEffect(() => {
     if (plans.some((p) => p.source || p.entries.some((e) => isJapanRegion(e.regionCode)))) loadJapaneseFont();
   }, [plans]);
-  /** 보고 있는 플랜(플랜 화면일 때만) */
-  const currentPlan = user && route.page === 'plan' ? plans.find((p) => p.id === route.planId) : undefined;
+  const currentPlan = route.page === 'plan' ? plans.find((p) => p.id === route.planId) : undefined;
   const visible = useMemo(() => rows.filter((r) => matchesSel(r, route.sel)), [rows, route.sel]);
 
-  /** 패널(리스트 보기)이 열렸나: 전체는 설정, 반쪽은 이번에 연 것, 모바일은 서랍 안에 늘 펼침 */
   const panelOpen = axis === 'full' ? settings.panelOpen : axis === 'half' ? halfPanel : true;
-  const setPanel = (open: boolean) => {
-    if (axis === 'full') setSettings((s) => ({ ...s, panelOpen: open }));
-    else if (axis === 'half') setHalfPanel(open);
-  };
-  /** 사이드바에서 무언가를 골랐을 때: 모바일 서랍과 반쪽의 덮은 패널을 닫는다(전체의 패널은 그대로) */
-  const closeOverlays = () => {
+  const setPanel = useCallback(
+    (open: boolean) => {
+      if (axis === 'full') setSettings((s) => ({ ...s, panelOpen: open }));
+      else if (axis === 'half') setHalfPanel(open);
+      else setDrawerOpen(open);
+    },
+    [axis],
+  );
+  const closeOverlays = useCallback(() => {
     setDrawerOpen(false);
     setHalfPanel(false);
+  }, []);
+
+  /** 레일 탭 선택(리스트 · 로그인 · 정보): 이미 열려 있는 같은 탭이면 닫고, 다른 탭이면 전환하며 연다 */
+  const selectPanelTab = (tab: PanelTab) => {
+    if (axis === 'mobile') {
+      setPanelTab(tab);
+      setDrawerOpen(true);
+      return;
+    }
+    if (panelOpen && panelTab === tab) {
+      setPanel(false);
+    } else {
+      setPanelTab(tab);
+      setPanel(true);
+    }
   };
 
-  // 지도 붙이기(WebApp 「지도 고정」): home에서 지도와 목록이 쌓였을 때만. 켜면 지도는 헤더 아래에 남고 목록만 상자 안에서 넘긴다
-  const onHomeDash = route.page === 'home' && !!user;
+  // 화면 좌·우 가장자리 스와이프로 서랍(모바일) · 덮개 패널(반쪽) 여닫기 (Common GUI drawer-resize-swipe)
+  useDrawerSwipe({
+    axis,
+    railSide: settings.railSide,
+    open: axis === 'mobile' ? drawerOpen : halfPanel,
+    onOpen: useCallback(() => {
+      if (axis === 'mobile') setDrawerOpen(true);
+      else if (axis === 'half') setHalfPanel(true);
+    }, [axis]),
+    onClose: closeOverlays,
+  });
+
+  const onHomeDash = route.page === 'home';
   const pinSizes = usePinSizes(mainRef, mapBoxRef, onHomeDash && stacked && settings.mapPinned);
   const toggleMapPin = () => {
     const on = !settings.mapPinned;
@@ -191,20 +220,51 @@ export default function App() {
     showToast(on ? '지도 붙이기 — 목록만 아래 상자 안에서 넘깁니다' : '지도 붙이기 해제 — 화면을 밀면 지도가 위로 올라갑니다');
   };
 
+  const settingsBack = () => {
+    const target = prevNonSettingsHashRef.current;
+    if (target && target !== '#settings') location.hash = target;
+    else go('home');
+  };
+
+  /** 헤더 제목 (보조 페이지 포함 — 본문 내 중복 타이틀을 제거하고 헤더에 표시, Common GUI no-dup-page-title) */
+  const headerTitle = (() => {
+    if (route.page === 'settings') return '전체 설정';
+    if (route.page === 'login') return user ? '계정' : '로그인';
+    if (route.page === 'about') return '사이트 소개';
+    if (route.page === 'opensource') return '사용된 오픈소스';
+    if (route.page === 'help') return '도움말 · 단축키';
+    if (route.page === 'qna') return 'QnA';
+    if (route.page === 'share') return sharedTitle || 'Plans';
+    if (route.page === 'plan') return route.planId === 'new' ? '새 플랜' : currentPlan?.title || 'Plans';
+    return 'Plans';
+  })();
+
   const body = () => {
     if (route.page === 'login') return <LoginPage user={user} onDone={() => go('home')} />;
     if (route.page === 'about') return <AboutPage />;
-    if (route.page === 'settings') return <SettingsPage settings={settings} onChange={patchSettings} onBack={() => (history.length > 1 ? history.back() : go('home'))} />;
-    if (!ready) return <p className={page.muted}>불러오는 중…</p>;
-    // 공유받은 플랜: 로그인 없이(정한 계정이면 그 계정으로) 읽기만
-    if (route.page === 'share') return <SharedPlanPage token={route.token ?? ''} user={user} onTitle={setSharedTitle} />;
-    if (!user) {
+    if (route.page === 'opensource') return <OpenSourcePage />;
+    if (route.page === 'help') return <HelpPage />;
+    if (route.page === 'qna') return <QnaPage />;
+    if (route.page === 'settings') {
       return (
-        <div className={page.gate}>
-          <h2>로그인이 필요합니다</h2>
-          <p>일정과 위치는 로그인한 본인에게만 보입니다.</p>
-          <button className={page.btnPrimary} onClick={() => go('login')}>로그인</button>
-        </div>
+        <SettingsPage
+          settings={settings}
+          onChange={patchSettings}
+          user={user}
+          plans={plans}
+          onOpenPlan={openPlan}
+        />
+      );
+    }
+    if (!ready) return <p className={page.muted}>불러오는 중…</p>;
+    if (route.page === 'share') {
+      return (
+        <SharedPlanPage
+          token={route.token ?? ''}
+          user={user}
+          onTitle={setSharedTitle}
+          onImported={openPlan}
+        />
       );
     }
     const readError = error && <p className={page.error}>일정을 읽지 못했습니다: {error}</p>;
@@ -213,7 +273,7 @@ export default function App() {
         <>
           {readError}
           <PlanPage
-            uid={user.uid}
+            uid={activeUid}
             plans={plans}
             planId={route.planId}
             loaded={loaded}
@@ -243,7 +303,7 @@ export default function App() {
           </section>
           <section className={styles.dashList} aria-label="플랜 목록">
             <PlanList
-              plans={plans}
+              plans={activePlans}
               sel={route.sel}
               openId={openId}
               onToggle={(id) => setOpenId((cur) => (cur === id ? null : id))}
@@ -258,90 +318,142 @@ export default function App() {
     );
   };
 
+  /** 화면별 설정(상단 톱니): home은 잔디+지도, plan은 지도+타임라인+오프라인(전체 설정과 100% 동기화) */
+  const screenSettings =
+    route.page === 'plan' && route.planId !== 'new' ? (
+      <>
+        <PlanScreenSettings settings={settings} onChange={patchSettings} />
+        {currentPlan && <PlanOffline plan={currentPlan} />}
+      </>
+    ) : onHomeDash ? (
+      <HomeScreenSettings settings={settings} onChange={patchSettings} />
+    ) : undefined;
+
+  const sidePage: SidePage | 'home' | null =
+    route.page === 'home' ||
+    route.page === 'login' ||
+    route.page === 'about' ||
+    route.page === 'opensource' ||
+    route.page === 'help' ||
+    route.page === 'qna' ||
+    route.page === 'settings'
+      ? route.page
+      : null;
+
+  /** 페이지 공유 아이콘: 공유가 지원되는 화면(내 플랜 · 공유받은 플랜)에서만 노출(Common GUI share-opt-in) */
+  const showShare = (route.page === 'plan' && route.planId !== 'new' && !!currentPlan) || route.page === 'share';
+
   return (
     <SettingsContext.Provider value={settings}>
-    <ErrorBoundary>
-      {/* 화면 틀: 공유 파일 shell.css(WebApp Common GUI, 고치지 않음). Plans 계열은 레일 · 패널을 오른쪽에(data-side="right") */}
-      <div className="cg-shell" data-side="right" data-panel={panelOpen ? 'open' : undefined} data-drawer={drawerOpen ? 'open' : undefined}>
-        <RightSidebar
-          panelOpen={panelOpen}
-          plans={user ? plans : null}
-          currentPlanId={route.page === 'plan' ? route.planId : null}
-          userInitial={user ? (user.displayName || user.email || '?').slice(0, 1).toUpperCase() : null}
-          page={route.page === 'login' || route.page === 'about' || route.page === 'settings' ? route.page : null}
-          onTogglePanel={() => setPanel(!panelOpen)}
-          onClosePanel={() => setPanel(false)}
-          onCloseDrawer={() => setDrawerOpen(false)}
-          onOpenPlan={(id) => {
-            closeOverlays();
-            openPlan(id);
-          }}
-          onPage={(p) => {
-            closeOverlays();
-            go(p);
-          }}
-          onNewPlan={() => {
-            closeOverlays();
-            openPlan('new');
-          }}
-          newPlanActive={route.page === 'plan' && route.planId === 'new'}
-          planView={currentPlan ? (currentPlan.actual ? settings.planView : 'plan') : null}
-          hasActual={!!currentPlan?.actual}
-          onPlanView={(planView) => {
-            closeOverlays();
-            patchSettings({ planView });
-          }}
-        />
-        <div className={`cg-column ${styles.column}`}>
-          <HeaderBar
-            title={(route.page === 'share' ? sharedTitle : currentPlan?.title) || 'Plans'}
-            onMenu={axis === 'mobile' ? () => setDrawerOpen((v) => !v) : undefined}
-            theme={settings.theme}
-            onTheme={(theme) => setSettings((s) => ({ ...s, theme }))}
-            screenSettings={route.page === 'plan' && route.planId !== 'new' ? (
-              <>
-                <PlanScreenSettings settings={settings} onChange={patchSettings} />
-                {currentPlan && <PlanOffline plan={currentPlan} />}
-              </>
-            ) : undefined}
-            onSettingsPage={() => {
-              closeOverlays();
-              go('settings');
-            }}
-            onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
-            editActive={editMode}
-            shareLink={currentPlan && user ? { uid: user.uid, plan: currentPlan, shares: shares.filter((x) => x.planId === currentPlan.id) } : undefined}
-            onHome={route.page === 'plan' ? () => {
-              closeOverlays();
-              go('home');
-            } : undefined}
-            mapPin={onHomeDash && stacked ? { on: settings.mapPinned, onToggle: toggleMapPin } : undefined}
-          />
-          <main ref={mainRef} className={`cg-main ${styles.main}`}>
-            <div ref={contentRef} className={`cg-content ${styles.content}`}>
-              <ErrorBoundary>{body()}</ErrorBoundary>
+      <SettingsPatchContext.Provider value={patchSettings}>
+        <ErrorBoundary>
+          {/* 화면 틀: 공유 파일 shell.css. 레일 위치는 사용자 설정(railSide, Plans 계열 기본 right)이 우선 */}
+          <div
+            className="cg-shell"
+            data-side={settings.railSide}
+            data-panel={panelOpen ? 'open' : undefined}
+            data-drawer={drawerOpen ? 'open' : undefined}
+          >
+            <RightSidebar
+              panelOpen={panelOpen}
+              panelTab={panelTab}
+              panelWidth={settings.panelWidth}
+              railSide={settings.railSide}
+              onPanelWidth={(panelWidth) => patchSettings({ panelWidth })}
+              plans={plans}
+              currentPlanId={route.page === 'plan' ? route.planId : null}
+              user={user}
+              page={sidePage}
+              onHome={() => {
+                closeOverlays();
+                go('home');
+              }}
+              onSelectTab={selectPanelTab}
+              onClosePanel={() => setPanel(false)}
+              onCloseDrawer={() => setDrawerOpen(false)}
+              onOpenPlan={(id) => {
+                closeOverlays();
+                openPlan(id);
+              }}
+              onPage={(p) => {
+                closeOverlays();
+                go(p);
+              }}
+              onNewPlan={() => {
+                closeOverlays();
+                openPlan('new');
+              }}
+              newPlanActive={route.page === 'plan' && route.planId === 'new'}
+              planView={currentPlan ? (currentPlan.actual ? settings.planView : 'plan') : null}
+              hasActual={!!currentPlan?.actual}
+              onPlanView={(planView) => {
+                closeOverlays();
+                patchSettings({ planView });
+              }}
+            />
+            <div className={`cg-column ${styles.column}`}>
+              <HeaderBar
+                title={headerTitle}
+                onMenu={() => setDrawerOpen((v) => !v)}
+                theme={settings.theme}
+                onTheme={(theme) => patchSettings({ theme })}
+                screenSettings={screenSettings}
+                onSettingsPage={() => {
+                  closeOverlays();
+                  go('settings');
+                }}
+                onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
+                editActive={editMode}
+                showShare={showShare}
+                shareLink={
+                  currentPlan
+                    ? {
+                        uid: activeUid,
+                        plan: currentPlan,
+                        shares: shares.filter((x) => x.planId === currentPlan.id),
+                        owner: user ? { name: user.displayName ?? undefined, email: user.email ?? undefined } : null,
+                        onRequestLogin: () => selectPanelTab('login'),
+                      }
+                    : undefined
+                }
+                onHome={
+                  route.page === 'plan'
+                    ? () => {
+                        closeOverlays();
+                        go('home');
+                      }
+                    : undefined
+                }
+                mapPin={onHomeDash && stacked ? { on: settings.mapPinned, onToggle: toggleMapPin } : undefined}
+                hideSettingsIcon={route.page === 'settings'}
+                onSettingsBack={
+                  route.page === 'settings' && prevNonSettingsHashRef.current !== null ? settingsBack : undefined
+                }
+              />
+              <main ref={mainRef} className={`cg-main ${styles.main}`}>
+                <div ref={contentRef} className={`cg-content ${styles.content}`}>
+                  <ErrorBoundary>{body()}</ErrorBoundary>
+                </div>
+              </main>
             </div>
-          </main>
-        </div>
-      </div>
-      {askPrefetch && prefetch && (
-        <PrefetchAsk
-          pendingGz={prefetch.pending.gz}
-          onAnswer={(mapPrefetch) => {
-            patchSettings({ mapPrefetch });
-            closeAsk();
-          }}
-          onClose={closeAsk}
-        />
-      )}
-    </ErrorBoundary>
+          </div>
+          {askPrefetch && prefetch && (
+            <PrefetchAsk
+              pendingGz={prefetch.pending.gz}
+              onAnswer={(mapPrefetch) => {
+                patchSettings({ mapPrefetch });
+                closeAsk();
+              }}
+              onClose={closeAsk}
+            />
+          )}
+        </ErrorBoundary>
+      </SettingsPatchContext.Provider>
     </SettingsContext.Provider>
   );
 }
 
-/** 한 화면의 지도(왼쪽 위): 국외는 실제 지도 위에 점과 이동 경로, 서울은 자치구, 나머지는 시도별 일정 수. */
 function MapTab({ sel, rows, onSel, openId }: { sel: ViewSel; rows: EntryRow[]; onSel: (s: ViewSel) => void; openId: string | null }) {
-  // 펼친 플랜이 들른 구역(시도 · 서울 자치구)은 굵은 테두리로
   const opened = openId ? rows.filter((r) => r.planId === openId) : [];
   const noPoint = rows.filter((r) => !r.scope).length;
   const noPointNote = noPoint > 0 && <p className={page.muted}>위치가 없는 일정 {noPoint}개는 지도에 나오지 않습니다.</p>;

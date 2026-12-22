@@ -1,6 +1,7 @@
 import { BottomSheet } from './BottomSheet';
 import { TRANSPORT_LABEL, type PlanEntry } from '../types/plan';
 import { Icon } from './Icon';
+import { AssetImg } from './AssetImg';
 import { dayLabel } from './planFocus';
 import styles from './StayView.module.css';
 
@@ -74,7 +75,7 @@ export function TransportView({ entry, onClose, onEdit, onMemo }: {
       detail={detailRows.length || t.receipt ? (
         <>
           <dl className={styles.kv}>{detailRows}</dl>
-          {t.receipt && <img className={styles.receipt} src={t.receipt} alt="영수증" />}
+          {t.receipt && <AssetImg className={styles.receipt} src={t.receipt} alt="영수증" />}
         </>
       ) : undefined}
     >

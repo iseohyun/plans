@@ -5,9 +5,15 @@ import {
 } from '../types/plan';
 import { shrinkImage } from '../services/image';
 import { TRAIN_CARRIERS, hasStation, stationsOf, type StationLines } from '../constants/stations';
+import {
+  formatAirportByIata, loadBusTerminals, loadGlobalAirports, loadKrAirSchedules,
+  loadKrRailTimetables, loadRailStations, matchKrFlight, matchKrTrain,
+  type GlobalAirport, type KrFlightMatch, type KrTrainMatch,
+} from '../services/transit';
 import { Icon } from './Icon';
 import { NearStationPicker } from './NearStationPicker';
 import page from './Page.module.css';
+import { AssetImg } from './AssetImg';
 import styles from './PlanPage.module.css';
 
 /** 입력 중인 교통편. 숫자도 입력 칸 그대로 글로 둔다 */
@@ -147,15 +153,15 @@ const OTHER = '__other__';
  * 역 고르기: 그 열차(KTX · SRT · ITX …)의 정차역 목록이 있으면 노선별로 묶은 목록에서 고르고,
  * 목록에 없으면 「직접 입력」으로 글 칸이 된다. 목록이 없는 열차 · 비행기 · 버스는 처음부터 글 칸.
  */
-function PlaceInput({ value, onChange, lines, label, placeholder }: {
-  value: string; onChange: (v: string) => void; lines: StationLines | null; label: string; placeholder?: string;
+function PlaceInput({ value, onChange, lines, label, placeholder, listId }: {
+  value: string; onChange: (v: string) => void; lines: StationLines | null; label: string; placeholder?: string; listId?: string;
 }) {
   const [forced, setForced] = useState(false);
   const manual = !lines || forced || (!!value && !hasStation(lines, value));
   if (manual) {
     return (
       <span className={styles.placeRow}>
-        <input value={value} onChange={(e) => onChange(e.target.value)} maxLength={40} aria-label={label} placeholder={placeholder} />
+        <input value={value} onChange={(e) => onChange(e.target.value)} maxLength={40} aria-label={label} placeholder={placeholder} list={listId} />
         {lines && (
           <button type="button" className={styles.linkBtn} onClick={() => { setForced(false); onChange(''); }}>목록</button>
         )}
@@ -223,12 +229,24 @@ function CarrierInput({ value, onChange, kind }: { value: string; onChange: (v: 
  */
 export function TransportForm({ draft, onChange, editing, busy, error, onSubmit, onClose, onRemove, entries = [] }: Props) {
   const [imgBusy, setImgBusy] = useState(false);
-  /** 가까운 역 찾기를 연 칸 */
+  /** 가까운 역 · 공항 · 버스터미널 찾기를 연 칸 */
   const [near, setNear] = useState<'from' | 'to' | null>(null);
   const [imgError, setImgError] = useState<string | null>(null);
+  /** 공항 · 버스터미널 자동완성 목록(해당 교통편 종류일 때만 지연 로드) */
+  const [airOptions, setAirOptions] = useState<string[]>([]);
+  const [busOptions, setBusOptions] = useState<string[]>([]);
+  const airportsRef = useRef<GlobalAirport[]>([]);
+  /** 한국 열차 · 항공 정기 시간표 조회 상자 */
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [schedBusy, setSchedBusy] = useState(false);
+  const [schedNote, setSchedNote] = useState<string | null>(null);
+  const [trainHits, setTrainHits] = useState<KrTrainMatch[]>([]);
+  const [flightHits, setFlightHits] = useState<KrFlightMatch[]>([]);
+
   const L = TRANSPORT_LABEL[draft.kind];
   /** KTX · SRT · ITX면 정차역 목록 */
   const lines = draft.kind === 'train' ? stationsOf(draft.carrier) : null;
+  const placeListId = draft.kind === 'flight' ? 'transit-airports' : draft.kind === 'bus' ? 'transit-bus-terminals' : undefined;
   const setPay = (i: number, v: Partial<{ method: string; amount: string }>) =>
     set('payments', draft.payments.map((x, j) => (j === i ? { ...x, ...v } : x)));
   const setVia = (i: number, v: Partial<{ place: string; time: string }>) => set('via', draft.via.map((x, j) => (j === i ? { ...x, ...v } : x)));
@@ -236,20 +254,111 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
   const setSeat = (i: number, part: Partial<SeatPart>) =>
     set('seats', draft.seats.map((s, j) => (j === i ? { ...s, ...part } : s)));
 
+  useEffect(() => {
+    if (draft.kind !== 'flight' || airOptions.length) return;
+    let alive = true;
+    loadGlobalAirports().then((all) => {
+      if (!alive || !all.length) return;
+      airportsRef.current = all;
+      const featured = all
+        .filter((a) => a.country === 'kr' || a.nameKo || a.type === 'large')
+        .sort((a, b) => (a.country === 'kr' ? 0 : a.nameKo ? 1 : 2) - (b.country === 'kr' ? 0 : b.nameKo ? 1 : 2) || a.iata.localeCompare(b.iata))
+        .slice(0, 350)
+        .map((a) => (a.nameKo ? `${a.nameKo}(${a.iata})` : `${a.iata} ${a.name}`));
+      setAirOptions(featured);
+    });
+    return () => { alive = false; };
+  }, [draft.kind, airOptions.length]);
+
+  useEffect(() => {
+    if (draft.kind !== 'bus' || busOptions.length) return;
+    let alive = true;
+    loadBusTerminals('kr').then((all) => {
+      if (!alive || !all.length) return;
+      const major = all
+        .filter((t) => t.type !== 'local' || t.expressId || t.intercityId)
+        .map((t) => t.name);
+      setBusOptions([...new Set(major)].slice(0, 350));
+    });
+    return () => { alive = false; };
+  }, [draft.kind, busOptions.length]);
+
+  const lookupSchedule = async () => {
+    setSchedOpen(true);
+    setSchedBusy(true);
+    setSchedNote(null);
+    setTrainHits([]);
+    setFlightHits([]);
+    try {
+      if (draft.kind === 'train') {
+        const [doc, stations] = await Promise.all([loadKrRailTimetables(), loadRailStations('kr')]);
+        if (!doc || !stations.length) {
+          setSchedNote('시간표 자료를 불러오지 못했습니다.');
+          return;
+        }
+        const hits = matchKrTrain(doc, stations, { number: draft.number, from: draft.from, to: draft.to });
+        setTrainHits(hits);
+        if (!hits.length) setSchedNote('일치하는 국내 정기 열차가 없습니다. 열차 번호나 출발 · 도착역을 확인해 주세요.');
+      } else if (draft.kind === 'flight') {
+        const [doc, airports] = await Promise.all([loadKrAirSchedules(), airportsRef.current.length ? Promise.resolve(airportsRef.current) : loadGlobalAirports()]);
+        if (airports.length) airportsRef.current = airports;
+        if (!doc) {
+          setSchedNote('항공 정기편 자료를 불러오지 못했습니다.');
+          return;
+        }
+        const hits = matchKrFlight(doc, { number: draft.number, from: draft.from, to: draft.to });
+        setFlightHits(hits);
+        if (!hits.length) setSchedNote('일치하는 국내 · 국제 정기편이 없습니다. 편명(예: KE703)이나 출도착 공항(IATA)을 확인해 주세요.');
+      }
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
+  const applyTrain = (h: KrTrainMatch) => {
+    onChange({
+      ...draft,
+      carrier: h.carrier || draft.carrier,
+      number: h.no,
+      from: h.from,
+      to: h.to,
+      time: h.dep || draft.time,
+      arriveTime: h.arr || draft.arriveTime,
+    });
+    setSchedOpen(false);
+  };
+
+  const applyFlight = (h: KrFlightMatch) => {
+    const airList = airportsRef.current;
+    onChange({
+      ...draft,
+      carrier: h.airline || draft.carrier,
+      number: h.no,
+      from: formatAirportByIata(h.from, airList),
+      to: formatAirportByIata(h.to, airList),
+      time: h.dep || draft.time,
+      arriveTime: h.arr || draft.arriveTime,
+      terminal: h.terminal || draft.terminal,
+    });
+    setSchedOpen(false);
+  };
+
+  const nearTitle = draft.kind === 'flight' ? '가까운 공항 찾기' : draft.kind === 'bus' ? '가까운 버스터미널 찾기' : '가까운 역 찾기';
   const nearBtn = (which: 'from' | 'to') => (
     <button type="button" className={`${styles.iconBtn} ${near === which ? styles.iconOn : ''}`}
       onClick={() => setNear(near === which ? null : which)} aria-pressed={near === which}
-      title="가까운 KTX · SRT 역 찾기" aria-label={`${which === 'from' ? '출발' : '도착'}역: 가까운 KTX · SRT 역 찾기`}>
+      title={nearTitle} aria-label={`${which === 'from' ? '출발' : '도착'}${L.place}: ${nearTitle}`}>
       <Icon name="pin" />
     </button>
   );
   const nearBox = (which: 'from' | 'to') => (
     <NearStationPicker
+      kind={draft.kind}
       entries={entries}
       date={draft.date}
       carrier={draft.carrier}
       other={which === 'from' ? draft.to : draft.from}
-      otherLabel={which === 'from' ? '도착역' : '출발역'}
+      otherLabel={which === 'from' ? `도착${L.place}` : `출발${L.place}`}
       onPick={(name) => { set(which, name); setNear(null); }}
       onClose={() => setNear(null)}
     />
@@ -296,7 +405,7 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
               role="radio"
               aria-checked={draft.kind === k}
               className={draft.kind === k ? styles.segOn : ''}
-              onClick={() => set('kind', k)}
+              onClick={() => { setNear(null); setSchedOpen(false); set('kind', k); }}
             >
               {TRANSPORT_LABEL[k].name}
             </button>
@@ -308,30 +417,76 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
           <CarrierInput key={draft.kind} value={draft.carrier} onChange={(v) => set('carrier', v)} kind={draft.kind} />
         </label>
         <label>
-          {L.number}
+          <span className={styles.labelHead}>
+            <span>{L.number}</span>
+            {(draft.kind === 'train' || draft.kind === 'flight') && (
+              <button type="button" className={styles.linkBtn} onClick={() => void lookupSchedule()}>
+                시간표 조회
+              </button>
+            )}
+          </span>
           <input value={draft.number} onChange={(e) => set('number', e.target.value)} maxLength={20}
-            placeholder={draft.kind === 'train' ? '예: 101' : draft.kind === 'flight' ? '예: KE123' : '예: 1234'} />
+            placeholder={draft.kind === 'train' ? '예: 101' : draft.kind === 'flight' ? '예: KE703' : '예: 1234'} />
         </label>
+        {schedOpen && (draft.kind === 'train' || draft.kind === 'flight') && (
+          <div className={`${styles.wide} ${styles.nearBox}`} role="group" aria-label="정기 시간표 조회">
+            <div className={styles.nearHead}>
+              <span className={styles.placeLabel}>{draft.kind === 'train' ? '국내 정기 열차 시간표' : '국내 · 국제 정기 항공편'}</span>
+              <button type="button" className={styles.iconBtn} onClick={() => setSchedOpen(false)} title="닫기" aria-label="시간표 조회 닫기">
+                <Icon name="x" />
+              </button>
+            </div>
+            {schedBusy && <p className={styles.nearNote}>시간표를 찾는 중…</p>}
+            {schedNote && <p className={styles.nearNote}>{schedNote}</p>}
+            {trainHits.length > 0 && (
+              <ul className={styles.nearList}>
+                {trainHits.map((h, i) => (
+                  <li key={`${h.no}-${h.dep}-${i}`}>
+                    <button type="button" onClick={() => applyTrain(h)}>
+                      <b>{h.grade} {h.no}</b>
+                      <span className={styles.nearKm}>{h.dep} → {h.arr} ({h.min}분)</span>
+                      <span className={styles.nearOk}>{h.from} → {h.to}{h.fare ? ` · ${h.fare.toLocaleString()}원` : ''}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {flightHits.length > 0 && (
+              <ul className={styles.nearList}>
+                {flightHits.map((h, i) => (
+                  <li key={`${h.no}-${h.from}-${h.dep}-${i}`}>
+                    <button type="button" onClick={() => applyFlight(h)}>
+                      <b>{h.no} {h.airline}</b>
+                      <span className={styles.nearKm}>{h.dep} → {h.arr}</span>
+                      <span className={styles.nearOk}>{h.from} → {h.to}{h.terminal ? ` · ${h.terminal}` : ''}{h.days ? ` · ${h.days}` : ''}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className={styles.nearNote}>항목을 누르면 운영사 · 출도착지 · 시각이 채워집니다. 실제 운항은 변동될 수 있습니다.</p>
+          </div>
+        )}
 
         <h4 className={styles.group}>출발 · 도착</h4>
         {/* 출발지 오른쪽의 + 로 경유지를 더한다(지나는 차례대로 출발지 아래에) */}
         <div className={`${styles.wide} ${styles.placeField}`}>
           <span className={styles.placeLabel}>출발{L.place}</span>
           <div className={styles.placeLine}>
-            <PlaceInput value={draft.from} onChange={(v) => set('from', v)} lines={lines} label={`출발${L.place}`} />
-            {draft.kind === 'train' && nearBtn('from')}
+            <PlaceInput value={draft.from} onChange={(v) => set('from', v)} lines={lines} label={`출발${L.place}`} listId={placeListId} />
+            {nearBtn('from')}
             <button type="button" className={styles.iconBtn} title="경유지 더하기" aria-label="경유지 더하기"
               onClick={() => set('via', [...draft.via, { place: '', time: '' }])}>
               <Icon name="plus" />
             </button>
           </div>
-          {draft.kind === 'train' && near === 'from' && nearBox('from')}
+          {near === 'from' && nearBox('from')}
         </div>
         {draft.via.map((v, i) => (
           <div key={i} className={`${styles.wide} ${styles.placeField}`}>
             <span className={styles.placeLabel}>경유 {draft.via.length > 1 ? i + 1 : ''}</span>
             <div className={styles.placeLine}>
-              <PlaceInput value={v.place} onChange={(x) => setVia(i, { place: x })} lines={lines} label={`경유지 ${i + 1}`} />
+              <PlaceInput value={v.place} onChange={(x) => setVia(i, { place: x })} lines={lines} label={`경유지 ${i + 1}`} listId={placeListId} />
               <input type="time" className={styles.viaTime} value={v.time} onChange={(e) => setVia(i, { time: e.target.value })}
                 aria-label={`경유지 ${i + 1} 시각`} />
               <button type="button" className={styles.iconBtn} title="이 경유지 빼기" aria-label={`경유지 ${i + 1} 빼기`}
@@ -344,12 +499,22 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
         <div className={`${styles.wide} ${styles.placeField}`}>
           <span className={styles.placeLabel}>도착{L.place}</span>
           <div className={styles.placeLine}>
-            <PlaceInput value={draft.to} onChange={(v) => set('to', v)} lines={lines} label={`도착${L.place}`} />
-            {draft.kind === 'train' && nearBtn('to')}
+            <PlaceInput value={draft.to} onChange={(v) => set('to', v)} lines={lines} label={`도착${L.place}`} listId={placeListId} />
+            {nearBtn('to')}
             <span className={styles.placeSpacer} />
           </div>
-          {draft.kind === 'train' && near === 'to' && nearBox('to')}
+          {near === 'to' && nearBox('to')}
         </div>
+        {draft.kind === 'flight' && airOptions.length > 0 && (
+          <datalist id="transit-airports">
+            {airOptions.map((o) => <option key={o} value={o} />)}
+          </datalist>
+        )}
+        {draft.kind === 'bus' && busOptions.length > 0 && (
+          <datalist id="transit-bus-terminals">
+            {busOptions.map((o) => <option key={o} value={o} />)}
+          </datalist>
+        )}
         <label>
           <span>출발 날짜 <span className={styles.req}>(꼭)</span></span>
           <input type="date" value={draft.date} onChange={(e) => set('date', e.target.value)} required />
@@ -462,7 +627,7 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
           <span className={styles.receiptLabel}>영수증 사진 <span className={styles.req}>(선택 · 작게 줄여 저장)</span></span>
           {draft.receipt ? (
             <div className={styles.receiptBox}>
-              <img src={draft.receipt} alt="영수증" />
+              <AssetImg src={draft.receipt} alt="영수증" />
               <button type="button" className={page.btn} onClick={() => set('receipt', '')}>사진 빼기</button>
             </div>
           ) : (

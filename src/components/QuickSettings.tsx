@@ -55,7 +55,7 @@ export function QuickSettings({ open, top, onClose, theme, onTheme, screen, onSe
           <span className={styles.rowName}>테마</span>
           <ThemeIcons theme={theme} onTheme={onTheme} customNote="세 색은 설정 페이지에서 고칩니다" />
         </div>
-        <button type="button" className={styles.toPage} onClick={onSettingsPage}>설정 페이지로 →</button>
+        <button type="button" className={styles.toPage} onClick={onSettingsPage}>상세 설정으로 →</button>
       </section>
     </div>,
     document.body,

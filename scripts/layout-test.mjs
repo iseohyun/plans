@@ -53,7 +53,7 @@ const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 // 세 칸 축의 경계: 모바일 ≤ BP.phone · 반쪽 · 전체 ≥ BP.full(반쪽 쪽에서 적는 601 · 1279도 같은 경계)
 const windowWidths = new Set([BP.phone, BP.phone + 1, BP.full - 1, BP.full]);
 // WebApp Common GUI 공유 파일은 원본 그대로라 이 앱의 BP로 보지 않는다
-const SHARED = new Set(['tokens.css', 'shell.css', 'theme-icon.css']);
+const SHARED = new Set(['tokens.css', 'shell.css', 'theme-icon.css', 'map.css']);
 const boxWidths = new Set([BP.homeSide]);
 let mediaCount = 0;
 let containerCount = 0;

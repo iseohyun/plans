@@ -1,11 +1,13 @@
-import { useSettings, type PlanView } from '../services/settings';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, patchActual } from '../services/planStore';
+import { usePatchSettings, useSettings, type PlanView } from '../services/settings';
+import { useAxis } from '../services/axis';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
+import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setPlanHidden, patchActual } from '../services/planStore';
+import { showToast } from '../services/toast';
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
 import { MoveSheet } from './MoveSheet';
 import type { GeoResult } from '../services/geocode';
 import { MEAL_LABEL, abroadOf, hasPoint, mapEntriesOf, mealAt, type ActualTrack, type ActualVisit, type Plan, type PlanEntry, type Stay } from '../types/plan';
-import { JAPAN_GEO_CREDIT, JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
+import { JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
 import { prefetchWants, type PrefetchState } from '../services/mapPrefetch';
 import { isJapanRegion } from '../constants/regions';
 import { PrefetchNow } from './MapPrefetch';
@@ -21,13 +23,14 @@ import { StayForm, emptyStay, stayDraftFrom, stayInputFrom, type StayDraft } fro
 import { PlanTimeline } from './PlanTimeline';
 import { FeedImport } from './FeedImport';
 import { SourceBar } from './SourceBar';
+import { LinkedPlanBar } from './LinkedPlanBar';
 import { RegionMap, type RouteStop } from './RegionMap';
 import { useRoadLegs } from './roadLegs';
 import { touchFirst } from './mapLock';
+import type { GeoViewport } from './mapViewport';
 import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
-import remote from './RegionMap.module.css';
 
 /** 행정경계 지도에 그리는 일정: 국내와 일본(도도부현을 아는 것). 그 밖의 국외는 거리 지도에서만 */
 const onRegionMap = (e: PlanEntry) => e.scope === 'domestic' || isJapanRegion(e.regionCode);
@@ -170,7 +173,6 @@ function NewPlan({ uid, onCreated }: { uid: string; onCreated: (id: string) => v
 
   return (
     <div className={page.page}>
-      <h2>새 플랜</h2>
       <form className={page.card} onSubmit={submit}>
         <label className={styles.titleLabel}>
           플랜 제목
@@ -225,15 +227,74 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
   const [formOpen, setFormOpen] = useState(false);
   /** 지도 크게 보기 = 화면 가득(mapFullscreen.tsx) */
   const mapFull = useMapFullscreen<HTMLDivElement>();
-  const { mapDefault } = useSettings();
+  const settings = useSettings();
+  const { mapDefault, mapShowTitlebar } = settings;
+  const patchSettings = usePatchSettings();
+  const axis = useAxis();
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [splitDrag, setSplitDrag] = useState<{ w: number; h: number } | null>(null);
+  const isSplit = axis !== 'mobile' && (settings.mapLayout === 'split' || (settings.mapLayout === 'auto' && axis === 'full'));
+  const splitW = splitDrag?.w ?? settings.mapSplitW ?? 52;
+  const splitH = splitDrag?.h ?? settings.mapSplitH ?? 550;
+
+  const onCornerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !gridRef.current) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const gridW = Math.max(320, gridRef.current.clientWidth);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const baseW = settings.mapSplitW ?? 52;
+    const baseH = settings.mapSplitH ?? 550;
+    const side = settings.mapSplitSide;
+    let curW = baseW;
+    let curH = baseH;
+    const onMove = (ev: PointerEvent) => {
+      const dx = side === 'left' ? ev.clientX - startX : startX - ev.clientX;
+      const dy = ev.clientY - startY;
+      curW = Math.round(Math.min(75, Math.max(30, baseW + (dx / gridW) * 100)));
+      curH = Math.round(Math.min(900, Math.max(300, baseH + dy)));
+      setSplitDrag({ w: curW, h: curH });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setSplitDrag(null);
+      patchSettings({ mapSplitW: curW, mapSplitH: curH });
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
   const [mapMode, setMapMode] = useState<MapMode>(mapDefault);
+  /** 행정구역도 ↔ 거리 지도 전환 시 중심 좌표 · 축척 양방향 동기화(Common GUI map-layer-view-sync) */
+  const mapViewGetterRef = useRef<(() => GeoViewport | null) | null>(null);
+  const [syncedGeoView, setSyncedGeoView] = useState<GeoViewport | null>(null);
+  const prevMapDefaultRef = useRef<MapMode>(mapDefault);
+  const switchMapMode = useCallback((next: MapMode) => {
+    setMapMode((cur) => {
+      if (cur === next) return cur;
+      const v = mapViewGetterRef.current?.() ?? null;
+      if (v) setSyncedGeoView(v);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    if (prevMapDefaultRef.current !== mapDefault) {
+      prevMapDefaultRef.current = mapDefault;
+      switchMapMode(mapDefault);
+    }
+  }, [mapDefault, switchMapMode]);
   /** 지도 고정(리모컨의 자물쇠): 거리 · 행정경계 지도가 함께 쓴다. 터치 기기는 고정된 채, 마우스면 풀린 채로 시작한다 */
   const [mapLocked, setMapLocked] = useState(touchFirst);
   const [hover, setHover] = useState<Focus>(null);
   const [selected, setSelected] = useState<Focus>(null);
   const [focusKey, setFocusKey] = useState(0);
-  /** 지도의 ◀ ▶ 로 고른 약속(위치 있는 약속들 중의 차례). 이전 약속 → 이 약속 구간을 지도에 보인다 */
+  /** 지도의 ◀ ▶ 또는 재생 버튼으로 고른 약속(위치 있는 약속들 중의 차례) */
   const [step, setStep] = useState<number | null>(null);
+  /** 리모컨 재생(i-play/i-pause) 자동 진행 여부 */
+  const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 편집 모드의 「+ 가져오기」 상자(다른 곳 일정을 이 플랜에 복사) */
@@ -367,12 +428,16 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
   useEffect(() => {
     if (step == null) return;
     const id = playStops[step]?.root.id;
-    if (!id || selected?.kind !== 'entry' || selected.id !== id) setStep(null);
+    if (!id || selected?.kind !== 'entry' || selected.id !== id) {
+      setStep(null);
+      setPlaying(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
   /** ◀(-1) ▶(+1): 고른 일정(없으면 처음 · 끝)에서 앞뒤 약속으로. 타임라인에서도 그 약속이 골라진다 */
   const stepBy = (d: 1 | -1) => {
     if (!playStops.length) return;
+    setPlaying(false);
     let cur = step;
     if (cur == null && selected?.kind === 'entry') {
       const i = playStops.findIndex((s) => s.members.some((x) => x.id === selected.id));
@@ -381,6 +446,40 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
     const next = cur == null ? (d > 0 ? 0 : playStops.length - 1) : Math.max(0, Math.min(playStops.length - 1, cur + d));
     setStep(next);
     setSelected({ kind: 'entry', id: playStops[next].root.id });
+  };
+  /** 리모컨 재생(i-play / i-pause) 토글 */
+  const togglePlay = () => {
+    if (!playStops.length) return;
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    const startIdx = step == null || step >= playStops.length - 1 ? 0 : step + 1;
+    setStep(startIdx);
+    setSelected({ kind: 'entry', id: playStops[startIdx].root.id });
+    setPlaying(true);
+  };
+  useEffect(() => {
+    if (!playing) return;
+    if (step == null || step >= playStops.length - 1) {
+      setPlaying(false);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      const next = step + 1;
+      if (next < playStops.length) {
+        setStep(next);
+        setSelected({ kind: 'entry', id: playStops[next].root.id });
+      } else {
+        setPlaying(false);
+      }
+    }, STEP_MS);
+    return () => window.clearTimeout(t);
+  }, [playing, step, playStops]);
+  const resetMapExtra = () => {
+    setPlaying(false);
+    setStep(null);
+    setSyncedGeoView(null);
   };
 
   // 다른 기기에서 제목을 바꾸면 따라간다.
@@ -421,14 +520,45 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
     }
   };
 
-  const removePlan = async () => {
-    if (!confirm(`「${plan.title}」 플랜과 일정 ${plan.entries.length}개를 모두 지울까요? 되돌릴 수 없습니다.`)) return;
-    onBack();
+  const [hideBusy, setHideBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteTyped, setDeleteTyped] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  useEffect(() => {
+    if (!editMode) {
+      setDeleteOpen(false);
+      setDeleteTyped('');
+    }
+  }, [editMode, plan.id]);
+
+  const toggleHidePlan = async () => {
+    setHideBusy(true);
+    try {
+      const nextHidden = !plan.hidden;
+      await setPlanHidden(uid, plan.id, nextHidden);
+      showToast(nextHidden ? '일정을 목록에서 숨겼습니다 (사이드바 「숨긴 일정」에서 복원 가능)' : '숨긴 일정을 다시 표시합니다');
+      if (nextHidden) onBack();
+    } catch (err) {
+      console.error('[plans] 일정 숨기기 실패', err);
+      setError(`숨기기 상태를 바꾸지 못했습니다: ${describeError(err)}`);
+    } finally {
+      setHideBusy(false);
+    }
+  };
+
+  const confirmRemovePlan = async () => {
+    if (deleteTyped.trim() !== plan.title.trim() || deleteBusy) return;
+    setDeleteBusy(true);
     try {
       await deletePlan(uid, plan.id, !!plan.source);
+      showToast(`「${plan.title}」 일정을 완전히 삭제했습니다`);
+      onBack();
     } catch (err) {
       console.error('[plans] 플랜 지우기 실패', err);
-      alert(`플랜을 지우지 못했습니다: ${describeError(err)}`);
+      setError(`일정을 삭제하지 못했습니다: ${describeError(err)}`);
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -437,7 +567,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
   const modeBeforePick = useRef<MapMode | null>(null);
   const revealStreetMap = () => {
     if (modeBeforePick.current === null) modeBeforePick.current = mapMode;
-    setMapMode('street');
+    switchMapMode('street');
   };
 
   /** 일정 상자를 열 때마다 바뀐다. 좁은 화면에서는 상자가 지도 위(화면 밖)에 생기므로 그리로 굴려 보인다. */
@@ -718,91 +848,113 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
     const marked = mapEntries.filter((e) => inFocus(e, focus) && e.regionCode).map((e) => e.regionCode!);
     const overseas = plan.entries.filter((e) => e.scope === 'overseas' && !onRegionMap(e)).length;
     const route = routeOf(mapEntries, focus, legs, roads);
-    // 일본 약속이 있으면 일본 도도부현과 들른 현의 시정촌 경계를 함께 그린다. 국내 약속이 없으면(국내 공항을 뺀 일본 여행) 한국은 이웃 나라로만
     const jpPrefs = [...new Set(route.flatMap((r) => (isJapanRegion(r.regionCode) ? [r.regionCode!] : [])))].sort();
     const homeStops = route.some((r) => !isJapanRegion(r.regionCode));
-    // 지도 리모컨 맨 아래에 더하는 단추: 지도 바꾸기, 크게 보기 ↔ 원래 크기로(지도 고정 · 전체 보기는 지도가 그린다)
-    const remoteBottom = (
-      <>
-        <span className={remote.ctlSep} aria-hidden="true" />
-        <button className={remote.ctl} onClick={() => setMapMode((m) => (m === 'street' ? 'region' : 'street'))}
-          title={mapMode === 'street' ? '행정경계로 바꾸기' : '거리 지도로 바꾸기'}
-          aria-label={mapMode === 'street' ? '지도: 거리 지도. 누르면 행정경계' : '지도: 행정경계. 누르면 거리 지도'}>
-          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-layers" /></svg>
-        </button>
-        <button className={remote.ctl} onClick={large ? mapFull.close : mapFull.open}
-          title={large ? '원래 크기로' : '크게 보기'} aria-label={large ? '지도 원래 크기로' : '지도 크게 보기(화면 가득)'}>
-          <svg className="ico" aria-hidden="true"><use href={large ? '/icons.svg#i-unframe' : '/icons.svg#i-frame'} /></svg>
-        </button>
-      </>
-    );
+    const selectedDate = selected?.kind === 'date' ? selected.date : null;
+    const toggleLayer = () => switchMapMode(mapMode === 'street' ? 'region' : 'street');
+    const toggleFullscreen = () => (large ? mapFull.close() : mapFull.open());
     return (
-      <div ref={mapFull.ref} className={`${styles.mapCard} ${large ? styles.mapFull : ''}`}
-        role={large ? 'dialog' : undefined} aria-modal={large || undefined} aria-label={large ? '지도 크게 보기' : undefined}>
-        {/* 지도 위 줄: 왼쪽 기간(또는 고른 일정의 날짜 · 이름), 오른쪽 ◀ ▶ */}
-        <div className={styles.mapBar}>
-          <PrismText
-            stepMs={STEP_MS}
-            text={playStop ? `${dayLabel(playStop.root.date)}${playStop.root.time ? ` ${playStop.root.time}` : ''} ${playStop.root.name}` : rangeText(first, last)}
-            label={playStop ? '고른 일정' : '일정 기간'}
-          />
-          <div className={styles.tools}>
-            <button className={styles.iconBtn} onClick={() => stepBy(-1)} disabled={!playStops.length || step === 0}
-              title="이전 일정" aria-label="이전 일정">
-              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-chevl" /></svg>
-            </button>
-            <button className={styles.iconBtn} onClick={() => stepBy(1)} disabled={!playStops.length || step === playStops.length - 1}
-              title="다음 일정" aria-label="다음 일정">
-              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-chevr" /></svg>
-            </button>
+      <div
+        ref={mapFull.ref}
+        className={`cg-map-card ${large ? `is-fullscreen ${styles.mapFull}` : ''}`}
+        role={large ? 'dialog' : undefined}
+        aria-modal={large || undefined}
+        aria-label={large ? '지도 크게 보기' : undefined}
+      >
+        {/* 지도 타이틀바(.cg-map-titlebar): 현재 일정 + 앞/뒤로 가기 버튼, 상단·상세 설정에서 켜고 끔(기본 켜기) */}
+        <div className="cg-map-titlebar" hidden={!mapShowTitlebar}>
+          <button
+            type="button"
+            className="cg-map-tb-btn"
+            onClick={() => stepBy(-1)}
+            disabled={!playStops.length || step === 0}
+            title="이전 일정"
+            aria-label="이전 일정"
+          >
+            <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-chevl" /></svg>
+          </button>
+          <div className="cg-map-tb-main">
+            <PrismText
+              stepMs={STEP_MS}
+              text={playStop ? `${dayLabel(playStop.root.date)}${playStop.root.time ? ` ${playStop.root.time}` : ''} ${playStop.root.name}` : rangeText(first, last)}
+              label={playStop ? '고른 일정' : '일정 기간'}
+            />
           </div>
+          <button
+            type="button"
+            className="cg-map-tb-btn"
+            onClick={() => stepBy(1)}
+            disabled={!playStops.length || step === playStops.length - 1}
+            title="다음 일정"
+            aria-label="다음 일정"
+          >
+            <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-chevr" /></svg>
+          </button>
         </div>
-        <div className={styles.mapBody}>
-        {mapMode === 'street' ? (
-          <PlanMap
-            entries={mapEntries}
-            pick={formOpen ? draft.point : null}
-            focusKey={focusKey}
-            onPick={formOpen ? onPick : undefined}
-            focus={focus}
-            selected={selected}
-            onHover={setHover}
-            onSelect={select}
-            large={large}
-            playId={playStop?.root.id ?? null}
-            locked={mapLocked}
-            onLockedChange={setMapLocked}
-            remoteBottom={remoteBottom}
-            actual={actualView ? plan.actual ?? null : null}
-            actualStops={actualView ? actualStops : undefined}
-            legs={legs}
-            roads={roads}
-            routeLines={!actualView}
-          />
-        ) : (
-          <div className={styles.regionWrap}>
+        <div className="cg-map-body">
+          {mapMode === 'street' ? (
+            <PlanMap
+              entries={mapEntries}
+              pick={formOpen ? draft.point : null}
+              focusKey={focusKey}
+              onPick={formOpen ? onPick : undefined}
+              focus={focus}
+              selected={selected}
+              selectedDate={selectedDate}
+              onSelectDay={(date) => select({ kind: 'date', date })}
+              onHover={setHover}
+              onSelect={select}
+              large={large}
+              playId={playStop?.root.id ?? null}
+              locked={mapLocked}
+              onLockedChange={setMapLocked}
+              fullscreen={large}
+              onToggleFullscreen={toggleFullscreen}
+              onToggleLayer={toggleLayer}
+              playing={playing}
+              canPlay={playStops.length > 0}
+              onTogglePlay={togglePlay}
+              onResetExtra={resetMapExtra}
+              initialView={syncedGeoView}
+              viewGetterRef={mapViewGetterRef}
+              actual={actualView ? plan.actual ?? null : null}
+              actualStops={actualView ? actualStops : undefined}
+              legs={legs}
+              roads={roads}
+              routeLines={!actualView}
+            />
+          ) : (
             <RegionMap
+              embedded
               geoKey={jpPrefs.length ? (homeStops ? [PROVINCES_GEO, JAPAN_PREFS_GEO] : JAPAN_PREFS_GEO) : PROVINCES_GEO}
               detailKeys={jpPrefs.map(japanMunisGeo)}
               counts={counts}
               marked={marked}
               route={route}
               focused={!!focus && step == null}
+              selectedDate={selectedDate}
+              onSelectDay={(date) => select({ kind: 'date', date })}
               playId={playStop?.root.id ?? null}
               onRouteHover={(id) => setHover(id ? { kind: 'entry', id } : null)}
               onRouteSelect={(id) => select({ kind: 'entry', id })}
               locked={mapLocked}
               onLockedChange={setMapLocked}
-              remoteBottom={remoteBottom}
+              fullscreen={large}
+              onToggleFullscreen={toggleFullscreen}
+              onToggleLayer={toggleLayer}
+              playing={playing}
+              canPlay={playStops.length > 0}
+              onTogglePlay={togglePlay}
+              onResetExtra={resetMapExtra}
+              initialView={syncedGeoView}
+              viewGetterRef={mapViewGetterRef}
               actualPaths={actualView ? actualPaths : undefined}
               routeLines={!actualView}
             />
-            {formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
-            {overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
-            {jpPrefs.length > 0 && <p className={styles.mapNote}>일본 경계 <span lang="ja">{JAPAN_GEO_CREDIT}</span></p>}
-          </div>
-        )}
+          )}
         </div>
+        {mapMode === 'region' && formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
+        {mapMode === 'region' && overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
         {!large && prefetchHere && prefetch && <PrefetchNow state={prefetch.state} progress={prefetch.progress} />}
       </div>
     );
@@ -876,9 +1028,9 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
   const anyForm = formOpen || !!trForm;
   useEffect(() => {
     if (anyForm || modeBeforePick.current === null) return;
-    setMapMode(modeBeforePick.current);
+    switchMapMode(modeBeforePick.current);
     modeBeforePick.current = null;
-  }, [anyForm]);
+  }, [anyForm, switchMapMode]);
 
   return (
     <div className={styles.plan}>
@@ -899,8 +1051,32 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
       {error && !formOpen && <p className={page.error}>{error}</p>}
       {/* 다른 곳에서 복사해 온 플랜: 출처 · 확인 · 고르기 · 기록. 열 때 저절로 한 번 확인한다 */}
       {plan.source && !readOnly && <SourceBar uid={uid} plan={plan} editMode={editMode} />}
+      {/* BYOS 실시간 공유 링크에서 받아 연동된 플랜: 버전 비교 · 업데이트 반영 · 끊김 피드백 */}
+      {plan.importedFrom && !readOnly && <LinkedPlanBar plan={plan} />}
 
-      <section className={styles.timeline} aria-label="타임라인">
+      <div
+        ref={gridRef}
+        className={
+          isSplit
+            ? styles.planGridSplit
+            : `${styles.planGrid} ${settings.mapVerticalOrder === 'map-first' ? styles.planGridMapFirst : ''}`
+        }
+        style={
+          isSplit
+            ? {
+                gridTemplateColumns:
+                  settings.mapSplitSide === 'left'
+                    ? `${splitW}% minmax(0, 1fr)`
+                    : `minmax(0, 1fr) ${splitW}%`,
+              }
+            : undefined
+        }
+      >
+      <section
+        className={styles.timeline}
+        aria-label="타임라인"
+        style={isSplit ? { gridColumn: settings.mapSplitSide === 'left' ? 2 : 1, gridRow: 1 } : undefined}
+      >
         {/* 제목 글 · 지도 숨기기 없이 바로 타임라인. 편집 모드에서만 오른쪽에 + (새 일정) */}
         {editMode && (
           <div className={styles.cardBar}>
@@ -1033,11 +1209,89 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
         />
       )}
 
-      <MapFullscreenHost full={mapFull.full}>{mapCard(mapFull.full)}</MapFullscreenHost>
+      <div
+        className={styles.mapSlot}
+        style={
+          isSplit
+            ? ({
+                gridColumn: settings.mapSplitSide === 'left' ? 1 : 2,
+                gridRow: 1,
+                '--map-h': `${splitH}px`,
+              } as CSSProperties)
+            : undefined
+        }
+      >
+        <MapFullscreenHost full={mapFull.full}>{mapCard(mapFull.full)}</MapFullscreenHost>
+        {isSplit && !mapFull.full && (
+          <div
+            className={`${styles.cornerHandle} ${settings.mapSplitSide === 'left' ? styles.cornerRight : styles.cornerLeft}`}
+            role="separator"
+            aria-label="지도 폭과 높이 조절 (더블클릭으로 초기화)"
+            title="드래그해 지도 크기 조절 · 더블클릭으로 초기화"
+            onPointerDown={onCornerDown}
+            onDoubleClick={() => patchSettings({ mapSplitW: null, mapSplitH: null })}
+          />
+        )}
+      </div>
+      </div>
 
-      {editMode && (
+      {editMode && !readOnly && (
         <div className={styles.dangerZone}>
-          <button className={page.btnDanger} onClick={removePlan}>플랜 삭제</button>
+          <div className={styles.dangerBtns}>
+            <button type="button" className={page.btn} disabled={hideBusy} onClick={() => void toggleHidePlan()}>
+              {hideBusy ? '처리 중…' : plan.hidden ? '일정 다시 보이기' : '일정 숨기기'}
+            </button>
+            <button
+              type="button"
+              className={page.btnDanger}
+              onClick={() => {
+                setDeleteOpen((v) => !v);
+                setDeleteTyped('');
+              }}
+            >
+              일정 삭제
+            </button>
+          </div>
+          {deleteOpen && (
+            <div className={styles.deleteConfirm} role="alertdialog" aria-label="일정 완전 삭제 확인">
+              <p className={styles.deletePrompt}>
+                이 일정(항목 {plan.entries.length}개)을 완전히 삭제하려면 아래 입력 칸에 일정 제목{' '}
+                <strong>{plan.title}</strong>을(를) 그대로 입력해 주세요. 되돌릴 수 없습니다.
+              </p>
+              <div className={styles.deleteRow}>
+                <input
+                  type="text"
+                  className={styles.deleteInput}
+                  value={deleteTyped}
+                  placeholder={plan.title}
+                  aria-label="삭제할 일정 제목 확인 입력"
+                  autoComplete="off"
+                  onChange={(e) => setDeleteTyped(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && deleteTyped.trim() === plan.title.trim()) void confirmRemovePlan();
+                  }}
+                />
+                <button
+                  type="button"
+                  className={page.btnDanger}
+                  disabled={deleteTyped.trim() !== plan.title.trim() || deleteBusy}
+                  onClick={() => void confirmRemovePlan()}
+                >
+                  {deleteBusy ? '삭제 중…' : '완전히 삭제'}
+                </button>
+                <button
+                  type="button"
+                  className={page.btn}
+                  onClick={() => {
+                    setDeleteOpen(false);
+                    setDeleteTyped('');
+                  }}
+                >
+                  취소
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

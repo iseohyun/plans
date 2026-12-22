@@ -1,0 +1,197 @@
+/**
+ * SH BYOS 데이터 표준(sh-byos/1.0) 공용 클라이언트(src/services/byos.js)의 TypeScript 타입.
+ * byos.js는 표준 원본(sh-standard/byos/client/byos.js)을 수정하지 않고 그대로 복사해 사용한다.
+ */
+
+export type ByosVisibility = 'private' | 'public';
+
+export interface ByosImportedFrom {
+  ref?: string;
+  title?: string;
+  rev?: number;
+  remoteRev?: number;
+  importedAt?: string;
+  lastCheckedAt?: string;
+  status?: 'linked' | 'update-available' | 'broken';
+}
+
+export interface ByosMeta {
+  title: string;
+  rev: number;
+  createdAt?: string;
+  updatedAt: string;
+  updatedBy?: string;
+  timezone?: string;
+  visibility?: ByosVisibility;
+  tags?: string[];
+  importedFrom?: ByosImportedFrom;
+  shares?: Array<{
+    provider: 'gdrive' | 'onedrive' | 'url';
+    fileId: string;
+    audience?: 'anyone' | 'emails';
+    emails?: string[];
+    expiresAt?: string;
+    scope?: Record<string, unknown>;
+    sourceHash?: string;
+  }>;
+  [key: string]: unknown;
+}
+
+export interface ByosEnvelope<T = Record<string, unknown>> {
+  $schema?: string;
+  spec: 'sh-byos/1.0';
+  kind: string;
+  id: string;
+  meta: ByosMeta;
+  data: T;
+  extensions?: Record<string, unknown>;
+}
+
+export interface ByosTransportPrivate {
+  ticketNo?: string;
+  site?: string;
+  price?: number;
+  currency?: string;
+  paidAt?: string;
+  payments?: { method: string; amount?: number }[];
+  receiptAsset?: string;
+}
+
+export interface ByosTransport {
+  kind: 'flight' | 'train' | 'bus';
+  carrier?: string;
+  number?: string;
+  from?: string;
+  via?: { place: string; time?: string }[];
+  to?: string;
+  arriveDate?: string;
+  arriveTime?: string;
+  terminal?: string;
+  passengers?: string;
+  seats?: { from?: string; car?: string; seat?: string }[];
+  seatClass?: string;
+  memo?: string;
+  private?: ByosTransportPrivate;
+}
+
+export interface ByosEntry {
+  id: string;
+  date: string;
+  time?: string;
+  end?: string;
+  name: string;
+  place?: string;
+  address?: string;
+  area?: string;
+  lat?: number;
+  lng?: number;
+  scope?: 'domestic' | 'overseas';
+  regionCode?: string;
+  sigunguCode?: string;
+  country?: string;
+  stayId?: string;
+  meal?: 'breakfast' | 'lunch' | 'dinner' | 'snack';
+  branch?: 'L' | 'R';
+  memo?: string;
+  move?: { min?: number; by?: string };
+  moveAfter?: { min?: number; by?: string };
+  transport?: ByosTransport;
+}
+
+export interface ByosStayPublic {
+  room?: string;
+  breakfast?: boolean;
+}
+
+export interface ByosStayPrivate {
+  site?: string;
+  bookingUrl?: string;
+  bookingNo?: string;
+  pin?: string;
+  guestName?: string;
+  guestNameEn?: string;
+  phone?: string;
+  email?: string;
+  price?: number;
+  currency?: string;
+  vatIncluded?: boolean;
+  payment?: 'prepaid' | 'onsite';
+  cancelPolicy?: string;
+  captureAsset?: string;
+}
+
+export interface ByosStay {
+  id: string;
+  name: string;
+  checkIn: string;
+  checkInFrom?: string;
+  checkInTo?: string;
+  checkOut: string;
+  checkOutBy?: string;
+  address?: string;
+  addressEn?: string;
+  lat?: number;
+  lng?: number;
+  public?: ByosStayPublic;
+  private?: ByosStayPrivate;
+}
+
+export interface ByosPlanData {
+  entries: ByosEntry[];
+  stays?: ByosStay[];
+  actual?: Record<string, unknown>;
+}
+
+export interface ByosShareScope {
+  from?: string;
+  to?: string;
+  memo?: boolean;
+  seats?: boolean;
+  booking?: boolean;
+  actual?: boolean;
+}
+
+export interface ByosShareRef {
+  type: 'gd' | 'od' | 'url' | 'z';
+  value: string;
+}
+
+export interface ByosValidationResult {
+  ok: boolean;
+  errors: string[];
+}
+
+export interface ByosApi {
+  SPEC: 'sh-byos/1.0';
+  SCHEMA_BASE: string;
+  SCHEMA_BY_KIND: Record<string, string>;
+  DEFAULT_SHARE_SCOPE: Readonly<Required<Pick<ByosShareScope, 'memo' | 'seats' | 'booking' | 'actual'>>>;
+  createEnvelope<T>(opts: {
+    kind: string;
+    id?: string;
+    title?: string;
+    rev?: number;
+    createdAt?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    timezone?: string;
+    visibility?: ByosVisibility;
+    tags?: string[];
+    $schema?: string;
+    data: T;
+    extensions?: Record<string, unknown>;
+  }): ByosEnvelope<T>;
+  validateEnvelope(doc: unknown, expectedKind?: string): ByosValidationResult;
+  buildShareCopy<T>(doc: ByosEnvelope<T>, scopeOpts?: ByosShareScope): ByosEnvelope<T>;
+  encodeShareHash(doc: unknown): Promise<string>;
+  decodeShareHash<T = unknown>(payload: string): Promise<T>;
+  isSafeShareUrl(urlStr: string): boolean;
+  parseShareRef(input: string): ByosShareRef | null;
+  loadSharedJson<T = Record<string, unknown>>(
+    refOrString: string | ByosShareRef,
+    opts?: { expectedKind?: string; gdriveApiKey?: string; accessToken?: string },
+  ): Promise<ByosEnvelope<T>>;
+  exportJsonFile(doc: ByosEnvelope<unknown>, filename?: string): void;
+  readJsonFile<T = Record<string, unknown>>(file: File, expectedKind?: string): Promise<ByosEnvelope<T>>;
+  createLocalAdapter(dbName?: string): unknown;
+}

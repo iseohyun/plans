@@ -1,14 +1,29 @@
 import type { CSSProperties } from 'react';
-import { MAP_APPS, useSettings, type MapApp, type Settings, type Theme } from '../services/settings';
+import {
+  FONT_SCALE_MAX,
+  FONT_SCALE_MIN,
+  FONT_SCALE_STEP,
+  MAP_APPS,
+  MAP_LAYOUTS,
+  MAP_ROAD_LEVELS,
+  MAP_SPLIT_SIDES,
+  MAP_VERTICAL_ORDERS,
+  stepScale,
+  useSettings,
+  type MapApp,
+  type MapLegendPref,
+  type MapRoadLevel,
+  type Settings,
+  type Theme,
+} from '../services/settings';
 import { isDark } from '../services/themeColors';
 import { showToast } from '../services/toast';
+import { BP } from '../constants/breakpoints';
 import styles from './Settings.module.css';
 
 /**
- * 테마: 테마 아이콘 여섯 개씩 두 줄(사용자 결정, 2026-12-18 · 2026-12-19).
- * 1줄은 무채색 · 어두운 테마(시스템 · 밝게 · 어둡게 · 스톤 · 네이비 · 고대비), 2줄은 색이 있는 밝은 테마와 사용자 테마.
- * 아이콘의 모양과 색은 WebApp Common GUI 공유 파일 styles/theme-icon.css(theme-icon):
- * 밝은 테마는 흰 테두리, 어두운 테마는 어두운 테두리(지름의 1/8)에 테마색 알맹이, 시스템은 반반.
+ * 테마 12종 (WebApp Common GUI 체크리스트 필수).
+ * 모양·색·아이콘 전용 표시(이름은 title과 읽어 주기로만)는 공유 파일 styles/theme-icon.css를 따른다.
  */
 export const THEMES: { id: Theme; label: string }[] = [
   { id: 'system', label: '시스템' },
@@ -31,10 +46,9 @@ const RING_DARK = '#141615';
 
 /**
  * 테마 아이콘 고르기. 현재 화면 설정 판과 설정 페이지가 같이 쓴다.
- * 바꾼 테마는 화면에 글을 남기지 않고 토스트로만 알린다(「테마: 퍼플」). customNote를 주면 사용자 테마일 때 뒤에 붙인다.
+ * 모든 화면에서 아이콘만 보이며 이름은 title과 읽어 주기로만 남긴다(theme-icon.css).
  */
 export function ThemeIcons({ theme, onTheme, customNote }: { theme: Theme; onTheme: (t: Theme) => void; customNote?: string }) {
-  // 사용자 테마 아이콘은 지금 고른 바탕(테두리) · 강조(알맹이)로 그린다(현재 화면 설정 판은 포털이지만 같은 설정 문맥 안)
   const { customTheme } = useSettings();
   const customStyle = {
     '--theme-ring': isDark(customTheme.bg) ? RING_DARK : RING_LIGHT,
@@ -57,18 +71,19 @@ export function ThemeIcons({ theme, onTheme, customNote }: { theme: Theme; onThe
           title={t.label}
         >
           <span className="theme-icon" data-theme-icon={t.id} style={t.id === 'custom' ? customStyle : undefined} aria-hidden="true" />
-          <span className={`theme-name ${styles.discLabel}`}>{t.label}</span>
+          <span className="theme-name">{t.label}</span>
         </button>
       ))}
     </div>
   );
 }
 
-/** 지도 앱 고르기 그림: 앱 로고 대신 이름 첫 글자를 앱 색 동그라미에. 고른 것만 진하게 */
+/** 지도 앱 고르기 그림: 40px 둥근 사각 브랜드 마크. 선택된 앱만 컬러 · 진하게 + 바깥 고리, 나머지는 흑백 · 흐리게 */
 const MAP_APP_INFO: Record<MapApp, { label: string; mark: string }> = {
   naver: { label: '네이버 지도', mark: 'N' },
   kakao: { label: '카카오맵', mark: 'K' },
   google: { label: '구글 지도', mark: 'G' },
+  apple: { label: '애플 지도', mark: 'A' },
 };
 
 export function MapAppPicker({ mapApp, onMapApp }: { mapApp: MapApp; onMapApp: (a: MapApp) => void }) {
@@ -92,7 +107,7 @@ export function MapAppPicker({ mapApp, onMapApp }: { mapApp: MapApp; onMapApp: (
   );
 }
 
-/** 둘 중 하나 고르기(작은 알약 단추) */
+/** 알약형 세그먼트 단추 */
 export function Seg<T extends string>({ value, options, onChange, label }: {
   value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string;
 }) {
@@ -108,6 +123,81 @@ export function Seg<T extends string>({ value, options, onChange, label }: {
   );
 }
 
+/** 중첩 글자 크기 조절: 더 작게 · 기본크기 · 더 크게 + 현재 수치 (70% ~ 160%) */
+export function ScaleControl({
+  value,
+  onChange,
+  label,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  label: string;
+}) {
+  const pct = Math.round(value * 100);
+  return (
+    <div className={styles.scaleRow} role="group" aria-label={label}>
+      <button
+        type="button"
+        className={styles.pillBtn}
+        disabled={value <= FONT_SCALE_MIN}
+        onClick={() => onChange(stepScale(value, -FONT_SCALE_STEP))}
+      >
+        더 작게
+      </button>
+      <button
+        type="button"
+        className={`${styles.pillBtn} ${pct === 100 ? styles.pillOn : ''}`}
+        onClick={() => onChange(1)}
+      >
+        기본크기
+      </button>
+      <button
+        type="button"
+        className={styles.pillBtn}
+        disabled={value >= FONT_SCALE_MAX}
+        onClick={() => onChange(stepScale(value, FONT_SCALE_STEP))}
+      >
+        더 크게
+      </button>
+      <span className={styles.scaleVal} aria-live="polite">{pct}%</span>
+    </div>
+  );
+}
+
+/** 도로 표시 원형 버튼(0 · 1 · 2, 텍스트 미표시 표준) */
+export function RoadLevelButtons({
+  value,
+  onChange,
+}: {
+  value: MapRoadLevel;
+  onChange: (v: MapRoadLevel) => void;
+}) {
+  return (
+    <div className={styles.inlineBtns} role="group" aria-label="도로 표시 단계">
+      {MAP_ROAD_LEVELS.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          className="cg-map-pop-circle"
+          aria-pressed={value === o.id}
+          title={o.title}
+          aria-label={o.title}
+          onClick={() => onChange(o.id)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 범례 현재 켜짐 여부 계산 (auto면 모바일 꺼짐 · 그 밖 켜짐) */
+export function isLegendShown(pref: MapLegendPref): boolean {
+  if (pref === 'true') return true;
+  if (pref === 'false') return false;
+  return typeof window === 'undefined' ? true : window.innerWidth > BP.phone;
+}
+
 /** 켜고 끄기 한 줄 */
 export function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -118,14 +208,116 @@ export function Toggle({ label, checked, onChange }: { label: string; checked: b
   );
 }
 
-/** 현재 화면 설정 · 플랜 화면: 지도 기본 보기 · 이동 메모 보이기 · 현재 일정 강조 · 지난 일정 흐리게 */
+/** 체크 칩 줄(범례 · 타이틀바 · 잔디 설정 등) */
+export function CheckChip({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className={styles.checkChip}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+/** 잔디(1년 보기) 설정 3종: 요일표시 · 월 표시 · 휴일표시 (상단 설정 · 상세설정 공용) */
+export function YearSettingsChips({ settings, onChange }: { settings: Settings; onChange: (p: Partial<Settings>) => void }) {
+  return (
+    <div className={styles.chipLine}>
+      <CheckChip label="요일표시" checked={settings.yearShowWeekday} onChange={(yearShowWeekday) => onChange({ yearShowWeekday })} />
+      <CheckChip label="월 표시" checked={settings.yearShowMonthUnit} onChange={(yearShowMonthUnit) => onChange({ yearShowMonthUnit })} />
+      <CheckChip label="휴일표시" checked={settings.yearShowHoliday} onChange={(yearShowHoliday) => onChange({ yearShowHoliday })} />
+    </div>
+  );
+}
+
+/** 현재 화면 설정 · home 화면: 잔디 표시 + 지도(도로 · 범례 · 글자 크기) */
+export function HomeScreenSettings({ settings, onChange }: { settings: Settings; onChange: (p: Partial<Settings>) => void }) {
+  return (
+    <div className={styles.screenList}>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>잔디</span>
+        <YearSettingsChips settings={settings} onChange={onChange} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>도로 표시</span>
+        <RoadLevelButtons value={settings.mapRoadLevel} onChange={(mapRoadLevel) => onChange({ mapRoadLevel })} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>지도 표시</span>
+        <div className={styles.chipLine}>
+          <CheckChip
+            label="범례"
+            checked={isLegendShown(settings.mapShowLegend)}
+            onChange={(on) => onChange({ mapShowLegend: on ? 'true' : 'false' })}
+          />
+        </div>
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>지도 글자</span>
+        <ScaleControl label="지도 글자 크기" value={settings.mapFontScale} onChange={(mapFontScale) => onChange({ mapFontScale })} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>지도 배치</span>
+        <Seg label="지도 배치" value={settings.mapLayout} onChange={(mapLayout) => onChange({ mapLayout })} options={MAP_LAYOUTS} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>세로 순서</span>
+        <Seg label="세로 순서" value={settings.mapVerticalOrder} onChange={(mapVerticalOrder) => onChange({ mapVerticalOrder })} options={MAP_VERTICAL_ORDERS} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>2단 지도 위치</span>
+        <Seg label="2단 지도 위치" value={settings.mapSplitSide} onChange={(mapSplitSide) => onChange({ mapSplitSide })} options={MAP_SPLIT_SIDES} />
+      </div>
+    </div>
+  );
+}
+
+/** 현재 화면 설정 · 플랜 화면: 지도(레이어 · 도로 · 범례 · 타이틀바 · 글자 크기) + 타임라인 표시 (전체 설정과 100% 동기화) */
 export function PlanScreenSettings({ settings, onChange }: { settings: Settings; onChange: (p: Partial<Settings>) => void }) {
   return (
     <div className={styles.screenList}>
-      <div className={styles.toggle}>
-        <span>지도 기본 보기</span>
-        <Seg label="지도 기본 보기" value={settings.mapDefault} onChange={(mapDefault) => onChange({ mapDefault })}
-          options={[{ id: 'region', label: '행정경계' }, { id: 'street', label: '거리 지도' }]} />
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>지도 기본</span>
+        <Seg
+          label="지도 기본 보기"
+          value={settings.mapDefault}
+          onChange={(mapDefault) => onChange({ mapDefault })}
+          options={[{ id: 'region', label: '행정구역도' }, { id: 'street', label: '거리 지도' }]}
+        />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>도로 표시</span>
+        <RoadLevelButtons value={settings.mapRoadLevel} onChange={(mapRoadLevel) => onChange({ mapRoadLevel })} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>지도 표시</span>
+        <div className={styles.chipLine}>
+          <CheckChip
+            label="범례"
+            checked={isLegendShown(settings.mapShowLegend)}
+            onChange={(on) => onChange({ mapShowLegend: on ? 'true' : 'false' })}
+          />
+          <CheckChip
+            label="지도 타이틀바"
+            checked={settings.mapShowTitlebar}
+            onChange={(mapShowTitlebar) => onChange({ mapShowTitlebar })}
+          />
+        </div>
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>지도 글자</span>
+        <ScaleControl label="지도 글자 크기" value={settings.mapFontScale} onChange={(mapFontScale) => onChange({ mapFontScale })} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>지도 배치</span>
+        <Seg label="지도 배치" value={settings.mapLayout} onChange={(mapLayout) => onChange({ mapLayout })} options={MAP_LAYOUTS} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>세로 순서</span>
+        <Seg label="세로 순서" value={settings.mapVerticalOrder} onChange={(mapVerticalOrder) => onChange({ mapVerticalOrder })} options={MAP_VERTICAL_ORDERS} />
+      </div>
+      <div className={styles.screenRow}>
+        <span className={styles.screenLabel}>2단 지도 위치</span>
+        <Seg label="2단 지도 위치" value={settings.mapSplitSide} onChange={(mapSplitSide) => onChange({ mapSplitSide })} options={MAP_SPLIT_SIDES} />
       </div>
       <Toggle label="이동 메모 보이기" checked={settings.showMoves} onChange={(showMoves) => onChange({ showMoves })} />
       <Toggle label="현재 일정 강조" checked={settings.highlightNow} onChange={(highlightNow) => onChange({ highlightNow })} />

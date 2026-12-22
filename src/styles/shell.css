@@ -8,7 +8,7 @@
      전체   ≥ 1280px       레일 + 패널. 패널은 열리면 본문을 밀어냄, 처음에 열림
 
    뼈대
-     <div class="cg-shell" data-side="left" data-panel="open">     data-side: left | right(계열이 바꿈) · data-panel: open | 없음
+     <div class="cg-shell" data-side="left" data-panel="open">     data-side: left | right(기본값은 표준 left · 계열이 바꿀 수 있고 사용자 설정이 우선) · data-panel: open | 없음
        <aside class="cg-sidebar">                                   data-drawer="open"은 .cg-shell에 (모바일 서랍)
          <nav class="cg-rail"><div class="cg-rail-group">…</div><div class="cg-rail-group">…</div></nav>
          <section class="cg-panel"><div class="cg-panel-head">…</div><div class="cg-panel-body">…</div><div class="cg-panel-foot">…</div></section>
@@ -40,6 +40,8 @@
 .cg-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 1rem; }
 .cg-header-mid { flex: 1; min-width: 0; display: flex; align-self: stretch; align-items: flex-end; justify-content: center; }
 .cg-header-end { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.cg-shell[data-side="right"] .cg-menu-btn { order: 10; }
+@media (min-width: 601px) { .cg-menu-btn { display: none; } }
 @media (max-width: 559px) { .cg-header .cg-title { display: none; } }
 
 .cg-icon-btn {
@@ -73,9 +75,14 @@
 .cg-rail-btn:hover, .cg-rail-btn[aria-pressed="true"] { background: var(--active); }
 
 .cg-panel {
-  width: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--sunken);
+  position: relative; width: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--sunken);
   transition: width var(--t-base) ease;
 }
+.cg-resizer {
+  position: absolute; top: 0; bottom: 0; inset-inline-end: 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none;
+}
+.cg-resizer:hover, .cg-resizer.is-dragging { background: color-mix(in srgb, var(--fg) 22%, transparent); }
+.cg-shell[data-side="right"] .cg-resizer { inset-inline-end: auto; inset-inline-start: 0; }
 .cg-shell[data-panel="open"] .cg-panel { width: var(--panel-w); border-inline-end: 1px solid var(--line); }
 .cg-shell[data-side="right"][data-panel="open"] .cg-panel { border-inline-end: 0; border-inline-start: 1px solid var(--line); }
 .cg-panel-head {
@@ -106,6 +113,7 @@
   .cg-shell[data-side="right"] .cg-sidebar { inset-inline-start: auto; inset-inline-end: 0; transform: translateX(100%); }
   .cg-shell[data-drawer="open"] .cg-sidebar { transform: none; }
   .cg-panel, .cg-shell[data-panel="open"] .cg-panel { width: var(--panel-w); border-inline-end: 1px solid var(--line); }
+  .cg-shell[data-side="right"] .cg-panel, .cg-shell[data-side="right"][data-panel="open"] .cg-panel { border-inline-end: 0; border-inline-start: 1px solid var(--line); }
   .cg-shell[data-drawer="open"] .cg-backdrop { display: block; position: fixed; inset: 0; z-index: var(--z-backdrop); background: var(--scrim); }
 }
 

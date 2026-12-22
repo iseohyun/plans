@@ -14,20 +14,20 @@
 
 | 항목 | 이 앱 | 까닭 |
 | :--- | :--- | :--- |
-| 사이드바 위치 | 레일 + 패널을 오른쪽에 둠. 헤더의 메뉴 아이콘도 오른쪽 끝 | 사용자 요청(오른쪽 사이드바) |
-| 헤더 필터 아이콘 | 두지 않음 | 오른쪽 사이드바의 보기 고르기가 필터 구실을 함 |
-| 헤더 오른쪽 아이콘 | 지도 붙이기(home에서 쌓였을 때만) · 연필(플랜 화면에서만) · 공유 · 설정 · 메뉴. 새 플랜 + 는 사이드바 「리스트 보기」 머리에 둠 | 연필은 Plans 계열 편집 모드. + 자리는 사용자 결정(2026-12-11) |
-| 헤더 탭 | 두지 않음. 지도 · 플랜 목록 · 히스토리를 한 화면에 둠 | 사용자 결정(2026-12-08, 한눈에 보이게) |
-| 공통 아이콘 | `i-plus`(Lucide `plus`)를 앱의 `public/icons.svg`에 더함(Plans 계열 더한 아이콘) | 공통 아이콘 표에 「새로 만들기」가 없음. 표에 올릴 후보. 지도 리모컨의 확대 · 축소 단추는 없앰(2026-12-19, `i-minus` 뺌) |
+| 사이드바 위치 | Plans 계열 기본값은 오른쪽(`right`). 전체 설정 「레일 위치」로 왼쪽(`left`) · 오른쪽(`right`) 선택 가능(사용자 설정 우선) | Plans 계열 기본 오른쪽 + Common `rail-side` 적용(2026-12-22) |
+| 헤더 필터 아이콘 | 두지 않음 | 사이드바의 보기 고르기가 필터 구실을 함 |
+| 헤더 오른쪽 아이콘 | 지도 붙이기(home에서 쌓였을 때만) · 연필(플랜 화면에서만) · 공유(내 플랜 · 공유받은 플랜에서만 opt-in) · 설정(설정 화면에서는 숨기고 `i-undo` 되돌아가기 표시) · 메뉴(모바일 600px 이하에서만). 새 플랜 + 는 사이드바 「리스트 보기」 머리에 둠 | 연필은 Plans 계열 편집 모드. 공유 opt-in · 메뉴 모바일 전용 · 설정 `i-undo` 반영(2026-12-22) |
+| 헤더 탭 | 두지 않음. 지도 · 플랜 목록 · 1년 잔디 보기를 한 화면에 둠 | 사용자 결정(2026-12-08, 한눈에 보이게) |
+| 공통 아이콘 | `i-plus`(Plans 계열), `i-refresh`(Lucide `refresh-cw`), `i-trash`(Lucide `trash-2`)를 앱의 `public/icons.svg`에 더함. `i-maximize` · `i-minimize` · `i-undo`는 표준 원본 그대로. 지도 리모컨 확대 · 축소 단추 없음 | `map-saved-data-table` 개별 새로고침 · 삭제 아이콘 추가(2026-12-22) |
 | 검색 결과로 옮겨 가기 | 주소 검색 결과를 고르면 핀을 확인하도록 배율 16 이상으로 옮김 | 「옮겨 가기」 규칙(화면 안이면 배율 유지)은 목록 고르기용. 여기서는 핀 위치를 확인해야 함 |
-| 테마 아이콘 크기 | 넓은 · 좁은 화면 모두 40px, 여섯 개씩 두 줄. 넓은 화면은 이름을 아이콘 아래에(WebApp은 24px 옆에 이름, 좁은 화면 32px) | Plans 계열 「설정」 그리는 규칙(폰에서 누르기 쉽게, 사용자 결정 2026-12-19) |
+| 테마 아이콘 크기 | 모든 화면 아이콘만(이름은 `title` · 읽어 주기). 크기는 40px, 여섯 개씩 두 줄 | 표준 `theme-icon.css`(아이콘 전용) 적용, 터치 편의상 40px 유지(2026-12-22) |
 | 사용자 테마 토스트 | 「테마: 사용자 · 세 색은 설정 페이지에서 고칩니다」 | 이 앱은 전체 설정을 「설정 페이지」라 부름(Plans 계열) |
-| 단축키 | 아직 없음. 전체 설정은 「설정 페이지」(`#settings`, 레일의 설정)로 있음 | 틀 단계 |
+| 단축키 | 정보 서랍 › 도움말 › 「단축키 · 사용예시」(`#help`)에서 안내(설정 페이지에는 두지 않음) | Common `rail-bottom` · `settings-sections` 반영(2026-12-22) |
 | 지도 API 묶기 | 아직 없음 | 틀 단계, 국외 일정이 적음 |
-| 지도 고정(`map-pin`) 이름 | 「지도 붙이기」(지도 아이콘, 켜면 채운 모양). 알림도 「지도 붙이기 — …」 · 「지도 붙이기 해제 — …」 | 지도 리모컨의 「지도 고정」(자물쇠, Plans 계열)과 헷갈리지 않게(사용자 결정 2026-12-19) |
+| 지도 고정(`map-pin`) 이름 | 「지도 붙이기」(지도 아이콘, 켜면 채운 모양). 알림도 「지도 붙이기 — …」 · 「지도 붙이기 해제 — …」 | 지도 리모컨의 「현재 지도 잠금」(자물쇠)과 헷갈리지 않게(사용자 결정 2026-12-19) |
 | home이 쌓였을 때 지도 높이 | 550px 그대로. 지도 붙이기를 켰을 때만 창 높이의 45%(280 ~ 420px)로 줄임(WebApp은 쌓이면 늘 45%) | 붙이지 않으면 화면째 넘기므로 지도를 줄일 까닭이 없음. 붙이면 목록 상자 자리를 남김 |
-| 한눈에 보기 | Plans home(지도 · 플랜 목록 · 히스토리)을 씀. 보기(전체 · 서울 · 국외 · 해마다)를 주소에 담아 세 칸이 같이 씀. 기간 막대 · 달 고르기 · 그달 목록 · 1년 보기는 두지 않음 | 플랜 단위로 보는 앱(Plans 계열 home 배치) |
-| 확대 · 이동 | 휠 · 끌기 · 두 손가락 · 두 번 누르기. 확대 · 축소 단추 없음. 최대 12배(일본이 들어간 지도는 화면 폭이 경도 약 0.7도가 될 때까지). 움직임은 지도 리모컨의 「지도 고정」으로 잠금 | Plans 계열 지도 리모컨(단추를 뺀 것은 사용자 결정 2026-12-19) |
+| 한눈에 보기 | Plans home(지도 · 플랜 목록 · 1년 잔디 보기 `HistoryGraph`)을 씀. 보기(전체 · 서울 · 국외 · 해마다)를 주소에 담아 세 칸이 같이 씀. 기간 막대 · 달 고르기 · 그달 목록은 두지 않음 | 플랜 단위로 보는 앱(Plans 계열 home 배치 + Common `year-view` 적용 2026-12-22) |
+| 확대 · 이동 | 휠 · 끌기 · 두 손가락 · 두 번 누르기. 확대 · 축소 단추 없음. 최소 0.06배(세계지도 조망) ~ 최대 12배(일본 포함 지도는 경도 약 0.7°까지). 움직임은 리모컨 「현재 지도 잠금」으로 잠금 | Common `map-display-standard` · `map-viewport-cull` 반영(2026-12-22) |
 | 경계선 그리기의 좌표 · 움직이는 동안 | 화면 px가 아니라 지도 좌표(viewBox)로 그리고, 움직이는 동안은 `transform` 대신 viewBox를 바꿔 옮김. 좌표 자리 수는 배율에 따라 화면 0.1px 안팎(0.125px 이하)이 되게. 이름표 · 약속 점 · 이동선은 움직이는 동안에도 늘 같은 크기로 다시 놓음(옮기기만 하는 것은 면 · 경계선 · 배경 큰길) | 이 앱의 지도는 viewBox로 확대 · 이동함(transform과 같은 효과). 이름표는 가볍고 배율에 따라 고르는 것이 바뀜 |
 | 토스트 자리 | 공유 `.cg-toast`(헤더 안) 대신 `HeaderBar`의 `Toast`를 body에 그리고 헤더 끝에서 잼 | 현재 화면 설정 판 · 공유 서랍(`--z-drawer`)보다 위에 떠야 함. 헤더 안이면 그 판에 가려짐 |
 | 헤더 제목 | `cg-title` 대신 앱의 `.title`(좁은 폰에서도 보임) · 왼쪽에 앱 아이콘(플랜 화면) | 플랜 이름을 폰에서도 보여야 함(Plans 계열 헤더 차례) |
@@ -37,12 +37,42 @@
 
 | 항목 ID | 판 | 결정 | 날짜 | 메모 |
 | :--- | :--- | :--- | :--- | :--- |
+| share-sheet-owner-and-mode | 다음 판(미정) | 적용 | 2026-12-22 | `ShareSheet.tsx`/`ShareSheet.module.css`: 타이틀 원본 사용자(`meta.owner` / 비로그인 `사용자: 이름없음` 로그인 유도) + 업링크 새로고침(`i-refresh`)/연결 끊기(`i-link`/`i-unlink`), 첫 항목 `공유방식`(`링크`/`파일복사`, `파일복사` 시 기간·받는 사람 숨김), 하단 100% 폭 `공유`/`취소` 버튼 |
+| settings-drawer-fit-and-footer-link | 다음 판(미정) | 적용 | 2026-12-22 | `Settings.module.css` `.panel`: `max-height: calc(100dvh - var(--header-h) - 12px)` + `overflow-y: auto`, `QuickSettings.tsx` 가장 아래 단독 행 「상세 설정으로 →」(중복 버튼 없음) |
+| share-sheet-and-byos-settings | 다음 판(미정) | 적용 | 2026-12-22 | `ShareSheet.tsx` 2열 폼·만든 링크 목록·이 화면 주소 + `SettingsPage.tsx` 일정·잔디 세팅 · BYOS 저장소 · BYOS JSON 입출력 |
+| schedule-edit-delete-and-clean-ui | 다음 판(미정) | 적용 | 2026-12-22 | `PlanTimeline.tsx` 읽기모드 `i-edit` 제거(편집모드 전용), `PlanPage.tsx` 편집모드 하단 「일정 숨기기」·제목 재타이핑 확인 「일정 삭제」, `public/icons.svg` `i-link`/`i-unlink` 표준 원본 일치 |
+| map-sidebar-and-schedule-header | 다음 판(미정) | 적용 | 2026-12-22 | 이미 있음(`RightSidebar.tsx` 플랜 목록 패널 + `HeaderBar.tsx` 일정 화면 편집 `i-edit` · 공유 `i-share` 기본 제공) |
+| map-layout-modes | 다음 판(미정) | 적용 | 2026-12-22 | `settings.ts` · `SettingsParts.tsx` · `SettingsPage.tsx` · `PlanPage.tsx`: `mapLayout`(`auto`/`vertical`/`split`) · `mapVerticalOrder`(`map-first`/`plan-first`) · `mapSplitSide`(`left`/`right`) 상단·전체 설정 동기화 + 2단 보기 안쪽 하단 모서리 드래그 폭·높이 조절(더블클릭 초기화) |
+| map-admin-label-avoid-omit | 다음 판(미정) | 적용 | 2026-12-22 | `RegionMap.tsx` `pickAreaLabels`: 플랜 콜아웃 배치 후 행정 지도명이 겹치면 자기 구역 경계 안에서 8방향 동심원 오프셋으로 우선 회피, 불가 시 생략 |
+| byos-data-standard | 다음 판(미정) | 적용 | 2026-12-22 | 3단계 주 저장소 전환 완료(2-스텝 안전 전환): `services/byos.js`(원본 복사) · `services/byosStorage.ts`(Local-First `IndexedDB` + Google Drive `drive.file` `iseohyun-data/` 동기화 + `assets/` 자동 분리 + `shared/*.share.json` 권한 관리) · `services/planStore.ts`(BYOS 주 저장소) · `services/firestoreMigrate.ts`(기존 Firestore → BYOS 일괄 이전) · `services/byosLinkSync.ts`(실시간 링크 `rev` 비교 · `i-link`/`i-unlink` 연동/업데이트/끊김 피드백) · 비로그인 로컬 모드 개방 · `ShareSheet.tsx`(BYOS `#s/gd/`·`#s/z/`·`.plan.json` 일원화 + 파일 vs 링크 안내). 시험: `scripts/byos-test.mjs` |
+| schedule-timeline-standard | 다음 판(미정) | 적용 | 2026-12-22 | 이미 있음(`PlanTimeline.tsx`: 날짜 접기/펼치기 · 2줄 SVG 트리 · 원호 갈래 전환 · `[일정 분리]`/`[일정 합체]` · 세로 지역명 · `i-pin`/`i-edit` · 날짜 그라데이션 · 인라인 편집) |
+| map-titlebar | 다음 판(미정) | 적용 | 2026-12-22 | `PlanPage.tsx` 지도 카드 상단에 `.cg-map-titlebar`(이전/다음 + 현재 일정) 배치, `mapShowTitlebar`(기본 true) 상단 · 전체 설정 동기화 |
+| settings-back-undo-icon | 다음 판(미정) | 적용 | 2026-12-22 | `HeaderBar.tsx` · `HeaderBar.module.css`: 설정 화면에서 상단 `i-gear` 생략, 이전 화면이 세팅이 아니면 `i-undo` 아이콘 버튼 + `headerBackPulse` 은근한 깜빡임(`prefers-reduced-motion` 존중) |
+| map-saved-data-table | 다음 판(미정) | 적용 | 2026-12-22 | `MapPrefetch.tsx` `SavedMapData`: 나라별 행 × `행정지도` · `도로정보` 2열 표, `용량 (v버전)` + 개별 새로고침(`i-refresh`) · 삭제(`i-trash`) 아이콘 버튼 |
+| map-layer-view-sync | 다음 판(미정) | 적용 | 2026-12-22 | `PlanPage.tsx` `switchMapMode`, `RegionMap.tsx`, `PlanMap.tsx`, `leafletBase.ts`(`zoomSnap: 0`): 행정구역도 ↔ 거리 지도 전환 시 중심 좌표 · 1°당 화면 px 축척 양방향 동기화 |
+| map-day-legend | 다음 판(미정) | 적용 | 2026-12-22 | `mapViewport.ts` `DAY_COLORS`/`buildRouteDays`, `RegionMap.tsx`, `PlanMap.tsx`: `.cg-map-legend`에 `1일차` · `2일차`… 일차별 구분 색 · 클릭 강조 연동 |
+| map-dynamic-roads-threshold | 다음 판(미정) | 적용 | 2026-12-22 | `RegionMap.tsx`: `ROAD_MIN_PX_PER_DEG = 260` 미만 축소 시 도로 표시 · 타일 요청 중단, 이동·확대 시 가시 영역(+반 화면) 1°×1° 칸 동적 로딩 |
+| map-settings-plans-ui | 다음 판(미정) | 적용 | 2026-12-22 | 이미 있음(`SettingsPage.tsx` · `SettingsParts.tsx` · `MapPrefetch.tsx`: 바다색 스와치+240×80 SVG 미리보기 · 미리 받기 세그먼트 · 저장 자료 · 기본 지도 앱 마크에 애플 지도 `A` 추가) |
+| map-zindex-isolation | 다음 판(미정) | 적용 | 2026-12-22 | 공유 `map.css` 적용(`.cg-map-card`/`.cg-map-body`/`.cg-map-api` `isolation: isolate`, 내부 z-index `10~30 < --z-header: 60`), 앱 CSS의 `z-index: 500`/`900` 제거 |
+| map-callouts-and-settings-sync | 다음 판(미정) | 적용 | 2026-12-22 | `callouts.ts` + `.cg-map-leader`, `RegionMap.tsx` 실제 `1 / ppu` 축척 보정 + `mapFontScale`, `PlanMap.tsx` `--map-font-scale`, 상단 설정 전 항목을 `SettingsPage.tsx`와 동기화 |
+| map-viewport-cull | 다음 판(미정) | 적용 | 2026-12-22 | `RegionMap.tsx`: `clientWidth × clientHeight` 기반 가시 영역 컬링 + `ResizeObserver` 재그리기, `MIN_ZOOM = 0.06` 축소 확장 및 세계지도(`world/lite`) 주변국 표시 |
+| map-display-standard | 다음 판(미정) | 적용 | 2026-12-22 | 공유 `map.css` 복사(`main.tsx` 로드, `layout-test.mjs` 등록), `MapRemote.tsx` 표준 순서(잠금 → 크게보기 → 구분선 → 초기화 → `i-layers` 즉시 전환 → `i-gear` 원형 `0`/`1`/`2` 도로 버튼·범례 → 구분선 → 재생), 지도 출처·라이선스 `OpenSourcePage.tsx` 이관 |
+| year-view-settings | 다음 판(미정) | 적용 | 2026-12-22 | `HistoryGraph.tsx` · `SettingsParts.tsx`: `yearShowWeekday`/`yearShowMonthUnit`/`yearShowHoliday` 상단·전체 설정 동기화, 전체·반화면 1~12월 한 줄 무스크롤 · 모바일(600px 이하) 1~6월/7~12월 2줄 분할 |
+| share-opt-in | 다음 판(미정) | 적용 | 2026-12-22 | `HeaderBar.tsx` `showShare` 기본 숨김, `App.tsx`에서 내 플랜 · 공유받은 플랜 화면에서만 노출 |
+| menu-mobile-only-and-search-pos | 다음 판(미정) | 적용 | 2026-12-22 | `HeaderBar.tsx` `.cg-menu-btn` 모바일(600px 이하) 전용 노출 + `HeaderBar.module.css` 601px 이상 숨김 보정(검색 아이콘 없음) |
+| drawer-resize-swipe | 다음 판(미정) | 적용 | 2026-12-22 | `RightSidebar.tsx` `.cg-resizer` 드래그 폭 조절(`--panel-w`, `panelWidth` 180~480px 기억, 모바일 폭 자동 제한) + `services/drawerSwipe.ts` 좌·우 가장자리 스와이프 여닫기 |
+| rail-top-home | 다음 판(미정) | 적용 | 2026-12-22 | `RightSidebar.tsx` 레일 최상단에 앱 대표 아이콘(`/favicon.svg`) → 홈 이동 |
+| qna-page | 다음 판(미정) | 적용 | 2026-12-22 | `QnaPage.tsx`/`QnaPage.module.css`: Q/A 원형 배지 · 접기/펼치기 · 실시간 검색, 정보 서랍 › 도움말 › QnA 연결 |
+| no-dup-page-title | 다음 판(미정) | 적용 | 2026-12-22 | `SettingsPage` · `AboutPage` · `OpenSourcePage` · `HelpPage` · `QnaPage` · `LoginPage` · `PlanPage`(새 플랜) 본문 상단 중복 `h2` 제거 |
+| settings-sections | 다음 판(미정) | 적용 | 2026-12-22 | `SettingsPage.tsx`/`Settings.module.css`: 번호·테두리 없는 접기/펼치기 섹션(`기본세팅` · `지도세팅` · `일정 · 잔디 세팅` · `기타`), `theme-icon.css` 아이콘 전용, 누적 글자 크기(`textScale`), 글꼴 `기본`/`고딕`/`명조`, 단축키 제거, 세팅 화면 헤더 `i-gear` 생략 |
+| rail-bottom | 다음 판(미정) | 적용 | 2026-12-22 | `RightSidebar.tsx`: 레일 하단 `설정(i-gear)` · `로그인(i-user/썸네일/G배지)` · `정보(i-info)` 3종, 로그인 패널 `<hr>` 아래 추가 서비스, 정보 패널(사이트 소개 · 사용된 오픈소스 · 도움말 · 하단 버전 클릭 수동 확인) |
+| rail-side | 다음 판(미정) | 적용 | 2026-12-22 | `services/settings.ts` `railSide`(Plans 계열 기본 `right`), 전체 설정 「레일 위치」(왼쪽·오른쪽), `.cg-shell[data-side]` 연동(`shell.css` 최신본) |
 | series | v0.7.0 | 적용 | 2026-12-21 | 옛 계열 기록 `mobile-common-gui.md`(그 전 `plans-common-gui.md`)를 이 파일의 「계열」 · 「계열 항목」으로 합치고 지움. 견본 앱이라는 문구도 뺌(견본 앱 없음) |
 | screen-axis | v0.7.0 | 적용 | 2026-12-21 | `BP`를 `phone 600` · `full 1280`(+ `homeSide 900`)으로. 칸은 `services/axis.ts`의 `useAxis`. 「좁은 화면」(narrow-no-box · 여백 · 표 한 줄) 경계를 모두 600px로(예전 960 · 560을 합침). `scripts/layout-test.mjs`가 CSS 숫자를 세 칸 경계로 봄 |
 | shared-files | v0.7.0 | 적용 | 2026-12-21 | `src/styles/`에 tokens.css · shell.css · theme-icon.css · icon-roles.json · plans-icon-roles.json을 원본 그대로. 앱이 tokens.css에 더했던 값(강조색 초록 · 위험색 · 일본어 글꼴)은 `app-tokens.css`로 옮김. 레일 · 패널 · 헤더 · 본문은 `cg-` 클래스(`App.tsx` · `RightSidebar.tsx` · `HeaderBar.tsx`), 앱 모듈 css에는 더하는 것만 |
 | icon-roles | v0.7.0 | 적용 | 2026-12-21 | 로그인 전 계정 `i-login` → `i-user`, 레일의 설정 페이지 `i-sliders` → `i-gear` |
 | check-app | v0.7.0 | 적용 | 2026-12-21 | 배포 워크플로(`deploy.yml`)가 빌드 전에 공개본 `check-app.mjs`를 받아 돌림. 오류면 배포하지 않음 |
-| docs-standard | v0.6.6 | 보류 | 2026-12-21 | 이번엔 화면 틀 동기화만. 다음에 docs 구성 · CHANGELOG와 함께 다시 물음 |
+| docs-standard | v0.6.6 | 보류 | 2026-12-22 | 이번에도 화면/기능 동기화만. 다음에 docs 구성 · CHANGELOG와 함께 다시 물음 |
 | rail-icon-only | v0.6.7 | 적용 | 2026-12-21 | 이미 아이콘만(`RightSidebar.tsx`, 이름은 `title` · `aria-label`).  |
 | update-notice | v0.5.6 | 적용 안 함 | 2026-12-19 | 틀 단계. 빌드 표시는 파일 이름에 넣어 둠. 저절로 알리는 띠 대신 문서 정보 제목 줄에 「새 업데이트 확인」 단추(누를 때만 같은 방법으로 견줌, 2026-12-18). 적용 안 함: 서비스 워커가 화면 파일을 네트워크 먼저 받아 연결이 있으면 늘 새 판(2026-12-19) |
 | install | v0.5.6 | 적용 | 2026-12-19 | 매니페스트 · 아이콘 3종(192 · 512 · maskable 512) · `<head>` 연결. 서비스 워커(`public/sw.js`)는 화면 파일 · 글꼴을 네트워크 먼저, 통신이 없으면 저장본. 레일 맨 아래 「앱 설치」 |
@@ -67,7 +97,7 @@
 | sentence-dblclick | v0.6.1 | 해당 없음 | 2026-12-19 | 슬라이드 없음 |
 | cue-circle | v0.6.1 | 해당 없음 | 2026-12-19 | 슬라이드 없음 |
 | overview-screen | v0.6.0 | 적용 | 2026-12-19 | 이미 있음: home(지도 · 플랜 목록 · 히스토리)이 보기를 주소에 담아 같이 씀. 달 기준 부분은 없음(위 「다르게 한 것」) |
-| year-view | v0.6.0 | 보류 | 2026-12-19 | 한 해 보기는 히스토리(해마다)가 맡음. 다음에 다시 물음 |
+| year-view | v0.6.0 | 적용 | 2026-12-22 | `HistoryGraph.tsx`를 로그 스케일 5단계 밀도 잔디 · 한국 공휴일(`constants/holidays.ts`) · 오늘 강조 · 날짜 클릭 요약으로 개편(`year-view-settings` 연동) |
 | schedule-layers | v0.6.0 | 해당 없음 | 2026-12-19 | 플랜 · 일정 한 종류만 다룸(공휴일 · 바깥 행사 층 없음) |
 | map-zoom-pan | v0.6.0 | 적용 | 2026-12-19 | 이미 있음. 단추 · 배율 · 잠금은 위 「다르게 한 것」 |
 | map-edge-drawing | v0.6.0 | 적용 | 2026-12-19 | 행정경계 지도(`RegionMap.tsx`)의 면은 채우기만, 경계선은 단계마다 한 경로로 한 겹(`regionEdges.ts`: 자료마다 위상을 한 번 계산해 공유 경계는 한 조각 · 한 번, 면도 같은 조각으로). 그릴 때 화면 1.2px로 덜고(조각 끝점은 남기고 아주 작은 섬은 점 셋) 화면(여유 20px) 밖은 뺌. 움직이는 동안은 viewBox만 바꾸고 멈추고 140ms 뒤 다시 그림(전체 보기 등 바로 건너뛰는 곳은 바로, 재생으로 옮기는 동안은 처음 · 끝을 한 번). 좌표 자리 · 이름표는 위 「다르게 한 것」. 시험은 `map-test.mjs` |

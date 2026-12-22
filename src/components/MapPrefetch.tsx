@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Plan } from '../types/plan';
-import { geoStore } from '../services/geo';
+import { GEO_BASE, geoStore } from '../services/geo';
+import { CACHE_NAME as GEO_CACHE_NAME } from '../services/geo-store';
 import { OFFLINE_ERROR_TEXT, downloadPlan, stopOffline, useOffline } from '../services/offline';
 import { showToast } from '../services/toast';
 import { MAP_PREFETCH_OPTIONS, type MapPrefetch } from '../services/settings';
@@ -15,9 +16,7 @@ import styles from './MapPrefetch.module.css';
 type Progress = { done: number; total: number } | null;
 
 /**
- * 「지금 받기 · 약 3.4MB」(WebApp 「지도」 「미리 받기」): 미리 받을 것이 남았고 저절로 받지 않을 때(모바일 데이터 · 연결을 모르는 휴대폰 ·
- * 미리 받지 않음) 지도 아래와 설정에 보인다. 누르면 연결 종류와 상관없이 바로 받고, 받는 동안 진행(받은 수 / 전체)과 「멈추기」.
- * 저절로 받는 중에는 조용히 받는다(보이지 않음).
+ * 「지금 받기 · 약 3.4MB」(WebApp 「지도」 「미리 받기」): 미리 받을 것이 남았고 저절로 받지 않을 때 지도 아래와 설정에 보인다.
  */
 export function PrefetchNow({ state, progress, always = false }: { state: PrefetchState | null; progress: Progress; always?: boolean }) {
   if (!state) return null;
@@ -32,7 +31,6 @@ export function PrefetchNow({ state, progress, always = false }: { state: Prefet
       </div>
     );
   }
-  // 설정 화면(always)은 저절로 받는 기기에서도 남은 것을 바로 받게 한다
   if (state.pending.files === 0 || (!state.offer && !always) || state.running) return null;
   return (
     <div className={styles.bar}>
@@ -43,16 +41,13 @@ export function PrefetchNow({ state, progress, always = false }: { state: Prefet
   );
 }
 
-/**
- * 연결 종류를 모르는 휴대폰에 한 번 묻기: 미리 받을 것이 처음 생길 때. 답은 설정 「지도 미리 받기」에 저장한다.
- * 답하지 않고 닫으면 다시 묻지 않고, 설정에서 고르게 둔다(그때까지는 저절로 받지 않고 「지금 받기」만).
- */
+/** 연결 종류를 모르는 휴대폰에 한 번 묻기 */
 export function PrefetchAsk({ pendingGz, onAnswer, onClose }: { pendingGz: number; onAnswer: (mode: Exclude<MapPrefetch, null>) => void; onClose: () => void }) {
   return (
     <BottomSheet
       labelledBy="prefetch-ask-title"
       onClose={onClose}
-      startFull // 답할 단추가 접힌 아래에 숨지 않게 펼쳐서 연다
+      startFull
       head={
         <div className={styles.head}>
           <span className={styles.kindIcon}><Icon name="install" /></span>
@@ -81,7 +76,7 @@ export function PrefetchAsk({ pendingGz, onAnswer, onClose }: { pendingGz: numbe
   );
 }
 
-/** 설정 「지도 미리 받기」: Wi-Fi에서만 · 항상 · 미리 받지 않음. 연결 종류를 모르는 휴대폰에서 아직 정하지 않았으면 「정하지 않음」 */
+/** 설정 「지도 미리 받기」: Wi-Fi에서만 · 항상 · 미리 받지 않음 */
 export function PrefetchModeSetting({ value, onChange, state }: { value: MapPrefetch; onChange: (v: Exclude<MapPrefetch, null>) => void; state: PrefetchState | null }) {
   const shown = shownPrefetchMode(value);
   return (
@@ -95,6 +90,8 @@ export function PrefetchModeSetting({ value, onChange, state }: { value: MapPref
   );
 }
 
+const COUNTRY_LABELS: Record<string, string> = { kr: '한국', jp: '일본', cn: '중국', tw: '대만', world: '세계지도' };
+const COUNTRY_ORDER = ['kr', 'jp', 'cn', 'tw', 'world'];
 const regionNames = (() => {
   try {
     return new Intl.DisplayNames(['ko'], { type: 'region' });
@@ -102,40 +99,213 @@ const regionNames = (() => {
     return null;
   }
 })();
-/**
- * 묶음 이름: 받기 모듈이 붙인 이름. 나라 묶음은 자료 목록(catalog)을 읽기 전이면 코드(kr)로 오므로,
- * 목록을 기다리지 않고 브라우저의 지역 이름(대한민국 · 일본)으로 바꾼다.
- */
-const bundleName = (g: { key: string; name: string }) =>
-  g.name === g.key && /^[a-z]{2}$/.test(g.key) ? regionNames?.of(g.key.toUpperCase()) ?? g.key : g.name;
+
+function countryLabel(cc: string) {
+  if (COUNTRY_LABELS[cc]) return COUNTRY_LABELS[cc];
+  if (/^[a-z]{2}$/.test(cc)) return regionNames?.of(cc.toUpperCase()) ?? cc.toUpperCase();
+  return cc.toUpperCase();
+}
+
+function countryOfRoadCell(cell: string): string {
+  const [lat, lng] = cell.split('_').map(Number);
+  if (lat >= 33 && lat <= 38 && lng >= 124 && lng <= 130) return 'kr';
+  if (lat >= 24 && lat <= 45 && lng >= 122 && lng <= 146) return 'jp';
+  return 'cn';
+}
+
+function classifyGeoUrl(url: string): { country: string; kind: 'admin' | 'roads' } | null {
+  const rel = url.startsWith(GEO_BASE)
+    ? url.slice(GEO_BASE.length).replace(/\?.*$/, '')
+    : url.replace(/^https?:\/\/[^/]+\//, '').replace(/\?.*$/, '');
+  if (rel === 'catalog.json' || /(?:^|\/)manifest\.json$/.test(rel)) return null;
+  const mCountries = rel.match(/(?:^|\/)(?:countries|admin)\/([a-z]{2})\//);
+  if (mCountries) return { country: mCountries[1], kind: 'admin' };
+  const mRootCc = rel.match(/^([a-z]{2})\//);
+  if (mRootCc) return { country: mRootCc[1], kind: 'admin' };
+  const mRoad = rel.match(/(?:^|\/)roads\/(-?\d+_-?\d+)\.json$/);
+  if (mRoad) return { country: countryOfRoadCell(mRoad[1]), kind: 'roads' };
+  if (/(?:^|\/)world\//.test(rel)) return { country: 'world', kind: 'admin' };
+  return null;
+}
+
+interface GeoSlot {
+  bytes: number;
+  urls: string[];
+  ver: string;
+}
+
+interface CountryRow {
+  cc: string;
+  label: string;
+  admin: GeoSlot;
+  roads: GeoSlot;
+}
 
 /**
- * 설정 「저장한 지도 자료」: 묶음(나라 · 세계지도 · 큰길)마다 크기와 「지우기」, 미리 받을 것이 남았으면 「지금 받기」.
- * 지운 자료는 다시 필요할 때 받는다. 지도 자료는 개인 자료가 아니라 로그아웃해도 지우지 않는다.
+ * 설정 「저장한 지도 자료」(WebApp Common GUI map-saved-data-table 표준):
+ * 나라별 행(한국 · 일본 · … · 세계지도) × 「행정지도」 · 「도로정보」 2열 표.
+ * 각 칸에 「용량 (버전)」과 개별 새로고침(i-refresh) · 삭제(i-trash) 아이콘 버튼을 둔다.
  */
 export function SavedMapData({ state, progress }: { state: PrefetchState | null; progress: Progress }) {
-  const [rows, setRows] = useState<Array<{ key: string; name: string; bytes: number }> | null>(null);
-  const [busy, setBusy] = useState('');
-  const load = useCallback(() => {
-    geoStore()
-      .usage()
-      .then((u) => setRows(u.filter((g) => g.key !== 'catalog').map((g) => ({ ...g, name: bundleName(g) }))), () => setRows([]));
+  const [rows, setRows] = useState<CountryRow[] | null>(null);
+  const [busyKey, setBusyKey] = useState('');
+
+  const load = useCallback(async () => {
+    if (typeof caches === 'undefined') {
+      setRows([]);
+      return;
+    }
+    try {
+      const c = await caches.open(GEO_CACHE_NAME);
+      const keys = await c.keys();
+      let catalog: Record<string, unknown> | null = null;
+      const catHit = await c.match(`${GEO_BASE}catalog.json`);
+      if (catHit) {
+        try {
+          catalog = (await catHit.json()) as Record<string, unknown>;
+        } catch {
+          // ignore
+        }
+      }
+
+      const groups = new Map<string, CountryRow>();
+      const ensure = (cc: string) => {
+        let g = groups.get(cc);
+        if (!g) {
+          g = {
+            cc,
+            label: countryLabel(cc),
+            admin: { bytes: 0, urls: [], ver: '' },
+            roads: { bytes: 0, urls: [], ver: '' },
+          };
+          groups.set(cc, g);
+        }
+        return g;
+      };
+
+      const countriesMap = (catalog?.countries ?? {}) as Record<string, { admin?: { ver?: string }; roads?: { ver?: string } }>;
+      const worldVer = (catalog?.world as { ver?: string } | undefined)?.ver;
+      const roadsVer = (catalog?.roads as { ver?: string } | undefined)?.ver;
+
+      for (const req of keys) {
+        const info = classifyGeoUrl(req.url);
+        if (!info) continue;
+        const res = await c.match(req);
+        if (!res) continue;
+        const bytes = Number(res.headers.get('x-geo-bytes')) || (await res.clone().arrayBuffer()).byteLength;
+        const hash = res.headers.get('x-geo-hash') || '';
+        const g = ensure(info.country);
+        const slot = g[info.kind];
+        slot.bytes += bytes;
+        slot.urls.push(req.url);
+        if (!slot.ver) {
+          if (info.kind === 'admin' && info.country === 'world' && worldVer) slot.ver = `v${worldVer}`;
+          else if (info.kind === 'admin' && countriesMap[info.country]?.admin?.ver) slot.ver = `v${countriesMap[info.country].admin!.ver}`;
+          else if (info.kind === 'roads' && (countriesMap[info.country]?.roads?.ver || roadsVer)) {
+            slot.ver = `v${countriesMap[info.country]?.roads?.ver || roadsVer}`;
+          } else if (hash) slot.ver = `v.${hash.slice(0, 6)}`;
+          else slot.ver = 'v1.0';
+        }
+      }
+
+      const sorted = [...groups.values()].sort((a, b) => {
+        const ia = COUNTRY_ORDER.indexOf(a.cc);
+        const ib = COUNTRY_ORDER.indexOf(b.cc);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.label.localeCompare(b.label, 'ko');
+      });
+      setRows(sorted);
+    } catch (err) {
+      console.warn('[plans] 저장한 지도 자료 조회 실패', err);
+      setRows([]);
+    }
   }, []);
+
   useEffect(() => {
-    load();
+    void load();
     return onGeoEvent((e) => {
-      if (e.type === 'end' || e.type === 'removed' || e.type === 'cleared') load();
+      if (e.type === 'end' || e.type === 'removed' || e.type === 'cleared') void load();
     });
   }, [load]);
-  const remove = async (key: string) => {
-    setBusy(key);
+
+  const refreshCell = async (key: string, label: string, kindLabel: string, urls: string[]) => {
+    if (typeof caches === 'undefined' || !urls.length) return;
+    setBusyKey(key);
     try {
-      await geoStore().remove(key);
+      await geoStore().catalog({ force: true }).catch(() => null);
+      const c = await caches.open(GEO_CACHE_NAME);
+      let ok = 0;
+      await Promise.allSettled(
+        urls.map(async (u) => {
+          const clean = u.replace(/\?.*$/, '');
+          const prev = await c.match(u);
+          const prevHash = prev?.headers.get('x-geo-hash') ?? '';
+          const res = await fetch(`${clean}?t=${Date.now()}`, { cache: 'no-store' });
+          if (res.ok) {
+            const text = await res.text();
+            const headers: Record<string, string> = {
+              'content-type': 'application/json',
+              'x-geo-bytes': String(new Blob([text]).size),
+            };
+            if (prevHash) headers['x-geo-hash'] = prevHash;
+            await c.put(u, new Response(text, { headers }));
+            ok++;
+          }
+        }),
+      );
+      showToast(ok ? `${label} ${kindLabel} 자료를 새로고침했습니다` : `${label} ${kindLabel} 새로고침에 실패했습니다`);
     } finally {
-      setBusy('');
-      load();
+      setBusyKey('');
+      void load();
     }
   };
+
+  const deleteCell = async (key: string, cc: string, kind: 'admin' | 'roads', label: string, kindLabel: string, urls: string[]) => {
+    if (typeof caches === 'undefined' || !urls.length) return;
+    setBusyKey(key);
+    try {
+      const c = await caches.open(GEO_CACHE_NAME);
+      await Promise.allSettled(urls.map((u) => c.delete(u)));
+      // 행정지도 묶음 전체를 지웠으면 geoStore 메모리 캐시도 비워 준다
+      if (kind === 'admin') await geoStore().remove(cc).catch(() => 0);
+      showToast(`${label} ${kindLabel} 자료를 삭제했습니다`);
+    } finally {
+      setBusyKey('');
+      void load();
+    }
+  };
+
+  const renderCell = (r: CountryRow, kind: 'admin' | 'roads', kindLabel: string) => {
+    const slot = r[kind];
+    if (!slot.urls.length) return <span className={styles.geoEmpty}>—</span>;
+    const cellKey = `${r.cc}:${kind}`;
+    const disabled = busyKey === cellKey;
+    return (
+      <div className={styles.geoCell}>
+        <span className={styles.geoMeta}>{fmtBytes(slot.bytes)} ({slot.ver})</span>
+        <button
+          type="button"
+          className={styles.geoIconBtn}
+          disabled={disabled}
+          title={`${r.label} ${kindLabel} 새로고침`}
+          aria-label={`${r.label} ${kindLabel} 새로고침`}
+          onClick={() => void refreshCell(cellKey, r.label, kindLabel, slot.urls)}
+        >
+          <Icon name="refresh" size={14} />
+        </button>
+        <button
+          type="button"
+          className={styles.geoIconBtn}
+          disabled={disabled}
+          title={`${r.label} ${kindLabel} 삭제`}
+          aria-label={`${r.label} ${kindLabel} 삭제`}
+          onClick={() => void deleteCell(cellKey, r.cc, kind, r.label, kindLabel, slot.urls)}
+        >
+          <Icon name="trash" size={14} />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <>
       {rows === null ? (
@@ -143,18 +313,26 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
       ) : rows.length === 0 ? (
         <p className={styles.note}>저장한 지도 자료가 없습니다.</p>
       ) : (
-        <ul className={styles.saved}>
-          {rows.map((g) => (
-            <li key={g.key} className={styles.savedRow}>
-              <span className={styles.savedName}>{g.name}</span>
-              <span className={styles.savedSize}>{fmtBytes(g.bytes)}</span>
-              <button type="button" className={styles.remove} disabled={busy === g.key} onClick={() => void remove(g.key)}
-                aria-label={`${g.name} 지도 자료 지우기`}>
-                지우기
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className={styles.geoTableWrap}>
+          <table className={styles.geoTable}>
+            <thead>
+              <tr>
+                <th aria-label="나라" />
+                <th>행정지도</th>
+                <th>도로정보</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.cc}>
+                  <th scope="row">{r.label}</th>
+                  <td>{renderCell(r, 'admin', '행정지도')}</td>
+                  <td>{renderCell(r, 'roads', '도로정보')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <PrefetchNow state={state} progress={progress} always />
     </>
@@ -167,10 +345,7 @@ const fmtAt = (iso: string) => {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-/**
- * 플랜 화면의 현재 화면 설정 판: 「지도 받기(오프라인)」(WebApp 「지도」 「지도 받기 (오프라인)」). 「미리 받기」를 누르면 진행(받은 수 / 전체)과
- * 「멈추기」, 끝나면 받은 때 · 용량. 받는 중에 판을 닫았다 다시 열면 같은 일을 이어 본다. 자동 받기는 services/offline.ts.
- */
+/** 플랜 화면의 현재 화면 설정 판: 「지도 받기(오프라인)」 */
 export function PlanOffline({ plan }: { plan: Plan }) {
   const { status, running, busyOther } = useOffline(plan.id);
   const [error, setError] = useState('');

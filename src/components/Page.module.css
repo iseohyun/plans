@@ -3,8 +3,8 @@
 .muted { color: var(--muted); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 .btn {
-  border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-md);
-  padding: 8px 14px; transition: background var(--t-fast) ease;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: var(--r-md);
+  padding: 8px 14px; transition: background var(--t-fast) ease; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
 }
 .btn:hover { background: var(--active); }
 .btnPrimary { composes: btn; background: var(--fg); color: var(--bg); border-color: var(--fg); }

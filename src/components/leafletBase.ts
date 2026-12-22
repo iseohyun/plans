@@ -14,12 +14,20 @@ export const KOREA_CENTER: L.LatLngTuple = [36.35, 127.85];
  *   (도중에는 이미 그린 조각을 늘리고 줄여 보여 준다. OSM 서버에 보내는 요청도 줄어든다)
  */
 export function createBaseMap(el: HTMLElement, center: L.LatLngTuple = KOREA_CENTER, zoom = 7) {
-  const map = L.map(el, { worldCopyJump: true, fadeAnimation: false }).setView(center, zoom);
+  // zoomSnap: 0 — 행정구역도(SVG) ↔ 거리 지도 전환 시 소수 배율까지 오차 없이 일치(Common GUI map-layer-view-sync)
+  // 지도 출처 · 라이선스는 정보 서랍 › 사용된 오픈소스 페이지에 모아 노출(Common GUI map-display-standard)
+  const map = L.map(el, {
+    worldCopyJump: true,
+    fadeAnimation: false,
+    zoomControl: false,
+    attributionControl: false,
+    zoomSnap: 0,
+    zoomDelta: 0.5,
+  }).setView(center, zoom);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     keepBuffer: 4,
     updateWhenZooming: false,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 기여자',
   }).addTo(map);
   return map;
 }

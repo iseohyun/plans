@@ -18,7 +18,7 @@ import {
 import { clearOffline } from './offline';
 
 // iseohyun.com과 같은 Firebase 프로젝트. 웹용 설정값이라 공개되어도 된다.
-// 데이터 보호는 Firestore 보안 규칙(firestore/plans.rules)이 맡는다. 서비스 계정 키는 이 저장소에 두지 않는다.
+// 데이터 보호는 Firestore 보안 규칙(firestore/plans.rules)과 사용자 Google Drive(drive.file)가 맡는다.
 const firebaseConfig = {
   apiKey: 'AIzaSyBu8rZQ_E_LKiGXu9jeIWn5FCPU7cWu734',
   authDomain: 'iseohyun.firebaseapp.com',
@@ -26,6 +26,48 @@ const firebaseConfig = {
   messagingSenderId: '480884385518',
   appId: '1:480884385518:web:e624e46512c8c3834675ff',
 };
+
+/** Google Drive 공개 링크(#s/gd/) 조회용 공개 API Key (환경 변수 우선, 없으면 프로젝트 웹 키) */
+export const GDRIVE_PUBLIC_API_KEY: string =
+  (import.meta.env.VITE_GDRIVE_API_KEY as string | undefined) || firebaseConfig.apiKey;
+
+/** Google Drive OAuth 액세스 토큰(세션 저장 · 55분 유효). 만료 시 connectGoogleDrive()로 재발급 */
+const DRIVE_TOKEN_KEY = 'plans_gdrive_token_v1';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const driveListeners = new Set<() => void>();
+const notifyDrive = () => driveListeners.forEach((fn) => fn());
+
+export function getDriveAccessToken(): string | null {
+  try {
+    const raw = sessionStorage.getItem(DRIVE_TOKEN_KEY);
+    if (!raw) return null;
+    const { token, exp } = JSON.parse(raw) as { token?: string; exp?: number };
+    if (!token || !exp || Date.now() >= exp) {
+      sessionStorage.removeItem(DRIVE_TOKEN_KEY);
+      return null;
+    }
+    return token;
+  } catch {
+    return null;
+  }
+}
+
+export function setDriveAccessToken(token: string | null, ttlMs = 55 * 60_000) {
+  try {
+    if (!token) sessionStorage.removeItem(DRIVE_TOKEN_KEY);
+    else sessionStorage.setItem(DRIVE_TOKEN_KEY, JSON.stringify({ token, exp: Date.now() + ttlMs }));
+  } catch {
+    // sessionStorage 불가 환경 무시
+  }
+  notifyDrive();
+}
+
+export function onDriveTokenChange(cb: () => void) {
+  driveListeners.add(cb);
+  return () => {
+    driveListeners.delete(cb);
+  };
+}
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -69,24 +111,36 @@ export function watchAuth(cb: (user: User | null) => void) {
   });
 }
 
-export async function signInWithGoogle(): Promise<void> {
+export async function signInWithGoogle(withDrive = true): Promise<string | null> {
   const provider = new GoogleAuthProvider();
+  if (withDrive) provider.addScope(DRIVE_SCOPE);
   try {
-    await signInWithPopup(auth, provider);
+    const res = await signInWithPopup(auth, provider);
+    const cred = GoogleAuthProvider.credentialFromResult(res);
+    if (cred?.accessToken) {
+      setDriveAccessToken(cred.accessToken);
+      return cred.accessToken;
+    }
+    return null;
   } catch (err) {
     const code = (err as { code?: string }).code;
     // 팝업이 막힌 환경에서는 화면 이동 방식으로 바꾼다.
     if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
       await signInWithRedirect(auth, provider);
-      return;
+      return null;
     }
     throw err;
   }
 }
 
-// 로그아웃하면 이 기기에 남은 플랜 사본도 지운다.
-// 지우려면 Firestore를 먼저 닫아야 하므로, 끝나면 페이지를 새로 연다.
+/** 만료되었거나 권한이 없는 Google Drive(drive.file) 액세스 토큰을 다시 연결한다 */
+export async function connectGoogleDrive(): Promise<string | null> {
+  return signInWithGoogle(true);
+}
+
+// 로그아웃하면 Drive 토큰과 Firestore 로컬 캐시 · 오프라인 묶음을 정리한다.
 export async function signOutUser() {
+  setDriveAccessToken(null);
   await signOut(auth);
   localStorage.removeItem(LAST_UID_KEY);
   await clearLocalCache();

@@ -6,7 +6,7 @@
   - 처음 보기(`homeView`)는 1km²보다 작은 조각(`HOME_MIN_KM2`, 독도 같은 먼 바위섬)을 빼고 맞춘다(사용자 결정, 2026-12-19: 국내 지도를 독도 없는 옛 경계 때와 같은 크기 · 이름으로). 좌표는 경계 전체로 두므로 줄이거나 끌면 독도까지 닿는다.
   - 이름표 크기는 그 지도에 그린 큰 구역의 단계를 광역(1)으로 센다(`labelLevel`): 서울 자치구 지도의 구 이름은 시도 이름 크기.
   - 경계를 받지 못하면(처음인데 연결이 없음) 「지도 자료를 받지 못했습니다. 연결되면 받습니다.」를 보이고, 연결이 돌아오면(`online`) 또는 30초마다 다시 받는다(`useRetry`). 세계지도도 같다(받을 때까지 이웃 나라 땅 없이 그림).
-- 데이터는 Firebase(iseohyun 프로젝트) Firestore `plans/{uid}/plans/{planId}`. 로그인은 Google.
+- 데이터는 **SH BYOS 표준(`sh-byos/1.0`, `plan.v1`)** 기반 Local-First `IndexedDB`(`sh-byos-plans-v1`) + Google 로그인 시 Google Drive(`drive.file`, `My Drive/iseohyun-data/plans/`) 양방향 동기화(`services/byosStorage.ts`, `services/planStore.ts`). 영수증 · 숙박 캡처 이미지는 `plans/assets/`로 분리(`AssetImg.tsx`). 2-스텝 안전 전환용 `services/firestoreMigrate.ts`로 기존 Firestore 플랜 일괄 이전 지원.
 - 주소 → 좌표는 OpenStreetMap의 공개 Nominatim 서버(`src/services/geocode.ts`). 좌표 → 시도 · 서울 자치구(일본은 도도부현)는 지도 자료 저장소에서 받은 경계 자료로 기기 안에서 정한다(`src/services/regionLookup.ts`).
 - 지도 자료(2026-12-19): 경계 · 세계지도 · 큰길은 앱에 넣지 않고 지도 자료 저장소(GitHub 공개 저장소 iseohyun/geo)의 GitHub Pages(`GEO_BASE`, services/geo.ts)에서 받는다. 자료 목록 `catalog.json`과 거기 적힌 파일만 받는다(WebApp Common GUI 「지도 자료」).
   - 받기는 자료 저장소의 견본 모듈 `client/geo-store.js`(MIT)를 고치지 않고 복사한 `services/geo-store.js`가 한다(타입은 `geo-store.d.ts`, 앱이 함께 쓰는 받는 곳은 `geoStore()`). `catalog.json` → 묶음 목록(manifest) → 파일에 `?v=<hash>` → hash가 맞을 때만 Cache Storage `geo-v1`에 저장 → 새 판을 받지 못하면 저장한 옛 판. 받지 못한 파일은 30초 동안 다시 묻지 않고, 연결이 돌아오면 바로 묻는다. 원본이 바뀌면 다시 복사한다.
@@ -55,7 +55,7 @@
 
 ## CSS 스타일링 정책 (2026-12-04 결정)
 - **컴포넌트별 모듈형 CSS(CSS Modules)**. 컴포넌트마다 `이름.module.css`를 둔다.
-- 전역 css는 `main.tsx`가 이 차례로 불러온다. 공유 파일 `tokens.css` · `shell.css` · `theme-icon.css`(WebApp Common GUI 원본을 고치지 않고 그대로 복사, 원본이 바뀌면 다시 복사하고 `manifest.json`의 hash와 맞춰 봄) → `app-tokens.css`(이 앱의 강조색 초록 · 위험색 · 일본어 글꼴) → `base.css`(초기화 · 글꼴 · 스크롤바 · 아이콘). 역할 아이콘 짝 `icon-roles.json` · `plans-icon-roles.json`도 같은 폴더에 원본 그대로 둔다(적합성 검사가 봄).
+- 전역 css는 `main.tsx`가 이 차례로 불러온다. 공유 파일 `tokens.css` · `shell.css` · `theme-icon.css` · `map.css`(WebApp Common GUI 원본을 고치지 않고 그대로 복사, 원본이 바뀌면 다시 복사하고 `manifest.json`의 hash와 맞춰 봄) → `app-tokens.css`(이 앱의 강조색 초록 · 위험색 · 일본어 글꼴) → `base.css`(초기화 · 글꼴 · 스크롤바 · 아이콘). 역할 아이콘 짝 `icon-roles.json` · `plans-icon-roles.json`도 같은 폴더에 원본 그대로 둔다(적합성 검사가 봄).
 - 테마 아이콘의 색은 지금 테마와 상관없이 늘 같으므로 `theme-icon.css`와 사용자 테마 아이콘의 테두리 두 색(`SettingsParts.tsx`)만 역할 토큰 대신 색 값을 쓴다.
 - 컴포넌트는 색 값을 직접 쓰지 않고 역할 토큰(`--bg`, `--fg`, `--accent` …)만 쓴다.
 
@@ -119,7 +119,7 @@
 ## 화면
 - 화면 · 동작 설계는 **`docs/design-spec.md`(표준설계서)** 한 곳에 지금 유효한 것만 둔다. 사용자가 화면을 새로 정하면 그 문서를 고치고 「결정 기록」에 날짜를 적는다. 이 파일에는 구현 규칙만.
 - WebApp Common GUI와 그 Plans 계열을 따른다. 기록은 `.agents/rules/common-gui.md` 한 파일. 배포 워크플로가 빌드 전에 공개된 적합성 검사(`check-app.mjs`)를 돌리고, 오류면 배포하지 않는다.
-- 화면 틀(레일 · 패널 · 헤더 · 본문 · 서랍)은 공유 파일 `shell.css`의 `cg-` 클래스로 그린다(`App.tsx`의 `cg-shell data-side="right"` · `RightSidebar` · `HeaderBar`). 패널 상태는 칸마다: 전체는 설정 `panelOpen`, 반쪽은 `App`의 `halfPanel`(처음 닫힘, 플랜 · 페이지를 고르거나 Esc면 닫음), 모바일은 서랍(`drawerOpen`). 토스트는 공유 `.cg-toast` 대신 `HeaderBar`의 `Toast`(판보다 위)
+- 화면 틀(레일 · 패널 · 헤더 · 본문 · 서랍)은 공유 파일 `shell.css`의 `cg-` 클래스로 그린다(`App.tsx`의 `cg-shell data-side={settings.railSide}`(기본 `right`) · `RightSidebar` · `HeaderBar`). 패널 상태는 칸마다: 전체는 설정 `panelOpen`(폭은 `panelWidth` 180~480px 드래그 조절·기억), 반쪽은 `App`의 `halfPanel`(처음 닫힘, 플랜 · 페이지를 고르거나 Esc면 닫음), 모바일은 서랍(`drawerOpen`, 가장자리 스와이프 여닫기 `services/drawerSwipe.ts`). 토스트는 공유 `.cg-toast` 대신 `HeaderBar`의 `Toast`(판보다 위)
 - 폭 기준은 `src/constants/breakpoints.ts`의 `BP` 한 곳(세 칸 축 모바일 600 · 전체 1280, home 나란히 900). 화면 틀은 창 폭(`@media`, 스크립트는 `services/axis.ts`의 `useAxis`: mobile · half · full), home의 배치는 본문 상자 폭(`.content`의 `@container content`). CSS는 숫자를 그대로 적고 옆에 `BP` 이름을 단다. 고치면 `node scripts/layout-test.mjs`.
 - 서비스 워커(`public/sw.js`, 캐시 `plans-v1`): 화면 파일은 네트워크 먼저(통신이 없으면 저장본), 글꼴은 저장본 먼저. 저장본의 빌드 파일은 가장 새 빌드 표시 둘의 것만 남긴다. 캐시 이름을 바꾸면 `offline.ts`의 `SHELL_CACHE`도 함께 바꾼다.
 - 서랍 · 판(`BottomSheet` · `StayView` · `TransportView` · `MoveSheet` · `QuickSettings`)은 `document.body`에 portal로 그린다. 본문(`main`)이 `isolation: isolate`라 그 안에 그리면 헤더가 막 위로 올라온다.

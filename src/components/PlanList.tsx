@@ -1,6 +1,7 @@
 import { matchesSel, type ViewSel } from '../constants/views';
 import { regionLabel } from '../constants/regions';
 import type { Plan } from '../types/plan';
+import { Icon } from './Icon';
 import { dayLabel } from './planFocus';
 import page from './Page.module.css';
 import styles from './PlanList.module.css';
@@ -56,6 +57,29 @@ export function PlanList({ plans, sel, openId, onToggle, onOpen }: Props) {
               >
                 <svg className={`ico ${styles.chev}`} aria-hidden="true"><use href="/icons.svg#i-chev" /></svg>
                 <span className={styles.planTitle}>{plan.title}</span>
+                {plan.importedFrom && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      flex: 'none',
+                      color:
+                        plan.importedFrom.status === 'broken'
+                          ? 'var(--alert)'
+                          : plan.importedFrom.status === 'update-available'
+                            ? 'var(--accent)'
+                            : 'var(--muted)',
+                    }}
+                    title={
+                      plan.importedFrom.status === 'broken'
+                        ? '원본 공유 링크가 만료되었거나 사라졌습니다'
+                        : plan.importedFrom.status === 'update-available'
+                          ? `원본 공유 링크에 새 버전(v${plan.importedFrom.remoteRev ?? ''})이 있습니다`
+                          : '공유 링크와 연동됨'
+                    }
+                  >
+                    <Icon name={plan.importedFrom.status === 'broken' ? 'unlink' : 'link'} size={14} />
+                  </span>
+                )}
                 <span className={styles.meta}>
                   {first ? `${dayLabel(first)}${last !== first ? ` ~ ${dayLabel(last!)}` : ''} · ` : ''}일정 {plan.entries.length}개
                 </span>

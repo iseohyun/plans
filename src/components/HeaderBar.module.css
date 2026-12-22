@@ -1,16 +1,37 @@
-/* 헤더 틀(높이 · 선 · 위 막대 자리 · 오른쪽 아이콘 줄 · 아이콘 단추)은 공유 파일 shell.css(cg-header · cg-icon-btn). 여기는 이 앱이 더하는 것만 */
-.left { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 8px; }
+/* 헤더 틀(높이 · 선 · 위 막대 자리 · 메뉴 아이콘 모바일 전용/위치 · 아이콘 단추)은 공유 파일 shell.css(cg-header · cg-menu-btn · cg-icon-btn). 여기는 이 앱이 더하는 것만 */
+/* shell.css의 .cg-icon-btn(display: grid)이 같은 특이도로 .cg-menu-btn(display: none)을 덮는 순서 문제 보정 */
+@media (min-width: 601px) {
+  button.menuBtn { display: none; }
+}
+.left { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 4px; }
 /* 플랜 화면 제목 왼쪽의 앱 아이콘: 누르면 전체 일정(home). 누르는 자리는 36px */
 .homeBtn {
-  flex: none; width: 36px; height: 36px; margin-left: -6px; padding: 0; display: grid; place-items: center;
+  flex: none; width: 36px; height: 36px; margin-left: -4px; padding: 0; display: grid; place-items: center;
   border: 0; border-radius: var(--r-md); background: transparent; transition: background var(--t-fast) ease;
 }
 .homeBtn:hover { background: var(--active); }
 .homeBtn img { display: block; border-radius: 6px; }
-/* 앱 이름 또는 보고 있는 플랜 이름. 한 줄, 넘치면 말줄임(좁은 폰에서도 보인다) */
+/* 앱 이름 · 페이지 이름 · 보고 있는 플랜 이름. 한 줄, 넘치면 말줄임(좁은 폰에서도 보인다) */
 .title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* 공유 · 설정 서랍이 열려 있는 동안 그 단추를 채운 모양으로(켜고 끄는 단추는 aria-pressed로 shell.css가 그림) */
 .iconOn, .iconOn:hover { background: var(--fg); color: var(--bg); }
+
+/* 설정 화면 되돌아가기 버튼: 설정 아이콘 자리 대신 유턴 아이콘(i-undo)만 표시 + 은근한 깜빡임(Common GUI settings-back-undo-icon) */
+@keyframes headerBackPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.backUndoBtn {
+  animation: headerBackPulse 2.4s ease-in-out infinite;
+}
+.backUndoBtn:hover,
+.backUndoBtn:focus-visible {
+  animation: none;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .backUndoBtn { animation: none; }
+}
 
 /* 토스트(WebApp 「화면」 「토스트」): 헤더 오른쪽 끝 바로 아래 6px(top · right는 HeaderBar가 띄울 때 잰다).
    글자색 면 · 바탕색 글자 12px 굵게, 한 줄. 누를 수 없고 밑의 단추를 막지 않는다.
@@ -21,4 +42,3 @@
   background: var(--fg); color: var(--bg); padding: 4px 10px; border-radius: var(--r-md);
   font-size: 12px; font-weight: 700; line-height: 1.5;
 }
-

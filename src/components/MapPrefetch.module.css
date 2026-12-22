@@ -1,6 +1,5 @@
-/* 지도 미리 받기(WebApp 「지도」 「미리 받기」): 지도 아래 「지금 받기」 줄, 한 번 묻는 서랍, 설정의 저장한 지도 자료 */
+/* 지도 미리 받기(WebApp 「지도」 「미리 받기」): 지도 아래 「지금 받기」 줄, 한 번 묻는 서랍, 설정의 저장한 지도 자료 표 */
 
-/* 지도 아래 한 줄. 받을 것이 없으면 그리지 않는다 */
 .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
 .now {
   display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px;
@@ -8,7 +7,6 @@
 }
 .now:hover { background: var(--active); }
 .now :global(.ico) { width: 16px; height: 16px; }
-/* 받는 중: 막대 · 받은 수 / 전체 · 멈추기 */
 .meter { flex: 1 1 120px; min-width: 80px; height: 6px; border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
 .meter > i { display: block; height: 100%; background: var(--accent); transition: width var(--t-fast) ease; }
 .count { font-variant-numeric: tabular-nums; }
@@ -44,14 +42,30 @@
 .now:disabled { opacity: 0.5; }
 .error { margin: 0; font-size: 0.85rem; color: var(--alert); }
 
-/* 설정: 저장한 지도 자료 */
-.saved { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.savedRow { display: flex; align-items: center; gap: 10px; min-height: 40px; }
-.savedName { flex: 1; min-width: 0; }
-.savedSize { color: var(--muted); font-variant-numeric: tabular-nums; }
-.remove {
-  min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-pill);
-  background: transparent; color: var(--fg); font-size: 0.85rem;
+/* 설정: 저장한 지도 자료 나라별 2열 표 (Common GUI map-saved-data-table) */
+.geoTableWrap { overflow-x: auto; }
+.geoTable {
+  width: 100%; border-collapse: collapse; font-size: 0.82rem; color: var(--fg);
 }
-.remove:hover { background: var(--active); }
-.remove:disabled { opacity: 0.4; }
+.geoTable th, .geoTable td {
+  padding: 4px 8px; text-align: left; vertical-align: middle;
+}
+.geoTable thead th {
+  font-weight: 700; color: var(--muted); font-size: 0.78rem;
+}
+.geoTable tbody th {
+  font-weight: 700; white-space: nowrap; width: 68px;
+}
+.geoCell {
+  display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;
+}
+.geoMeta {
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.geoEmpty { color: var(--muted); }
+.geoIconBtn {
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--muted); display: inline-grid; place-items: center; cursor: pointer;
+}
+.geoIconBtn:hover:not(:disabled) { background: var(--active); color: var(--fg); }
+.geoIconBtn:disabled { opacity: 0.35; cursor: default; }
