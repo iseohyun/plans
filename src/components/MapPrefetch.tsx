@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Plan } from '../types/plan';
 import { GEO_BASE, geoStore } from '../services/geo';
 import { CACHE_NAME as GEO_CACHE_NAME } from '../services/geo-store';
+import { TRANSIT_BASE, transitStore } from '../services/transit';
+import { CACHE_NAME as TRANSIT_CACHE_NAME } from '../services/transit-store';
 import { OFFLINE_ERROR_TEXT, downloadPlan, stopOffline, useOffline } from '../services/offline';
 import { showToast } from '../services/toast';
 import { MAP_PREFETCH_OPTIONS, type MapPrefetch } from '../services/settings';
@@ -90,8 +92,8 @@ export function PrefetchModeSetting({ value, onChange, state }: { value: MapPref
   );
 }
 
-const COUNTRY_LABELS: Record<string, string> = { kr: '한국', jp: '일본', cn: '중국', tw: '대만', world: '세계지도' };
-const COUNTRY_ORDER = ['kr', 'jp', 'cn', 'tw', 'world'];
+const COUNTRY_LABELS: Record<string, string> = { kr: '한국', jp: '일본', tw: '대만', th: '태국', cn: '중국', world: '세계지도' };
+const COUNTRY_ORDER = ['kr', 'jp', 'tw', 'th', 'cn', 'world'];
 const regionNames = (() => {
   try {
     return new Intl.DisplayNames(['ko'], { type: 'region' });
@@ -128,10 +130,27 @@ function classifyGeoUrl(url: string): { country: string; kind: 'admin' | 'roads'
   return null;
 }
 
+function classifyTransitUrl(url: string): { country: string; kind: 'transit' } | null {
+  const rel = url.startsWith(TRANSIT_BASE)
+    ? url.slice(TRANSIT_BASE.length).replace(/\?.*$/, '')
+    : url.replace(/^https?:\/\/[^/]+\//, '').replace(/\?.*$/, '');
+  if (rel === 'catalog.json' || /(?:^|\/)manifest\.json$/.test(rel)) return null;
+  if (rel.startsWith('global/')) return { country: 'world', kind: 'transit' };
+  const mCountry = rel.match(/^countries\/([a-z]{2})\//);
+  if (mCountry) return { country: mCountry[1], kind: 'transit' };
+  return null;
+}
+
 interface GeoSlot {
   bytes: number;
   urls: string[];
   ver: string;
+}
+
+interface TransitSlot extends GeoSlot {
+  ready: boolean;
+  availGz: number;
+  availVer: string;
 }
 
 interface CountryRow {
@@ -139,12 +158,13 @@ interface CountryRow {
   label: string;
   admin: GeoSlot;
   roads: GeoSlot;
+  transit: TransitSlot;
 }
 
 /**
  * 설정 「저장한 지도 자료」(WebApp Common GUI map-saved-data-table 표준):
- * 나라별 행(한국 · 일본 · … · 세계지도) × 「행정지도」 · 「도로정보」 2열 표.
- * 각 칸에 「용량 (버전)」과 개별 새로고침(i-refresh) · 삭제(i-trash) 아이콘 버튼을 둔다.
+ * 나라별 행(한국 · 일본 · 대만 · 태국 · … · 세계지도) × 「행정지도」 · 「도로정보」 · 「교통정보」 3열 표.
+ * 각 칸에 「용량 (버전)」과 개별 새로고침(i-refresh) · 삭제(i-trash) 또는 미리 받기(i-install) 아이콘 버튼을 둔다.
  */
 export function SavedMapData({ state, progress }: { state: PrefetchState | null; progress: Progress }) {
   const [rows, setRows] = useState<CountryRow[] | null>(null);
@@ -156,8 +176,8 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
       return;
     }
     try {
-      const c = await caches.open(GEO_CACHE_NAME);
-      const keys = await c.keys();
+      const [c, tc] = await Promise.all([caches.open(GEO_CACHE_NAME), caches.open(TRANSIT_CACHE_NAME)]);
+      const [keys, transitKeys] = await Promise.all([c.keys(), tc.keys()]);
       let catalog: Record<string, unknown> | null = null;
       const catHit = await c.match(`${GEO_BASE}catalog.json`);
       if (catHit) {
@@ -167,6 +187,7 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
           // ignore
         }
       }
+      const transitCatalog = await transitStore().catalog().catch(() => null);
 
       const groups = new Map<string, CountryRow>();
       const ensure = (cc: string) => {
@@ -177,6 +198,7 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
             label: countryLabel(cc),
             admin: { bytes: 0, urls: [], ver: '' },
             roads: { bytes: 0, urls: [], ver: '' },
+            transit: { bytes: 0, urls: [], ver: '', ready: false, availGz: 0, availVer: '' },
           };
           groups.set(cc, g);
         }
@@ -208,6 +230,42 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
         }
       }
 
+      // transit 준비 국가(한국·일본·대만·태국·전 세계 공항) 표시
+      if (transitCatalog) {
+        if (transitCatalog.global) {
+          const wg = ensure('world');
+          wg.transit.ready = true;
+          wg.transit.availGz = transitCatalog.global.gz || transitCatalog.global.bytes || 0;
+          wg.transit.availVer = transitCatalog.global.ver ? `v${transitCatalog.global.ver}` : `v${transitCatalog.ver || '1.0'}`;
+        }
+        for (const [cc, entry] of Object.entries(transitCatalog.countries ?? {})) {
+          if (!entry || entry.status !== 'ready') continue;
+          const g = ensure(cc);
+          g.transit.ready = true;
+          g.transit.availGz = entry.core?.gz || entry.gz || entry.bytes || 0;
+          g.transit.availVer = entry.ver ? `v${entry.ver}` : `v${transitCatalog.ver || '1.0'}`;
+        }
+      }
+
+      for (const req of transitKeys) {
+        const info = classifyTransitUrl(req.url);
+        if (!info) continue;
+        const res = await tc.match(req);
+        if (!res) continue;
+        const bytes = Number(res.headers.get('x-transit-bytes')) || (await res.clone().arrayBuffer()).byteLength;
+        const hash = res.headers.get('x-transit-hash') || '';
+        const g = ensure(info.country);
+        const slot = g.transit;
+        slot.bytes += bytes;
+        slot.urls.push(req.url);
+        if (!slot.ver) {
+          if (slot.availVer) slot.ver = slot.availVer;
+          else if (transitCatalog?.ver) slot.ver = `v${transitCatalog.ver}`;
+          else if (hash) slot.ver = `v.${hash.slice(0, 6)}`;
+          else slot.ver = 'v1.0';
+        }
+      }
+
       const sorted = [...groups.values()].sort((a, b) => {
         const ia = COUNTRY_ORDER.indexOf(a.cc);
         const ib = COUNTRY_ORDER.indexOf(b.cc);
@@ -215,7 +273,7 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
       });
       setRows(sorted);
     } catch (err) {
-      console.warn('[plans] 저장한 지도 자료 조회 실패', err);
+      console.warn('[plans] 저장한 지도 · 교통 자료 조회 실패', err);
       setRows([]);
     }
   }, []);
@@ -223,7 +281,7 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
   useEffect(() => {
     void load();
     return onGeoEvent((e) => {
-      if (e.type === 'end' || e.type === 'removed' || e.type === 'cleared') void load();
+      if (e.type === 'end' || e.type === 'removed' || e.type === 'cleared' || e.type === 'saved') void load();
     });
   }, [load]);
 
@@ -274,6 +332,51 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
     }
   };
 
+  const downloadTransitCell = async (key: string, cc: string, label: string) => {
+    setBusyKey(key);
+    try {
+      const ts = transitStore();
+      if (cc === 'world') ts.want([{ global: true }]);
+      else ts.want([{ country: cc, categories: ['air', 'rail', 'subway', 'bus', 'parking'] }]);
+      await ts.downloadNow();
+      showToast(`${label} 교통정보를 받았습니다`);
+    } catch {
+      showToast(`${label} 교통정보를 받지 못했습니다`);
+    } finally {
+      setBusyKey('');
+      void load();
+    }
+  };
+
+  const refreshTransitCell = async (key: string, cc: string, label: string) => {
+    setBusyKey(key);
+    try {
+      const ts = transitStore();
+      await ts.catalog({ force: true }).catch(() => null);
+      await ts.remove(cc === 'world' ? 'global' : cc).catch(() => 0);
+      if (cc === 'world') ts.want([{ global: true }]);
+      else ts.want([{ country: cc, categories: ['air', 'rail', 'subway', 'bus', 'parking'] }]);
+      await ts.downloadNow();
+      showToast(`${label} 교통정보를 새로고침했습니다`);
+    } catch {
+      showToast(`${label} 교통정보 새로고침에 실패했습니다`);
+    } finally {
+      setBusyKey('');
+      void load();
+    }
+  };
+
+  const deleteTransitCell = async (key: string, cc: string, label: string) => {
+    setBusyKey(key);
+    try {
+      await transitStore().remove(cc === 'world' ? 'global' : cc);
+      showToast(`${label} 교통정보를 삭제했습니다`);
+    } finally {
+      setBusyKey('');
+      void load();
+    }
+  };
+
   const renderCell = (r: CountryRow, kind: 'admin' | 'roads', kindLabel: string) => {
     const slot = r[kind];
     if (!slot.urls.length) return <span className={styles.geoEmpty}>—</span>;
@@ -306,12 +409,61 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
     );
   };
 
+  const renderTransitCell = (r: CountryRow) => {
+    const slot = r.transit;
+    const cellKey = `${r.cc}:transit`;
+    const disabled = busyKey === cellKey;
+    if (!slot.urls.length) {
+      if (!slot.ready) return <span className={styles.geoEmpty}>—</span>;
+      return (
+        <div className={styles.geoCell}>
+          <span className={styles.geoEmpty}>{slot.availGz ? `미받음 · ${fmtBytes(slot.availGz)}` : '미받음'}</span>
+          <button
+            type="button"
+            className={styles.geoIconBtn}
+            disabled={disabled}
+            title={`${r.label} 교통정보 미리 받기 (${slot.availVer || '최신'})`}
+            aria-label={`${r.label} 교통정보 미리 받기`}
+            onClick={() => void downloadTransitCell(cellKey, r.cc, r.label)}
+          >
+            <Icon name="install" size={14} />
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div className={styles.geoCell}>
+        <span className={styles.geoMeta}>{fmtBytes(slot.bytes)} ({slot.ver})</span>
+        <button
+          type="button"
+          className={styles.geoIconBtn}
+          disabled={disabled}
+          title={`${r.label} 교통정보 새로고침`}
+          aria-label={`${r.label} 교통정보 새로고침`}
+          onClick={() => void refreshTransitCell(cellKey, r.cc, r.label)}
+        >
+          <Icon name="refresh" size={14} />
+        </button>
+        <button
+          type="button"
+          className={styles.geoIconBtn}
+          disabled={disabled}
+          title={`${r.label} 교통정보 삭제`}
+          aria-label={`${r.label} 교통정보 삭제`}
+          onClick={() => void deleteTransitCell(cellKey, r.cc, r.label)}
+        >
+          <Icon name="trash" size={14} />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <>
       {rows === null ? (
         <p className={styles.note}>읽는 중…</p>
       ) : rows.length === 0 ? (
-        <p className={styles.note}>저장한 지도 자료가 없습니다.</p>
+        <p className={styles.note}>저장한 지도 · 교통 자료가 없습니다.</p>
       ) : (
         <div className={styles.geoTableWrap}>
           <table className={styles.geoTable}>
@@ -320,6 +472,7 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
                 <th aria-label="나라" />
                 <th>행정지도</th>
                 <th>도로정보</th>
+                <th>교통정보</th>
               </tr>
             </thead>
             <tbody>
@@ -328,6 +481,7 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
                   <th scope="row">{r.label}</th>
                   <td>{renderCell(r, 'admin', '행정지도')}</td>
                   <td>{renderCell(r, 'roads', '도로정보')}</td>
+                  <td>{renderTransitCell(r)}</td>
                 </tr>
               ))}
             </tbody>

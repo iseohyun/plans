@@ -11,12 +11,12 @@
 @keyframes up { from { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 .grip { width: 40px; height: 4px; border-radius: var(--r-pill); background: var(--line); margin: 4px auto 8px; }
-.head { display: flex; align-items: flex-start; gap: 8px; }
+.head { display: flex; align-items: center; gap: 8px; }
 /* 상호는 줄여 쓰지 않는다 */
 .name { flex: 1; min-width: 0; margin: 4px 0 10px; font-size: 1.1rem; line-height: 1.35; overflow-wrap: anywhere; }
 .iconBtn {
   width: 36px; height: 36px; flex: none; display: grid; place-items: center;
-  border: 0; border-radius: var(--r-md); background: transparent; color: var(--fg);
+  border: 0; border-radius: 50%; background: transparent; color: var(--fg); cursor: pointer;
 }
 .iconBtn:hover { background: var(--active); }
 .kv { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px 12px; margin: 0; }
@@ -77,3 +77,51 @@
 }
 .shareBtn:hover { background: var(--active); }
 .shareNote { margin: 10px 0 0; font-size: 0.78rem; color: var(--muted); }
+
+/* 이동 상세 서랍 (표준: {start} - {end} hh:mm <---> 지도정렬 · 닫기, 구간별 이동 목록) */
+.moveTitle {
+  flex: 1; min-width: 0; margin: 0;
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px;
+  font-size: 1rem; line-height: 1.35;
+}
+.moveRoute { font-weight: 700; color: var(--fg); overflow-wrap: anywhere; }
+.moveDur { font-size: 0.9rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.headActions { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+.moveBody { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.stepHead, .stepRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, 0.9fr) 32px;
+  align-items: center;
+  gap: 8px;
+}
+.stepHead {
+  padding: 0 2px 6px;
+  font-size: 0.74rem; font-weight: 600; color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.stepList { list-style: none; margin: 0; padding: 0; }
+.stepRow {
+  padding: 7px 2px;
+  border-bottom: 1px dashed var(--line);
+  font-size: 0.84rem; line-height: 1.35;
+}
+.stepRow:last-child { border-bottom: 0; }
+.stepMode {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  font-weight: 600; color: var(--fg); overflow-wrap: anywhere;
+}
+.stepDot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.stepDest { min-width: 0; color: var(--fg); overflow-wrap: anywhere; }
+.stepTime { min-width: 0; color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stepMapBtn {
+  width: 32px; height: 32px; display: inline-grid; place-items: center;
+  border: 0; border-radius: 50%; background: transparent; color: var(--muted);
+  justify-self: end; cursor: pointer;
+}
+.stepMapBtn:hover { background: var(--active); color: var(--fg); }
+.extraDetails { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.extraDetails > summary { cursor: pointer; font-size: 0.8rem; font-weight: 600; color: var(--muted); user-select: none; padding: 4px 2px; }
+.extraDetails > summary:hover { color: var(--fg); }
+.extraBody { margin-top: 8px; }
+.moveDetailNote { margin: 4px 0 0; font-size: 0.84rem; color: var(--muted); line-height: 1.5; }
+.moveFooter { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }

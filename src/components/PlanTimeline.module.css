@@ -106,10 +106,26 @@
 /* 메모가 있는 일정: 이름 아래 줄에 메모 첫 줄(흐리게) */
 .title.withMemo { display: flex; flex-direction: column; line-height: 1.25; }
 .memoLine { font-size: 0.76rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 일정 사이 이동 요약: 시각 자리에 걸린 시간, 내역 자리에 수단. 흐리고 작게 */
-.moveRow { pointer-events: none; }
+/* 일정 사이 이동 요약: 클릭해 정류장 위치 · 배차 간격 · 출발 시간표 상세 서랍 열기 */
+.moveRow { pointer-events: auto; display: flex; align-items: center; gap: 4px; }
+.moveFocused { opacity: 1 !important; }
+.moveFocused .moveBtn { background: var(--active); color: var(--fg); font-weight: 600; }
+.moveBtn {
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 0;
+  border: 0; background: transparent; color: inherit; font: inherit; text-align: left;
+  padding: 0 6px 0 0; border-radius: var(--r-sm); cursor: pointer;
+  transition: background var(--t-fast) ease;
+}
+.moveBtn:hover { background: var(--active); }
 .moveLine { flex: 0 0 22px; border-top: 1px dashed var(--line); margin-right: 8px; }
-.moveBy { font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.moveIco { flex: none; color: var(--accent, var(--fg)); margin-right: 4px; }
+.moveBy { flex: 1; min-width: 0; font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.moveMore {
+  flex: none; margin-left: 2px; padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: var(--surface); font-size: 0.7rem; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap;
+}
+.moveMore:hover { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.moveBtn:hover .moveBy { color: var(--fg); }
 /* 연필을 누른 일정 아래의 단추 줄 */
 .menuRow { gap: 4px; padding-right: 4px; overflow-x: auto; scrollbar-width: none; }
 .menuRow .menuBtn { flex: none; gap: 3px; padding: 0 8px; }

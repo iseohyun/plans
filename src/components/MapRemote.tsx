@@ -11,6 +11,10 @@ interface Props {
   onToggleFullscreen?: () => void;
   /** 초기화: 이동 · 확대 · 재생을 처음으로 되돌림 */
   onReset: (e: MouseEvent<HTMLButtonElement>) => void;
+  /** 내 위치 표시 · 이동 토글 (초기화 바로 아래 배치, 표준 map-remote-my-location) */
+  located?: boolean;
+  locating?: boolean;
+  onToggleLocate?: () => void;
   /** 레이어 즉시 전환 (행정구역도 ↔ 거리 지도). 주지 않으면 숨김 */
   layerMode?: 'region' | 'street';
   onToggleLayer?: () => void;
@@ -25,9 +29,9 @@ interface Props {
 }
 
 /**
- * WebApp Common GUI 표준 지도 리모컨 (map-display-standard):
+ * WebApp Common GUI 표준 지도 리모컨 (map-display-standard · map-remote-my-location):
  * 현재 지도 잠금(i-lock/i-unlock) → 크게보기(i-maximize/i-minimize) → 구분선
- * → 초기화(i-reset) → 레이어 표시(i-layers, 즉시 전환) → 설정(i-gear: 도로 0/1/2 원형 버튼 · 범례)
+ * → 초기화(i-reset) → 내 위치(i-locate) → 레이어 표시(i-layers, 즉시 전환) → 설정(i-gear: 도로 0/1/2 원형 버튼 · 범례)
  * → 구분선 → 재생(i-play/i-pause). 확대 · 축소 버튼은 두지 않는다.
  */
 export function MapRemote({
@@ -36,6 +40,9 @@ export function MapRemote({
   fullscreen,
   onToggleFullscreen,
   onReset,
+  located = false,
+  locating = false,
+  onToggleLocate,
   layerMode,
   onToggleLayer,
   showRoadSetting = true,
@@ -100,6 +107,19 @@ export function MapRemote({
         >
           <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-reset" /></svg>
         </button>
+        {onToggleLocate && (
+          <button
+            type="button"
+            className={`cg-map-ctl ${located ? 'is-on' : ''}`}
+            disabled={locating}
+            onClick={onToggleLocate}
+            aria-pressed={located}
+            title={locating ? '내 위치 확인 중…' : located ? '내 위치 끄기' : '내 위치 보기'}
+            aria-label={locating ? '내 위치 확인 중' : located ? '내 위치 끄기' : '내 위치 보기'}
+          >
+            <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-locate" /></svg>
+          </button>
+        )}
         {onToggleLayer && (
           <button
             type="button"

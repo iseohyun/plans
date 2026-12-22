@@ -108,8 +108,179 @@ export function mapEntriesOf<T extends PlanEntry>(entries: T[]): T[] {
   return abroadOf(entries) ? entries.filter((e) => !isHomeAirport(e)) : entries;
 }
 
-/** 일정 사이 이동 요약: 걸린 시간(분)과 수단(3호선, 버스 146, 도보 …) */
-export type Move = { min?: number; by?: string };
+/** 교통편 승차 · 하차 정류장/터미널/역/공항 위치 정보 */
+export interface TransitStopInfo {
+  name: string;
+  region?: string;
+  lat?: number;
+  lng?: number;
+  distanceKm?: number;
+  accessNote?: string;
+  ars?: string;
+  code?: string;
+}
+
+/** 출발지↔승차지 / 하차지↔목적지 연계 이동 수단 */
+export type TransitAccessMode = 'walk' | 'subway' | 'bus' | 'taxi';
+
+/** 도시철도 · 지하철 노선별 세부 이동 구간 (환승역 단위 + 중간 역 목록) */
+export interface TransitSubwayLeg {
+  lineId: string;
+  region?: string;
+  lineName: string;
+  color: string;
+  fromName: string;
+  fromLat?: number;
+  fromLng?: number;
+  toName: string;
+  toLat?: number;
+  toLng?: number;
+  stations?: Array<{ name: string; lat: number; lng: number }>;
+  stopsCount: number;
+  rideMin: number;
+  headwayMin?: number;
+}
+
+/** 이동 서랍 · 집중 지도 표시용 세부 구간 한 줄 (교통수단 · 출발/도착지 · 시간 · 정거장 수 · 경로 좌표) */
+export interface TransitStep {
+  kind: 'walk' | 'bus' | 'subway' | 'transfer' | 'train' | 'plane' | 'taxi' | 'car';
+  transport: string;
+  fromName?: string;
+  fromLat?: number;
+  fromLng?: number;
+  destName: string;
+  timeText: string;
+  min?: number;
+  stopsCount?: number;
+  lineId?: string;
+  fromLineId?: string;
+  toLineId?: string;
+  fromLineName?: string;
+  toLineName?: string;
+  fromColor?: string;
+  toColor?: string;
+  routeNo?: string;
+  routeStart?: string;
+  routeEnd?: string;
+  region?: string;
+  color?: string;
+  destLat?: number;
+  destLng?: number;
+  pts?: Array<{ name?: string; lat: number; lng: number }>;
+  rideStops?: Array<{ name?: string; lat: number; lng: number }>;
+  fullRoutePts?: Array<{ name?: string; lat: number; lng: number }>;
+  fullRouteStops?: Array<{ name?: string; lat: number; lng: number }>;
+}
+
+/** 연계 이동(First/Last-Mile) 선택 후보 하나 (지하철 · 시내버스 · 택시 · 도보) */
+export interface TransitAccessOption {
+  mode: TransitAccessMode;
+  label: string;
+  vehicleLabel?: string;
+  min: number;
+  rideMin?: number;
+  stopsCount?: number;
+  walkFromMin?: number;
+  walkFromKm?: number;
+  walkToMin?: number;
+  walkToKm?: number;
+  headwayMin?: number;
+  fare?: number;
+  distanceKm: number;
+  lineColor?: string;
+  fromStop?: { name: string; lat?: number; lng?: number; ars?: string; line?: string };
+  toStop?: { name: string; lat?: number; lng?: number; ars?: string; line?: string };
+  routeNo?: string;
+  routeStart?: string;
+  routeEnd?: string;
+  ridePts?: Array<{ name?: string; lat: number; lng: number }>;
+  rideStops?: Array<{ name?: string; lat: number; lng: number }>;
+  fullRoutePts?: Array<{ name?: string; lat: number; lng: number }>;
+  fullRouteStops?: Array<{ name?: string; lat: number; lng: number }>;
+  subwayLegs?: TransitSubwayLeg[];
+  transferStation?: string;
+  headwayText?: string;
+  note?: string;
+  recommended?: boolean;
+}
+
+/** 출발지→승차 터미널/역(access) 또는 하차 터미널/역→목적지(egress) 연계 구간 */
+export interface TransitAccessLeg {
+  role: 'access' | 'egress';
+  fromName: string;
+  toName: string;
+  fromLat?: number;
+  fromLng?: number;
+  toLat?: number;
+  toLng?: number;
+  distanceKm: number;
+  selectedMode: TransitAccessMode;
+  options: TransitAccessOption[];
+}
+
+/** 교통편 출발 시각표 한 편 */
+export interface TransitDeparture {
+  dep: string;
+  arr?: string;
+  label?: string;
+  fare?: number;
+  note?: string;
+}
+
+/** 교통편 상세 정보 (정류장 위치 · 타야 할 편 · 배차 간격 · 출발 시각표 · 연계 이동 · 지도 배지 라벨) */
+export interface TransitInfo {
+  serviceKind: string;
+  lineName: string;
+  grades?: string[];
+  board?: TransitStopInfo;
+  alight?: TransitStopInfo;
+  /** 출발지 → 승차 정류장/터미널/역/공항 연계 이동 (지하철 · 시내버스 · 택시 · 도보) */
+  accessFrom?: TransitAccessLeg;
+  /** 하차 정류장/터미널/역/공항 → 도착지 연계 이동 (지하철 · 시내버스 · 택시 · 도보) */
+  accessTo?: TransitAccessLeg;
+  /** 본선 단독 소요 시간(분) — 연계 이동 모드 변경 시 총 소요 시간 재계산에 사용 */
+  mainMin?: number;
+  /** 지도 경로 위 배지에 표시할 수단 · 노선 · 차편(예: '버스 1003', 'KTX 102', 'KE1102', '부산2→1호선') */
+  vehicleLabel?: string;
+  /** 노선 대표 색(예: 지하철 호선 색) */
+  lineColor?: string;
+  /** 도시철도 본선 이용 시 노선별 세부 구간 (환승역 단위) */
+  subwayLegs?: TransitSubwayLeg[];
+  /** 시내버스 실제 탑승 정류장 및 전체 노선 도로 경로 · 정류장 좌표 */
+  routeNo?: string;
+  routeStart?: string;
+  routeEnd?: string;
+  ridePts?: Array<{ name?: string; lat: number; lng: number }>;
+  rideStops?: Array<{ name?: string; lat: number; lng: number }>;
+  fullRoutePts?: Array<{ name?: string; lat: number; lng: number }>;
+  fullRouteStops?: Array<{ name?: string; lat: number; lng: number }>;
+  stopsCount?: number;
+  /** 시간표에서 사용자가 선택한 특정 출발 편 */
+  selectedDeparture?: TransitDeparture;
+  headwayText?: string;
+  serviceHours?: string;
+  fareText?: string;
+  durationText?: string;
+  refTime?: string;
+  isReverseRef?: boolean;
+  hasTimetable: boolean;
+  departures?: TransitDeparture[];
+  nextDepartures?: TransitDeparture[];
+  nextDay?: boolean;
+  lookupUrl?: string;
+  lookupLabel?: string;
+  routeUrl?: string;
+  guidance?: string;
+}
+
+/** 일정 사이 이동 요약: 걸린 시간(분), 수단(3호선, 버스 146, 도보 …), 선택 수단 아이콘, 상세 교통편 정보 */
+export type Move = {
+  min?: number;
+  by?: string;
+  mode?: 'car' | 'bus' | 'train' | 'plane';
+  detail?: string;
+  info?: TransitInfo;
+};
 
 export type MealKind = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export const MEAL_LABEL: Record<MealKind, string> = { breakfast: '아침', lunch: '점심', dinner: '저녁', snack: '간식' };

@@ -1,0 +1,343 @@
+/* 일정 교통편 선택 · 추천 확장 말풍선 (표준: timeline-transport-popover) */
+.pop {
+  position: fixed;
+  z-index: 82;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg, 12px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+  padding: 10px;
+  --tail-x: 40px;
+  animation: popIn 0.16s ease-out;
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.pop::before,
+.pop::after {
+  content: "";
+  position: absolute;
+  left: var(--tail-x);
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-style: solid;
+  pointer-events: none;
+}
+
+/* 기본: 스케줄 아랫쪽에 노출 → 꼬리는 말풍선 위쪽 */
+.pop::before {
+  top: -8px;
+  border-width: 0 8px 8px 8px;
+  border-color: transparent transparent var(--line) transparent;
+}
+.pop::after {
+  top: -6.5px;
+  border-width: 0 7px 7px 7px;
+  border-color: transparent transparent var(--bg) transparent;
+}
+
+/* 아래 공간 미흡 시: 스케줄 위쪽에 노출 → 꼬리는 말풍선 아래쪽 */
+.isAbove::before {
+  top: auto;
+  bottom: -8px;
+  border-width: 8px 8px 0 8px;
+  border-color: var(--line) transparent transparent transparent;
+}
+.isAbove::after {
+  top: auto;
+  bottom: -6.5px;
+  border-width: 7px 7px 0 7px;
+  border-color: var(--bg) transparent transparent transparent;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  flex: 1;
+}
+
+.modeBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md, 8px);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.modeBtn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.modeBtn:hover {
+  background: var(--active);
+}
+
+.modeBtn[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+.closeBtn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: var(--active);
+  color: var(--fg);
+}
+
+/* 말풍선이 부드럽게 늘어나는 2 · 3단계 확장 애니메이션 */
+.expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  transition: grid-template-rows 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, margin-top 0.24s ease;
+}
+
+.expandOpen {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 8px;
+}
+
+.expandInner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.dirs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.dirBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md, 8px);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.dirBtn strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.dirBtn span {
+  font-size: 0.72rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.dirBtn:hover:not(:disabled) {
+  background: var(--active);
+}
+
+.dirBtn[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+.dirBtn[aria-pressed="true"] span {
+  color: var(--bg);
+  opacity: 0.82;
+}
+
+.dirBtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  max-height: min(46vh, 330px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.optItem {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-md, 8px);
+}
+
+.optItemSelected {
+  border: 1px solid var(--fg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.optItemSelected .opt {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.optPanel {
+  padding: 8px 10px 10px;
+  border-top: 1px dashed var(--line);
+  background: var(--bg);
+}
+
+.statusMsg {
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.opt {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md, 8px);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.opt:hover {
+  background: var(--active);
+}
+
+.optSelected {
+  border-color: var(--fg);
+  background: var(--active);
+  box-shadow: inset 0 0 0 1px var(--fg);
+}
+
+.optTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.optTitle {
+  font-size: 0.82rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.optMin {
+  flex: none;
+  font-style: normal;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.optDetail {
+  font-size: 0.73rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.actBtn {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill, 999px);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.actBtn:hover:not(:disabled) {
+  background: var(--active);
+}
+
+.actPrimary {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+.actPrimary:hover:not(:disabled) {
+  background: var(--fg);
+  opacity: 0.9;
+}
+
+.actPrimary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop,
+  .expand {
+    animation: none;
+    transition: none;
+  }
+}

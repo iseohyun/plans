@@ -1,13 +1,16 @@
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { TRANSPORT_LABEL, type MealKind, abroadOf, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
+import { TRANSPORT_LABEL, type MealKind, type Move, abroadOf, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
 import { areaGroups, stayAreaOf, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
 import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
 import type { ActualTrack, ActualVisit } from '../types/plan';
 import { distanceKm } from '../services/nearStation';
+import { formatDurationHHMM } from '../services/transitRecommend';
 import { branchRoles, type BranchRole } from './branches';
+import { TransportPopover } from './TransportPopover';
+import type { RouteEndpoint } from '../services/transitRecommend';
 import styles from './PlanTimeline.module.css';
 
 /** 줄 높이와 갈래 간격(px). 글자 줄과 왼쪽 그래프가 같은 값을 써서 점이 줄 가운데에 온다. */
@@ -101,6 +104,16 @@ interface Props {
   onSetMeal?: (e: PlanEntry, meal: MealKind | null) => void;
   /** 읽기 모드 연필 → ↑ · ↓: 이 일정 위 · 아래의 이동 메모 쓰기 */
   onEditMove?: (e: PlanEntry, where: 'above' | 'below') => void;
+  /** 일정 줄 클릭 → 교통편 선택 · 추천 말풍선에서 선택한 이동 정보 저장 (표준: timeline-transport-popover) */
+  onSaveQuickMove?: (e: PlanEntry, dir: 'from' | 'to', move: Move) => Promise<void> | void;
+  /** 교통편 선택 · 추천 말풍선에서 이동 편집 중 지도에 실시간 집중 프리뷰 반영 */
+  onPreviewQuickMove?: (e: PlanEntry, dir: 'from' | 'to', move: Move | null) => void;
+  /** 타임라인의 이동 줄 클릭 시 지도에서 해당 이동 구간 선택(집중) — 상세 서랍은 「상세 ▸」 버튼으로만 연다 */
+  onSelectMove?: (e: PlanEntry, after: boolean) => void;
+  /** 현재 지도에서 선택(집중)된 이동 식별자(entryId + after) */
+  focusedMoveKey?: string | null;
+  /** 타임라인의 이동 줄 「상세 ▸」 버튼 클릭 시 교통편 상세 서랍(정류장 위치 · 배차 · 시간표) 열기 */
+  onOpenMoveDetail?: (e: PlanEntry, after: boolean) => void;
   /** 고치는 중인 일정의 상자: 그 일정 줄 바로 아래에 펼친다 */
   inline?: { id: string; node: ReactNode } | null;
   /**
@@ -187,7 +200,7 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onAddMeal, onSetMeal, onEditMove, inline, actual, actualTrack, onVisitLabel, onEntryActual, readOnly,
+  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onAddMeal, onSetMeal, onEditMove, onSaveQuickMove, onPreviewQuickMove, onSelectMove, focusedMoveKey, onOpenMoveDetail, inline, actual, actualTrack, onVisitLabel, onEntryActual, readOnly,
 }: Props) {
   // 숙박 상호를 줄여 쓰지 않고 다 보이려고, 타임라인 너비를 재서 줄 수를 정한다.
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -261,6 +274,11 @@ export function PlanTimeline({
   const [naming, setNaming] = useState<{ key: string; name: string } | null>(null);
   /** 접은 날짜들(날짜 줄을 누르면 접고 펼친다) */
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  /** 일정 줄 클릭 시 열리는 교통편 선택 · 추천 말풍선 */
+  const [trPop, setTrPop] = useState<{ id: string; anchorEl: HTMLElement } | null>(null);
+  useEffect(() => {
+    if (readOnly || inline) setTrPop(null);
+  }, [readOnly, inline]);
   useLayoutEffect(() => {
     if (selected?.kind !== 'entry' || selected.id !== menuId) setMenuId(null);
   }, [selected, menuId]);
@@ -673,12 +691,40 @@ export function PlanTimeline({
         }
         if (r.type === 'move') {
           const mv = (r.after ? r.e.moveAfter : r.e.move)!;
+          const mKey = `${r.e.id}:${r.after ? 'after' : 'before'}`;
+          const isFocused = focusedMoveKey === mKey;
           return (
-            <div key={`m${r.after ? 'a' : ''}${r.e.id}`} className={`${styles.row} ${styles.moveRow}`} style={{ top: r.top, height: MOVE_H, paddingLeft: gutter }}
-              aria-label={`이동 ${mv.min != null ? `${mv.min}분` : ''} ${mv.by ?? ''}`.trim()}>
-              <span className={styles.time}>{mv.min != null ? `${mv.min}분` : ''}</span>
-              <span className={styles.moveLine} aria-hidden="true" />
-              <span className={styles.moveBy}>{mv.by}</span>
+            <div
+              key={`m${r.after ? 'a' : ''}${r.e.id}`}
+              className={`${styles.row} ${styles.moveRow} ${isFocused ? styles.moveFocused : ''}`}
+              style={{ top: r.top, height: MOVE_H, paddingLeft: gutter }}
+            >
+              <button
+                type="button"
+                className={styles.moveBtn}
+                aria-pressed={isFocused}
+                onClick={() => (onSelectMove ? onSelectMove(r.e, !!r.after) : onOpenMoveDetail?.(r.e, !!r.after))}
+                title={`${mv.by ?? '이동'}${mv.detail ? ` · ${mv.detail}` : ''} (클릭하여 지도에서 선택 · 상세 버튼으로 서랍 열기)`}
+                aria-label={`이동 구간 선택 ${mv.min != null ? formatDurationHHMM(mv.min) : ''} ${mv.by ?? ''}`.trim()}
+              >
+                <span className={styles.time}>{mv.min != null ? formatDurationHHMM(mv.min) : ''}</span>
+                <span className={styles.moveLine} aria-hidden="true" />
+                {mv.mode && (
+                  <svg className={`ico ico-14 ${styles.moveIco}`} aria-hidden="true">
+                    <use href={`/icons.svg#i-${mv.mode}`} />
+                  </svg>
+                )}
+                <span className={styles.moveBy}>{mv.by}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.moveMore}
+                onClick={() => onOpenMoveDetail?.(r.e, !!r.after)}
+                title="정류장 · 배차 · 시간표 상세 서랍 열기"
+                aria-label={`이동 상세 서랍 열기 ${mv.by ?? ''}`.trim()}
+              >
+                상세 ▸
+              </button>
             </div>
           );
         }
@@ -726,7 +772,25 @@ export function PlanTimeline({
           <div key={e.id} data-entry={e.id} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter }}>
             <button
               className={styles.entryBtn}
-              onClick={() => (e.transport && !editable && onOpenTransport ? onOpenTransport(e) : toggle(f))}
+              onClick={(ev) => {
+                if (e.transport && !editable && onOpenTransport) {
+                  setTrPop(null);
+                  onOpenTransport(e);
+                  return;
+                }
+                if (!readOnly && onSaveQuickMove && !e.transport) {
+                  const rowEl = ev.currentTarget.closest<HTMLElement>('[data-entry]') ?? ev.currentTarget;
+                  if (trPop?.id === e.id) {
+                    setTrPop(null);
+                    toggle(f);
+                  } else {
+                    onSelect(f);
+                    setTrPop({ id: e.id, anchorEl: rowEl });
+                  }
+                  return;
+                }
+                toggle(f);
+              }}
               title={[entryTitle(e), e.memo, e.address].filter(Boolean).join(' · ')}
               aria-pressed={isSel}
               {...hoverProps(f)}
@@ -869,6 +933,37 @@ export function PlanTimeline({
           </div>
         );
       })}
+      {(() => {
+        if (!trPop || readOnly || !onSaveQuickMove) return null;
+        const idx = entries.findIndex((x) => x.id === trPop.id);
+        if (idx < 0) return null;
+        const target = entries[idx];
+        const toEp = (x: PlanEntry | undefined): RouteEndpoint | null =>
+          x ? { name: x.place?.trim() || x.name.trim(), lat: x.lat, lng: x.lng, time: x.time } : null;
+        const stayOn = (date: string) => stays?.find((s) => s.checkIn <= date && date < s.checkOut);
+        const prevEp = toEp(entries[idx - 1]);
+        const nextEntry = entries[idx + 1];
+        const nextEp: RouteEndpoint | null = nextEntry
+          ? toEp(nextEntry)
+          : (() => {
+              const st = stayOn(target.date);
+              return st ? { name: st.name } : null;
+            })();
+        return (
+          <TransportPopover
+            anchorEl={trPop.anchorEl}
+            entry={target}
+            prevEndpoint={prevEp}
+            nextEndpoint={nextEp}
+            onSave={(dir, move) => onSaveQuickMove(target, dir, move)}
+            onPreviewMove={onPreviewQuickMove ? (dir, move) => onPreviewQuickMove(target, dir, move) : undefined}
+            onClose={() => {
+              onPreviewQuickMove?.(target, 'to', null);
+              setTrPop(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

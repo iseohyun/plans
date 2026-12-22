@@ -5,6 +5,7 @@ import { compareEntries, hasPoint, type EntryRow } from '../types/plan';
 import { useMapLock, type LockedGesture } from './mapLock';
 import { LockToast, refocusRemote } from './MapLockParts';
 import { MapRemote } from './MapRemote';
+import { useMyLocation } from './useMyLocation';
 import styles from './MapMarks.module.css';
 
 const START = { center: [30, 127] as L.LatLngTuple, zoom: 2 };
@@ -18,17 +19,23 @@ export function OverseasMap({ rows }: { rows: EntryRow[] }) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const myLocLayerRef = useRef<L.LayerGroup | null>(null);
   const ptsRef = useRef<L.LatLngTuple[]>([]);
   const lock = useMapLock();
   const interactive = !lock.locked;
   const lockGestureRef = useRef<(g: LockedGesture) => void>(lock.onGesture);
   lockGestureRef.current = lock.onGesture;
+  const myLoc = useMyLocation((pos) => {
+    const map = mapRef.current;
+    if (map) map.flyTo([pos.lat, pos.lng], Math.max(map.getZoom(), 12), { duration: 0.6 });
+  });
 
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
     const map = createBaseMap(el, START.center, START.zoom);
     layerRef.current = L.layerGroup().addTo(map);
+    myLocLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     const unwatch = watchSize(map, el);
     return () => {
@@ -36,6 +43,7 @@ export function OverseasMap({ rows }: { rows: EntryRow[] }) {
       disposeMap(map);
       mapRef.current = null;
       layerRef.current = null;
+      myLocLayerRef.current = null;
     };
   }, []);
 
@@ -86,6 +94,33 @@ export function OverseasMap({ rows }: { rows: EntryRow[] }) {
     if (all.length) map.fitBounds(L.latLngBounds(all), { padding: [FIT_PAD, FIT_PAD], maxZoom: FIT_MAX });
   }, [rows]);
 
+  useEffect(() => {
+    const grp = myLocLayerRef.current;
+    if (!grp) return;
+    grp.clearLayers();
+    if (!myLoc.loc) return;
+    const { lat, lng, accuracy } = myLoc.loc;
+    if (accuracy > 10) {
+      L.circle([lat, lng], {
+        radius: Math.min(accuracy, 2000),
+        color: '#2563eb',
+        fillColor: '#3b82f6',
+        fillOpacity: 0.14,
+        weight: 1,
+        interactive: false,
+      }).addTo(grp);
+    }
+    L.circleMarker([lat, lng], {
+      radius: 7,
+      color: '#ffffff',
+      weight: 2.5,
+      fillColor: '#2563eb',
+      fillOpacity: 1,
+    })
+      .bindTooltip(textTooltip('내 위치'), { direction: 'top' })
+      .addTo(grp);
+  }, [myLoc.loc]);
+
   return (
     <div className="cg-map-card">
       <div className="cg-map-body">
@@ -97,6 +132,9 @@ export function OverseasMap({ rows }: { rows: EntryRow[] }) {
             fitAll();
             refocusRemote(e);
           }}
+          located={myLoc.located}
+          locating={myLoc.locating}
+          onToggleLocate={myLoc.toggle}
           showRoadSetting={false}
           showLegendSetting={false}
         />

@@ -1,4 +1,5 @@
 import { safeCacheStorage } from './geo';
+import type { PrefetchMode } from './geo-store';
 import { createTransitStore, type TransitStore, type TransitStoreOptions } from './transit-store';
 import { distanceKm } from './nearStation';
 
@@ -94,12 +95,23 @@ export interface NearPlace {
   km: number;
 }
 
+const transitPrefetchHooks: {
+  getMode: () => PrefetchMode;
+  onChange: NonNullable<TransitStoreOptions['onChange']>;
+} = {
+  getMode: () => 'never',
+  onChange: () => {},
+};
+export const connectTransitPrefetch = (hooks: Partial<typeof transitPrefetchHooks>) =>
+  void Object.assign(transitPrefetchHooks, hooks);
+
 let store: TransitStore | null = null;
 
 export const makeTransitStore = (options: Partial<TransitStoreOptions> = {}): TransitStore =>
   createTransitStore({
     base: TRANSIT_BASE,
-    getMode: () => 'never',
+    getMode: () => transitPrefetchHooks.getMode(),
+    onChange: (e) => transitPrefetchHooks.onChange(e),
     cachesImpl: safeCacheStorage(typeof caches === 'undefined' ? undefined : caches),
     ...options,
   });
@@ -150,6 +162,89 @@ export async function loadBusTerminals(cc = 'kr'): Promise<TransitBusTerminal[]>
 export async function loadKrAirSchedules(): Promise<AirSchedulesDoc | null> {
   try {
     return ((await transitStore().air('kr', 'schedules')) as AirSchedulesDoc | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export interface TransitSubwayStation {
+  id: string;
+  name: string;
+  nameKo?: string;
+  region?: string;
+  regionCode?: string;
+  lines: string[];
+  transfer?: boolean;
+  lat: number | null;
+  lng: number | null;
+}
+
+export interface TransitSubwayLine {
+  id: string;
+  name: string;
+  shortName?: string;
+  color?: string;
+  stationOrder?: string[];
+  segments?: Array<{ stationOrder?: string[] }>;
+}
+
+export interface TransitSubwayNetworkDoc {
+  networks?: Array<{ id: string; name: string; lines: TransitSubwayLine[] }>;
+  lines?: TransitSubwayLine[];
+}
+
+export interface TransitSubwaySchedulesDoc {
+  lines?: Record<
+    string,
+    {
+      edges?: Record<string, number>;
+      stations?: Record<string, { wd?: Array<[string, string, string, number, number?]> }>;
+    }
+  >;
+}
+
+/** 나라별 도시철도 · 지하철 역 목록 */
+export async function loadSubwayStations(cc = 'kr'): Promise<TransitSubwayStation[]> {
+  try {
+    const doc = (await transitStore().subway(cc, 'stations')) as { stations?: TransitSubwayStation[] } | null;
+    return doc?.stations ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** 나라별 도시철도 · 지하철 노선망 */
+export async function loadSubwayNetworks(cc = 'kr'): Promise<TransitSubwayNetworkDoc | null> {
+  try {
+    return ((await transitStore().subway(cc, 'networks')) as TransitSubwayNetworkDoc | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export interface TransitSubwayTrack {
+  region?: string;
+  lines?: string[];
+  line?: string;
+  type?: string;
+  km?: number;
+  coords: Array<[number, number]>;
+}
+
+/** 나라별 도시철도 · 지하철 실제 선로(tracks.json) */
+export async function loadSubwayTracks(cc = 'kr'): Promise<TransitSubwayTrack[]> {
+  try {
+    const doc = (await transitStore().subway(cc, 'tracks')) as { tracks?: TransitSubwayTrack[] } | null;
+    return doc?.tracks ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** 한국 도시철도 역간 소요 시간 · 배차 간격 */
+export async function loadKrSubwaySchedules(): Promise<TransitSubwaySchedulesDoc | null> {
+  try {
+    return ((await transitStore().subway('kr', 'schedules')) as TransitSubwaySchedulesDoc | null) ?? null;
   } catch {
     return null;
   }

@@ -3,6 +3,8 @@ import { isJapanRegion } from '../constants/regions';
 import { addDays, hasPoint, planRange, todayStr, type Plan } from '../types/plan';
 import { connectGeoPrefetch, geoStore } from './geo';
 import { detectPC, type GeoConnection, type GeoWant, type PrefetchMode } from './geo-store';
+import { connectTransitPrefetch, transitCountryAt, transitStore } from './transit';
+import type { TransitWant } from './transit-store';
 
 /**
  * 지도 미리 받기(WebApp Common GUI 「지도」 「미리 받기」): 앞으로 쓸 지도 자료를 받기 모듈(geo.ts의 geoStore)에 알리고,
@@ -25,9 +27,10 @@ export function onGeoEvent(f: (e: GeoEvent) => void) {
   return () => events.removeEventListener('change', h);
 }
 
-/** 설정 「지도 미리 받기」의 지금 값(App이 setPrefetchMode로 알림). 받기 모듈이 받을 때마다 묻는다 */
+/** 설정 「지도 미리 받기」의 지금 값(App이 setPrefetchMode로 알림). 받기 모듈(geo · transit)이 받을 때마다 묻는다 */
 let mode: PrefetchMode = null;
 connectGeoPrefetch({ getMode: () => mode, onChange: emit });
+connectTransitPrefetch({ getMode: () => mode, onChange: emit });
 
 /** 미리 받을 플랜: 오늘부터 30일 안에 일정이 있는 플랜(진행 중 포함, 끝난 플랜은 빼고). 사용자 결정 2026-12-19 */
 export const PREFETCH_DAYS = 30;
@@ -59,6 +62,26 @@ export function planGeoWants(plan: Plan): GeoWant[] {
   return wants;
 }
 
+/** 플랜 하나에 필요한 교통 자료(전 세계 공항 + 해당 국가 핵심 철도/지하철/버스/항공 + 한국 일정 도시 정류장) */
+export function planTransitWants(plan: Plan): TransitWant[] {
+  const countries = new Set<'kr' | 'jp' | 'tw' | 'th'>();
+  for (const e of plan.entries) {
+    if (isJapanRegion(e.regionCode)) {
+      countries.add('jp');
+    } else if (e.scope === 'domestic' && e.regionCode) {
+      countries.add('kr');
+    } else if (hasPoint(e)) {
+      const cc = transitCountryAt([e.lat, e.lng]);
+      if (cc) countries.add(cc);
+    }
+  }
+  const wants: TransitWant[] = [{ global: true }];
+  for (const cc of [...countries].sort()) {
+    wants.push({ country: cc, categories: ['air', 'rail', 'subway', 'bus', 'parking'] });
+  }
+  return wants;
+}
+
 /** 미리 받을 것: 앞으로 30일 안에 일정이 있는 플랜들의 지도 자료(같은 파일은 받기 모듈이 한 번만 센다) */
 export function prefetchWants(plans: Plan[], today = todayStr()): GeoWant[] {
   const until = addDays(today, PREFETCH_DAYS);
@@ -69,24 +92,48 @@ export function prefetchWants(plans: Plan[], today = todayStr()): GeoWant[] {
   return soon.length ? soon.flatMap(planGeoWants) : [];
 }
 
+export function prefetchTransitWants(plans: Plan[], today = todayStr()): TransitWant[] {
+  const until = addDays(today, PREFETCH_DAYS);
+  const soon = plans.filter((p) => {
+    const r = planRange(p);
+    return !!r && r.end >= today && r.start <= until;
+  });
+  const targets = soon.length ? soon : plans.slice(0, 5);
+  return targets.length ? targets.flatMap(planTransitWants) : [{ global: true }, { country: 'kr', categories: ['air', 'rail', 'subway', 'bus', 'parking'] }];
+}
+
 let wants: GeoWant[] = [];
 let wantsKey = '[]';
-/** 플랜이 바뀔 때마다 미리 받을 것을 다시 알린다(같으면 그대로). 받기 모듈이 한가할 때 정책대로 받는다 */
+let tWants: TransitWant[] = [];
+let tWantsKey = '[]';
+/** 플랜이 바뀔 때마다 미리 받을 지도 · 교통 자료를 다시 알린다(같으면 그대로). 받기 모듈이 한가할 때 정책대로 받는다 */
 export function setPrefetchPlans(plans: Plan[]) {
   const next = prefetchWants(plans);
   const key = JSON.stringify(next);
-  if (key === wantsKey) return;
-  wants = next;
-  wantsKey = key;
-  geoStore().want(wants);
-  emit({ type: 'want' });
+  const nextT = prefetchTransitWants(plans);
+  const keyT = JSON.stringify(nextT);
+  let changed = false;
+  if (key !== wantsKey) {
+    wants = next;
+    wantsKey = key;
+    geoStore().want(wants);
+    changed = true;
+  }
+  if (keyT !== tWantsKey) {
+    tWants = nextT;
+    tWantsKey = keyT;
+    transitStore().want(tWants);
+    changed = true;
+  }
+  if (changed) emit({ type: 'want' });
 }
 
-/** 설정 「지도 미리 받기」가 바뀌면 받기 모듈이 다시 따져(한가할 때) 받거나 멈춘다 */
+/** 설정 「지도 미리 받기」가 바뀌면 geo · transit 받기 모듈이 다시 따져(한가할 때) 받거나 멈춘다 */
 export function setPrefetchMode(next: PrefetchMode) {
   if (next === mode) return;
   mode = next;
   if (wants.length) geoStore().want(wants);
+  if (tWants.length) transitStore().want(tWants);
   emit({ type: 'mode' });
 }
 
@@ -146,9 +193,36 @@ export function usePrefetch(active = true) {
         return;
       }
       busy = true;
-      geoStore()
-        .prefetchState()
-        .then((s) => alive && setState(s), () => alive && setState(null))
+      Promise.all([
+        geoStore().prefetchState().catch(() => null),
+        transitStore().prefetchState().catch(() => null),
+      ])
+        .then(([gs, ts]) => {
+          if (!alive) return;
+          if (!gs && !ts) {
+            setState(null);
+            return;
+          }
+          const base = gs ?? (ts as unknown as PrefetchState);
+          const merged: PrefetchState = {
+            ...base,
+            running: Boolean(gs?.running || ts?.running),
+            forced: Boolean(gs?.forced || ts?.forced),
+            offer: Boolean(gs?.offer || ts?.offer),
+            progress: {
+              done: (gs?.progress.done ?? 0) + (ts?.progress.done ?? 0),
+              total: (gs?.progress.total ?? 0) + (ts?.progress.total ?? 0),
+              bytes: (gs?.progress.bytes ?? 0) + (ts?.progress.bytes ?? 0),
+              errors: [...(gs?.progress.errors ?? []), ...(ts?.progress.errors ?? [])],
+            },
+            pending: {
+              files: (gs?.pending.files ?? 0) + (ts?.pending.files ?? 0),
+              bytes: (gs?.pending.bytes ?? 0) + (ts?.pending.bytes ?? 0),
+              gz: (gs?.pending.gz ?? 0) + (ts?.pending.gz ?? 0),
+            },
+          };
+          setState(merged);
+        })
         .finally(() => {
           busy = false;
           if (again && alive) {
@@ -184,10 +258,17 @@ export function usePrefetch(active = true) {
   return { state, progress };
 }
 
-/** 「지금 받기」: 연결 종류와 상관없이 바로, 4개씩 */
-export const downloadNow = () => geoStore().downloadNow().catch(() => null);
+/** 「지금 받기」: 지도(geo) + 교통(transit) 자료를 연결 종류와 상관없이 바로 받기 */
+export const downloadNow = () =>
+  Promise.all([
+    geoStore().downloadNow().catch(() => null),
+    transitStore().downloadNow().catch(() => null),
+  ]);
 /** 받기 멈추기(받던 파일은 저장하지 않는다) */
-export const stopDownload = () => geoStore().stop();
+export const stopDownload = () => {
+  geoStore().stop();
+  transitStore().stop();
+};
 
 /** 연결 종류를 모르는 휴대폰에 한 번 물었는지(답하지 않고 닫았을 때 다시 묻지 않으려고) */
 const ASKED_KEY = 'plans_map_prefetch_asked';

@@ -40,11 +40,6 @@ interface Props {
   onPlanView: (v: PlanView) => void;
 }
 
-/** YYYY-MM-DD → YY/MM */
-function yyMm(date: string) {
-  return `${date.slice(2, 4)}/${date.slice(5, 7)}`;
-}
-
 /**
  * 사이드바(WebApp Common GUI + Plans 계열).
  * - 레일 위쪽 맨 위: 앱 대표 아이콘(홈으로 가기) → 리스트 보기 → (플랜 화면) 계획 · 실제 보기
@@ -145,7 +140,16 @@ export function RightSidebar(p: Props) {
   const list = allSorted.filter((x) => !x.plan.hidden);
   const hiddenList = allSorted.filter((x) => x.plan.hidden);
 
-  const panelTitle = p.panelTab === 'login' ? (p.user ? '계정' : '로그인') : p.panelTab === 'info' ? '정보' : '리스트 보기';
+  const panelTitle =
+    p.panelTab === 'login'
+      ? p.user
+        ? '계정'
+        : '로그인'
+      : p.panelTab === 'info'
+        ? '정보'
+        : p.plans
+          ? `일정 목록(${list.length})`
+          : '일정 목록';
   const showAvatar = !!p.user?.photoURL && !avatarBroken;
 
   return (
@@ -165,8 +169,8 @@ export function RightSidebar(p: Props) {
             </button>
             <button
               className="cg-rail-btn"
-              title="리스트 보기"
-              aria-label="리스트 보기"
+              title="일정 목록"
+              aria-label="일정 목록"
               aria-pressed={p.panelOpen && p.panelTab === 'list'}
               onClick={() => p.onSelectTab('list')}
             >
@@ -205,6 +209,7 @@ export function RightSidebar(p: Props) {
               title="전체 설정"
               aria-label="전체 설정"
               aria-pressed={p.page === 'settings'}
+              aria-current={p.page === 'settings' ? 'page' : undefined}
               onClick={() => p.onPage('settings')}
             >
               <Icon name="gear" size={24} />
@@ -298,7 +303,7 @@ export function RightSidebar(p: Props) {
                     <p className={styles.hint}>표시 중인 일정이 없습니다.</p>
                   ) : (
                     <ul className={styles.list}>
-                      {list.map(({ plan, start }) => {
+                      {list.map(({ plan }) => {
                         const on = p.currentPlanId === plan.id;
                         return (
                           <li key={plan.id}>
@@ -336,7 +341,6 @@ export function RightSidebar(p: Props) {
                                   <Icon name={plan.importedFrom.status === 'broken' ? 'unlink' : 'link'} size={14} />
                                 </span>
                               )}
-                              {start && <span className={styles.count}>{yyMm(start)}</span>}
                             </button>
                           </li>
                         );
@@ -349,7 +353,7 @@ export function RightSidebar(p: Props) {
                         숨긴 일정 ({hiddenList.length})
                       </summary>
                       <ul className={styles.list}>
-                        {hiddenList.map(({ plan, start }) => {
+                        {hiddenList.map(({ plan }) => {
                           const on = p.currentPlanId === plan.id;
                           return (
                             <li key={plan.id}>
@@ -361,7 +365,6 @@ export function RightSidebar(p: Props) {
                                 style={{ opacity: 0.72 }}
                               >
                                 <span className={styles.itemName}>{plan.title || '(제목 없음)'}</span>
-                                {start && <span className={styles.count}>{yyMm(start)}</span>}
                               </button>
                             </li>
                           );

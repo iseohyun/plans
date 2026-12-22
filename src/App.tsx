@@ -185,11 +185,14 @@ export default function App() {
     setHalfPanel(false);
   }, []);
 
-  /** 레일 탭 선택(리스트 · 로그인 · 정보): 이미 열려 있는 같은 탭이면 닫고, 다른 탭이면 전환하며 연다 */
+  /** 레일 탭 선택(리스트 · 로그인 · 정보): 이미 열려 있는 같은 탭이면 닫고, 다른 탭이면 전환하며 연다.
+   *  표준(info-rail-default-qna): 레일에서 정보를 클릭해 열면 기본적으로 QnA 페이지를 함께 표시한다. */
+  const INFO_PAGES: PageId[] = ['qna', 'about', 'opensource', 'help'];
   const selectPanelTab = (tab: PanelTab) => {
     if (axis === 'mobile') {
       setPanelTab(tab);
       setDrawerOpen(true);
+      if (tab === 'info' && !INFO_PAGES.includes(route.page)) go('qna');
       return;
     }
     if (panelOpen && panelTab === tab) {
@@ -197,6 +200,7 @@ export default function App() {
     } else {
       setPanelTab(tab);
       setPanel(true);
+      if (tab === 'info' && !INFO_PAGES.includes(route.page)) go('qna');
     }
   };
 

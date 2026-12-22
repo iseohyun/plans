@@ -1,10 +1,25 @@
-import { useEffect, useMemo, useRef, type CSSProperties, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import L from 'leaflet';
 import { awayFromFit, createBaseMap, disposeMap, textTooltip, watchLockedGestures, watchSize } from './leafletBase';
 import { useMapLock, type LockedGesture } from './mapLock';
 import { LockToast, refocusRemote } from './MapLockParts';
 import { MapRemote } from './MapRemote';
-import { buildRouteDays, type GeoViewport } from './mapViewport';
+import { useMyLocation } from './useMyLocation';
+import {
+  buildFocusedStepParts,
+  buildLegSegments,
+  buildRouteDays,
+  checkpointFracForStep,
+  nextStepIndexForFocus,
+  prevStepIndexForFocus,
+  resolveLiveTransitFromGps,
+  resolveLiveTransitFromProgress,
+  totalFocusedSimSeconds,
+  type FocusedMoveSpec,
+  type FocusedStepPart,
+  type GeoViewport,
+} from './mapViewport';
+import { formatMinutes, hydrateMoveSubway, loadSubwayRegionMap, type SubwayRegionMap } from '../services/transitRecommend';
 import { isLegendShown } from './SettingsParts';
 import { useSettings } from '../services/settings';
 import { hasPoint, type ActualTrack, type ActualVisit, type PlanEntry } from '../types/plan';
@@ -50,6 +65,12 @@ interface Props {
   legs?: Map<string, LatLng[]>;
   roads?: Map<string, LatLng[]>;
   routeLines?: boolean;
+  /** 지도 서랍 「지도정렬」 버튼이 요청하는 이동 구간 포커스 범위 */
+  focusBounds?: { pts: LatLng[]; seq: number } | null;
+  /** 선택 · 편집 중인 이동 구간 집중 모드 */
+  focusedMove?: FocusedMoveSpec | null;
+  onOpenFocusedMoveDetail?: () => void;
+  onExitFocusedMove?: () => void;
 }
 
 export interface ActualStop {
@@ -110,6 +131,10 @@ export function PlanMap({
   legs,
   roads,
   routeLines = true,
+  focusBounds,
+  focusedMove,
+  onOpenFocusedMoveDetail,
+  onExitFocusedMove,
 }: Props) {
   const settings = useSettings();
   const mapFontScale = settings.mapFontScale;
@@ -124,7 +149,32 @@ export function PlanMap({
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const actualRef = useRef<L.LayerGroup | null>(null);
+  const myLocLayerRef = useRef<L.LayerGroup | null>(null);
+  const liveLayerRef = useRef<L.LayerGroup | null>(null);
   const pickRef = useRef<L.Marker | null>(null);
+  const [focusPlayFrac, setFocusPlayFrac] = useState<number | null>(null);
+  const focusPlayFracRef = useRef<number>(0);
+  const isScrubbingRef = useRef<boolean>(false);
+  const [subwayRegionMap, setSubwayRegionMap] = useState<SubwayRegionMap | null>(null);
+  const [subwayHydrateTick, setSubwayHydrateTick] = useState(0);
+  useEffect(() => {
+    if (!focusedMove?.move) return;
+    let alive = true;
+    void hydrateMoveSubway(focusedMove.from, focusedMove.to, focusedMove.move, focusedMove.cc ?? 'kr').then((changed) => {
+      if (alive && changed) setSubwayHydrateTick((n) => n + 1);
+    });
+    return () => { alive = false; };
+  }, [focusedMove]);
+
+  const focusedParts = useMemo(
+    () => (focusedMove ? buildFocusedStepParts(focusedMove, subwayRegionMap) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [focusedMove, subwayRegionMap, subwayHydrateTick],
+  );
+  const myLoc = useMyLocation((pos) => {
+    const map = mapRef.current;
+    if (map) map.flyTo([pos.lat, pos.lng], Math.max(map.getZoom(), 15), { duration: 0.6 });
+  });
   const drawnRef = useRef<Drawn>({ markers: [], segs: [] });
   const prevPlayRef = useRef<string | null>(null);
   const initialViewRef = useRef<GeoViewport | null>(initialView ?? null);
@@ -148,6 +198,8 @@ export function PlanMap({
     const map = createBaseMap(el, iv ? [iv.lat, iv.lng] : EMPTY_VIEW.center, iv ? iv.leafletZoom : EMPTY_VIEW.zoom);
     actualRef.current = L.layerGroup().addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
+    liveLayerRef.current = L.layerGroup().addTo(map);
+    myLocLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
     mapRef.current = map;
     if (viewGetterRef) {
@@ -182,7 +234,7 @@ export function PlanMap({
     el.classList.toggle(styles.picking, !!onPick);
   }, [large, onPick]);
 
-  // 일정 번호와 일차별 색 이동 경로
+  // 일정 번호와 이동 구간별 고유 색 · 환승 분할 경로 · 이동 수단 배지
   useEffect(() => {
     const layer = layerRef.current;
     if (!layer) return;
@@ -191,16 +243,95 @@ export function PlanMap({
     const placed = stopsOf(entries)
       .map((s, i) => ({ s, n: i + 1 }))
       .filter(({ s }) => hasPoint(s.root));
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (focusedMove) {
+      for (const fp of focusedParts) {
+        if (fp.step.kind === 'transfer' && fp.pts.length) {
+          L.circleMarker([fp.pts[0].lat, fp.pts[0].lng], {
+            radius: 9,
+            color: fp.color,
+            weight: 3.2,
+            fillColor: '#ffffff',
+            fillOpacity: 1,
+            interactive: false,
+          }).addTo(layer);
+          L.circleMarker([fp.pts[0].lat, fp.pts[0].lng], {
+            radius: 4.5,
+            color: '#0f172a',
+            weight: 2.2,
+            fillColor: '#ffffff',
+            fillOpacity: 1,
+            interactive: false,
+          }).addTo(layer);
+          continue;
+        }
+        const latlngs: L.LatLngTuple[] = fp.pts.map((p) => [p.lat, p.lng]);
+        if (latlngs.length < 2) continue;
+        L.polyline(latlngs, { color: '#ffffff', weight: 7, opacity: 0.92, interactive: false }).addTo(layer);
+        L.polyline(latlngs, { color: fp.color, weight: fp.step.kind === 'bus' ? 5.2 : 4.4, dashArray: fp.dash, opacity: 0.98, interactive: false }).addTo(layer);
+        if (fp.label) {
+          const mid = latlngs[Math.floor(latlngs.length / 2)];
+          const badgeIcon = L.divIcon({
+            className: styles.routeBadge,
+            html: `<span style="--badge-color:${fp.color}"><i></i>${esc(fp.label)}</span>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          });
+          L.marker(mid, { icon: badgeIcon, interactive: false, keyboard: false }).addTo(layer);
+        }
+      }
+      const startIcon = L.divIcon({ className: `${styles.num} ${styles.pinStart}`, html: '<span>출발</span>', iconSize: [26, 26], iconAnchor: [13, 13] });
+      const endIcon = L.divIcon({ className: `${styles.num} ${styles.pinEnd}`, html: '<span>도착</span>', iconSize: [26, 26], iconAnchor: [13, 13] });
+      L.marker([focusedMove.from.lat, focusedMove.from.lng], { icon: startIcon, keyboard: false })
+        .bindTooltip(textTooltip(`출발: ${focusedMove.from.name}`), { direction: 'top', offset: [0, -12] })
+        .addTo(layer);
+      L.marker([focusedMove.to.lat, focusedMove.to.lng], { icon: endIcon, keyboard: false })
+        .bindTooltip(textTooltip(`도착: ${focusedMove.to.name}`), { direction: 'top', offset: [0, -12] })
+        .addTo(layer);
+      drawnRef.current = drawn;
+      return;
+    }
     placed.slice(1).forEach(({ s: b }, i) => {
       const a = placed[i].s;
       const key = `${a.root.id}>${b.root.id}`;
       const via = legs?.get(key) ?? roads?.get(key) ?? [];
-      const pts: L.LatLngTuple[] = [[a.root.lat!, a.root.lng!], ...via.map((p) => [p.lat, p.lng] as L.LatLngTuple), [b.root.lat!, b.root.lng!]];
-      const color = dayColorByDate.get(b.root.date) ?? dayColorByDate.get(a.root.date);
-      const line = routeLines
-        ? L.polyline(pts, { className: styles.route, color, weight: 3.5, opacity: 1, interactive: false }).addTo(layer)
-        : null;
-      drawn.segs.push({ a, b, pts, line, k: i + 1 });
+      const fullPts: L.LatLngTuple[] = [[a.root.lat!, a.root.lng!], ...via.map((p) => [p.lat, p.lng] as L.LatLngTuple), [b.root.lat!, b.root.lng!]];
+      const legMove = b.members.find((m) => m.move)?.move ?? [...a.members].reverse().find((m) => m.moveAfter)?.moveAfter;
+      const parts = buildLegSegments(
+        { lat: a.root.lat!, lng: a.root.lng! },
+        { lat: b.root.lat!, lng: b.root.lng! },
+        via,
+        i,
+        legMove,
+      );
+      let primaryLine: L.Polyline | null = null;
+      if (routeLines) {
+        for (const part of parts) {
+          const latlngs: L.LatLngTuple[] = part.pts.map((p) => [p.lat, p.lng]);
+          const line = L.polyline(latlngs, {
+            className: styles.route,
+            color: part.color,
+            weight: part.isMain ? 4 : 3.2,
+            dashArray: part.dash,
+            opacity: 1,
+            interactive: false,
+          }).addTo(layer);
+          if (part.isMain) primaryLine = line;
+          if (part.label && latlngs.length >= 2) {
+            const mid = latlngs[Math.floor(latlngs.length / 2)];
+            const badgeIcon = L.divIcon({
+              className: styles.routeBadge,
+              html: `<span style="--badge-color:${part.color}"><i></i>${esc(part.label)}</span>`,
+              iconSize: [0, 0],
+              iconAnchor: [0, 0],
+            });
+            L.marker(mid, { icon: badgeIcon, interactive: true, keyboard: false })
+              .on('click', () => cb.current.onSelect({ kind: 'entry', id: b.root.id }))
+              .addTo(layer);
+          }
+        }
+      }
+      drawn.segs.push({ a, b, pts: fullPts, line: primaryLine, k: i + 1 });
     });
     placed.forEach(({ s, n }, k) => {
       const e = s.root;
@@ -218,7 +349,246 @@ export function PlanMap({
       drawn.markers.push({ s, m, k });
     });
     drawnRef.current = drawn;
-  }, [entries, legs, roads, routeLines, dayColorByDate]);
+  }, [entries, legs, roads, routeLines, dayColorByDate, focusedMove, focusedParts]);
+
+  const flyToStepPart = (fp: FocusedStepPart, duration = 0.45) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (fp.step.kind === 'transfer' && fp.pts.length) {
+      map.flyTo([fp.pts[0].lat, fp.pts[0].lng], 15, { duration });
+      return;
+    }
+    // 표준: 버스 · 지하철 모두 전체 노선이 아니라 실제 탑승~하차 구간(fp.pts)을 기준으로 확대·축소
+    const pts = fp.pts;
+    if (pts.length >= 2) {
+      const maxZoom = fp.step.kind === 'walk' ? 18 : fp.step.kind === 'bus' ? 17 : fp.step.kind === 'subway' ? 15 : 14;
+      const paddingTopLeft: [number, number] = fp.step.kind === 'walk' ? [80, 88] : fp.step.kind === 'bus' ? [64, 80] : [56, 76];
+      const paddingBottomRight: [number, number] = fp.step.kind === 'walk' ? [80, 108] : fp.step.kind === 'bus' ? [64, 108] : [56, 108];
+      map.flyToBounds(L.latLngBounds(pts.map((pt) => [pt.lat, pt.lng] as L.LatLngTuple)), {
+        paddingTopLeft,
+        paddingBottomRight,
+        maxZoom,
+        duration,
+      });
+    }
+  };
+
+  useEffect(() => {
+    focusPlayFracRef.current = 0;
+    setFocusPlayFrac(null);
+  }, [focusedMove?.from.id, focusedMove?.to.id]);
+
+  useEffect(() => {
+    if (!focusedMove || !playing || !focusedParts.length) {
+      if (!playing) return;
+      setFocusPlayFrac(null);
+      return;
+    }
+    const totalSec = totalFocusedSimSeconds(focusedParts);
+    let raf = 0;
+    let last = performance.now();
+    let p = focusPlayFracRef.current;
+    if (p >= 0.995 || p <= 0) p = 0.0005;
+    focusPlayFracRef.current = p;
+    setFocusPlayFrac(p);
+    let prevStepIdx = -1;
+    const tick = (now: number) => {
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+      last = now;
+      if (!isScrubbingRef.current) {
+        p = focusPlayFracRef.current + dt / totalSec;
+        if (p >= 1) {
+          // 표준: 재생이 끝나면 자동 반복하지 않고 정지하며, 다시 재생을 누르면 처음부터 시작한다
+          focusPlayFracRef.current = 1;
+          setFocusPlayFrac(1);
+          onTogglePlay?.();
+          return;
+        }
+        focusPlayFracRef.current = p;
+        setFocusPlayFrac(p);
+      } else {
+        p = focusPlayFracRef.current;
+      }
+      const curPart = focusedParts.find((fp) => p <= fp.simFrac1 + 1e-6) ?? focusedParts[focusedParts.length - 1];
+      if (curPart && curPart.idx !== prevStepIdx) {
+        prevStepIdx = curPart.idx;
+        flyToStepPart(curPart, 0.5);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedMove, playing, focusedParts]);
+
+  const jumpToFocusedStep = (stepIdx: number) => {
+    const fp = focusedParts[stepIdx];
+    if (!fp) return;
+    const nextP = checkpointFracForStep(focusedParts, stepIdx);
+    focusPlayFracRef.current = nextP;
+    setFocusPlayFrac(nextP);
+    flyToStepPart(fp, 0.4);
+  };
+
+  const scrubFocusedProgress = (nextP: number) => {
+    const clamped = Math.max(0.0005, Math.min(0.9995, nextP));
+    focusPlayFracRef.current = clamped;
+    setFocusPlayFrac(clamped);
+    const curPart = focusedParts.find((fp) => clamped <= fp.simFrac1 + 1e-6) ?? focusedParts[focusedParts.length - 1];
+    if (curPart) flyToStepPart(curPart, 0.25);
+  };
+
+  const liveOverlay = useMemo(() => {
+    if (focusedMove && focusedParts.length) {
+      if (focusPlayFrac !== null) return resolveLiveTransitFromProgress(focusedParts, focusPlayFrac);
+      if (myLoc.loc) return resolveLiveTransitFromGps(focusedParts, myLoc.loc);
+    }
+    return null;
+  }, [focusedMove, focusedParts, focusPlayFrac, myLoc.loc]);
+
+  const preloadSubwayRegion = useMemo(() => {
+    if (liveOverlay?.enhanced === 'subway' && liveOverlay.activeSubwayRegion) return liveOverlay.activeSubwayRegion;
+    const subPart = focusedParts.find((fp) => (fp.step.kind === 'subway' || fp.step.kind === 'transfer') && (fp.step.region || fp.step.lineId));
+    return subPart ? subPart.step.region || (subPart.step.lineId?.includes('-') ? subPart.step.lineId.split('-')[0] : null) : null;
+  }, [liveOverlay, focusedParts]);
+  const activeSubwayCc = focusedMove?.cc ?? 'kr';
+  useEffect(() => {
+    if (!preloadSubwayRegion) {
+      setSubwayRegionMap(null);
+      return;
+    }
+    let alive = true;
+    void loadSubwayRegionMap(activeSubwayCc, preloadSubwayRegion).then((res) => {
+      if (alive) setSubwayRegionMap(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeSubwayCc, preloadSubwayRegion]);
+
+  useEffect(() => {
+    const grp = liveLayerRef.current;
+    if (!grp) return;
+    grp.clearLayers();
+    const map = mapRef.current;
+    const tilePane = map?.getPane('tilePane');
+    const isSubwayLive = liveOverlay?.enhanced === 'subway';
+    if (tilePane) tilePane.classList.toggle(styles.tileSubwayDim, isSubwayLive);
+    if (!liveOverlay) return;
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    // 표준: 시내버스 전체 노선(점선)·정류장은 버스 탑승~하차 구간에서만 출력
+    if (liveOverlay.enhanced === 'bus' && liveOverlay.stepPart.fullRoutePts && liveOverlay.stepPart.fullRoutePts.length >= 2) {
+      const fullLL = liveOverlay.stepPart.fullRoutePts.map((p) => [p.lat, p.lng] as L.LatLngTuple);
+      L.polyline(fullLL, { color: '#ffffff', weight: 5.8, opacity: 0.82, interactive: false }).addTo(grp);
+      L.polyline(fullLL, { color: liveOverlay.stepPart.color, weight: 3.8, dashArray: '8 5', opacity: 0.92, interactive: false }).addTo(grp);
+      for (const sp of liveOverlay.stepPart.fullRouteStops ?? liveOverlay.stepPart.fullRoutePts) {
+        L.circleMarker([sp.lat, sp.lng], {
+          radius: 2.4,
+          color: liveOverlay.stepPart.color,
+          weight: 1.4,
+          fillColor: '#ffffff',
+          fillOpacity: 0.75,
+          opacity: 0.5,
+          interactive: false,
+        }).addTo(grp);
+      }
+    }
+    if ((liveOverlay.enhanced === 'bus' || liveOverlay.enhanced === 'subway') && !liveOverlay.isTransferStop) {
+      const rStops = liveOverlay.stepPart.stopMarkers ?? liveOverlay.stepPart.pts;
+      const fracs = liveOverlay.stepPart.stopProgressFracs ?? [];
+      for (let si = 0; si < rStops.length; si++) {
+        const sp = rStops[si];
+        const f = fracs[si] ?? si / Math.max(1, rStops.length - 1);
+        const isPassing = si === liveOverlay.passingStopIdx || Math.abs(f - liveOverlay.stepFrac) <= 0.04;
+        const isPassed = !isPassing && f < liveOverlay.stepFrac;
+        if (isPassing) {
+          L.circleMarker([sp.lat, sp.lng], {
+            radius: 9,
+            color: liveOverlay.stepPart.color,
+            weight: 2,
+            fillColor: liveOverlay.stepPart.color,
+            fillOpacity: 0.16,
+            interactive: false,
+          }).addTo(grp);
+        }
+        L.circleMarker([sp.lat, sp.lng], {
+          radius: isPassing ? 5.5 : 4,
+          color: isPassed ? '#ffffff' : liveOverlay.stepPart.color,
+          weight: 2,
+          fillColor: isPassed ? liveOverlay.stepPart.color : '#ffffff',
+          fillOpacity: 1,
+          interactive: false,
+        }).addTo(grp);
+      }
+    }
+    if (isSubwayLive && subwayRegionMap) {
+      const activeSet = new Set(
+        liveOverlay.activeSubwayLineIds.length
+          ? liveOverlay.activeSubwayLineIds
+          : liveOverlay.activeSubwayLineId
+            ? [liveOverlay.activeSubwayLineId]
+            : [],
+      );
+      for (const ln of subwayRegionMap.lines) {
+        const isUsed = activeSet.has(ln.id);
+        const srcPolys = ln.trackPolylines.length ? ln.trackPolylines : ln.polylines;
+        for (const poly of srcPolys) {
+          const lls = poly.map((p) => [p.lat, p.lng] as L.LatLngTuple);
+          if (lls.length < 2) continue;
+          L.polyline(lls, {
+            color: '#ffffff',
+            weight: isUsed ? 6.5 : 5.2,
+            opacity: isUsed ? 0.88 : 0.68,
+            interactive: false,
+          }).addTo(grp);
+          L.polyline(lls, {
+            color: ln.color,
+            weight: isUsed ? 4.8 : 3.0,
+            opacity: isUsed ? 0.96 : 0.42,
+            interactive: false,
+          }).addTo(grp);
+        }
+      }
+    }
+    // 걷기 구간 진행 궤적(교통망 확장 없음 · 보행 애니메이션)
+    if (liveOverlay.stepPart.step.kind === 'walk' && liveOverlay.stepPart.pts.length >= 2) {
+      L.polyline(
+        [
+          [liveOverlay.stepPart.pts[0].lat, liveOverlay.stepPart.pts[0].lng],
+          [liveOverlay.pt.lat, liveOverlay.pt.lng],
+        ],
+        { color: '#0f172a', weight: 5, dashArray: '4 6', opacity: 0.95, interactive: false },
+      ).addTo(grp);
+    }
+    if (liveOverlay.source === 'sim') {
+      const mColor = liveOverlay.stepPart.step.kind === 'walk' ? '#0f172a' : liveOverlay.stepPart.color;
+      L.circleMarker([liveOverlay.pt.lat, liveOverlay.pt.lng], {
+        radius: 11.5,
+        color: mColor,
+        weight: 2.5,
+        fillColor: mColor,
+        fillOpacity: 0.16,
+        interactive: false,
+      }).addTo(grp);
+      L.circleMarker([liveOverlay.pt.lat, liveOverlay.pt.lng], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2.5,
+        fillColor: mColor,
+        fillOpacity: 1,
+        interactive: false,
+      }).addTo(grp);
+    }
+    if (liveOverlay.liveLabel) {
+      const hudIcon = L.divIcon({
+        className: styles.liveHud,
+        html: `<span style="--hud-color:${liveOverlay.stepPart.color}"><i></i>${esc(liveOverlay.liveLabel)}</span>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker([liveOverlay.pt.lat, liveOverlay.pt.lng], { icon: hudIcon, interactive: false, keyboard: false }).addTo(grp);
+    }
+  }, [liveOverlay, subwayRegionMap]);
 
   useEffect(() => {
     const layer = actualRef.current;
@@ -426,6 +796,44 @@ export function PlanMap({
     map.flyTo([pick.lat, pick.lng], Math.max(map.getZoom(), 16), { duration: 0.6 });
   }, [focusKey]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusBounds?.pts?.length) return;
+    const pts = focusBounds.pts.map((p) => [p.lat, p.lng] as L.LatLngTuple);
+    if (pts.length === 1) {
+      map.flyTo(pts[0], Math.max(map.getZoom(), 14), { duration: 0.6 });
+    } else {
+      map.flyToBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15, duration: 0.6 });
+    }
+  }, [focusBounds]);
+
+  useEffect(() => {
+    const grp = myLocLayerRef.current;
+    if (!grp) return;
+    grp.clearLayers();
+    if (!myLoc.loc) return;
+    const { lat, lng, accuracy } = myLoc.loc;
+    if (accuracy > 10) {
+      L.circle([lat, lng], {
+        radius: Math.min(accuracy, 2000),
+        color: '#2563eb',
+        fillColor: '#3b82f6',
+        fillOpacity: 0.14,
+        weight: 1,
+        interactive: false,
+      }).addTo(grp);
+    }
+    L.circleMarker([lat, lng], {
+      radius: 7,
+      color: '#ffffff',
+      weight: 2.5,
+      fillColor: '#2563eb',
+      fillOpacity: 1,
+    })
+      .bindTooltip(textTooltip('내 위치'), { direction: 'top' })
+      .addTo(grp);
+  }, [myLoc.loc]);
+
   return (
     <>
       <div
@@ -442,39 +850,147 @@ export function PlanMap({
         onToggleFullscreen={onToggleFullscreen}
         onReset={(e) => {
           fitAll();
+          onExitFocusedMove?.();
           onResetExtra?.();
           refocusRemote(e);
         }}
+        located={myLoc.located}
+        locating={myLoc.locating}
+        onToggleLocate={myLoc.toggle}
         layerMode={onToggleLayer ? 'street' : undefined}
         onToggleLayer={onToggleLayer}
         showRoadSetting={false}
         showLegendSetting
         playing={playing}
-        canPlay={canPlay}
+        canPlay={canPlay || !!focusedMove}
         onTogglePlay={onTogglePlay}
       />
-      <LockToast toast={lock.toast} onUnlock={lock.unlock} />
-      {showLegend && routeDays.length > 0 && (
-        <div className="cg-map-corner">
-          <div className="cg-map-legend" role="group" aria-label="일차별 범례">
-            {routeDays.map((d) => {
-              const isSel = selectedDate === d.date;
-              return (
-                <button
-                  key={d.date}
-                  type="button"
-                  className={`${regionStyles.dayBtn} ${isSel ? regionStyles.dayBtnOn : ''}`}
-                  aria-pressed={isSel}
-                  title={`${d.title} (${d.subtitle}) 강조`}
-                  onClick={() => onSelectDay?.(d.date)}
-                >
-                  <span className="cg-map-swatch" style={{ background: d.color, borderColor: d.color }} />
-                  <span>{d.title}</span>
-                  <span className={regionStyles.daySub}>{d.subtitle}</span>
-                </button>
-              );
-            })}
+      {focusedMove && (
+        <div className={styles.focusPill}>
+          <span className={styles.focusLabel}>
+            {focusedMove.from.name} - {focusedMove.to.name}
+          </span>
+          {onOpenFocusedMoveDetail && (
+            <button type="button" className={styles.focusDetail} onClick={onOpenFocusedMoveDetail}>
+              상세
+            </button>
+          )}
+          {onExitFocusedMove && (
+            <button type="button" className={styles.focusExit} onClick={onExitFocusedMove}>
+              전체 경로 보기 ×
+            </button>
+          )}
+        </div>
+      )}
+      {focusedMove && focusedParts.length > 0 && (
+        <div className={styles.simBar}>
+          <div className={styles.simTop}>
+            <button
+              type="button"
+              className={styles.simBtn}
+              title="이전 구간 · 환승"
+              aria-label="이전 구간 · 환승"
+              onClick={() => jumpToFocusedStep(prevStepIndexForFocus(focusedParts, liveOverlay))}
+            >
+              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-chevl" /></svg>
+            </button>
+            <button
+              type="button"
+              className={styles.simBtn}
+              title={playing ? '일시정지' : '구간 시뮬레이션 재생'}
+              aria-label={playing ? '일시정지' : '구간 시뮬레이션 재생'}
+              aria-pressed={!!playing}
+              onClick={onTogglePlay}
+            >
+              <svg className="ico ico-14" aria-hidden="true"><use href={`/icons.svg#i-${playing ? 'pause' : 'play'}`} /></svg>
+            </button>
+            <button
+              type="button"
+              className={styles.simBtn}
+              title="다음 구간 · 환승"
+              aria-label="다음 구간 · 환승"
+              onClick={() => jumpToFocusedStep(nextStepIndexForFocus(focusedParts, liveOverlay))}
+            >
+              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-chevr" /></svg>
+            </button>
+            <span className={styles.simStatus}>
+              {liveOverlay?.liveLabel
+                ? liveOverlay.liveLabel
+                : liveOverlay
+                  ? `${liveOverlay.stepPart.label} · ${liveOverlay.stepPart.step.destName} (${Math.round(liveOverlay.stepFrac * 100)}%)`
+                  : `${focusedMove.from.name} → ${focusedMove.to.name} · ${formatMinutes(focusedParts.reduce((a, b) => a + b.weightMin, 0))}`}
+            </span>
           </div>
+          <div className={styles.simTrack}>
+            {focusedParts.map((fp) => (
+              <button
+                key={`sseg-${fp.idx}`}
+                type="button"
+                className={`${styles.simSeg} ${liveOverlay?.stepPart.idx === fp.idx ? styles.simSegOn : ''} ${fp.step.kind === 'transfer' ? styles.simSegXfer : ''}`}
+                style={{ flex: fp.simSec, background: fp.color }}
+                title={fp.label}
+                aria-label={`${fp.label} 구간으로 이동`}
+                onClick={() => jumpToFocusedStep(fp.idx)}
+              />
+            ))}
+          </div>
+          <input
+            type="range"
+            className={styles.simRange}
+            min={0}
+            max={1000}
+            value={Math.round((focusPlayFrac ?? 0) * 1000)}
+            aria-label="이동 시뮬레이션 진행률"
+            onPointerDown={() => { isScrubbingRef.current = true; }}
+            onPointerUp={() => { isScrubbingRef.current = false; }}
+            onPointerCancel={() => { isScrubbingRef.current = false; }}
+            onChange={(e) => scrubFocusedProgress(Number(e.target.value) / 1000)}
+          />
+        </div>
+      )}
+      <LockToast toast={lock.toast} onUnlock={lock.unlock} />
+      {showLegend && ((focusedMove && focusedParts.length > 0) || routeDays.length > 0) && (
+        <div className="cg-map-corner">
+          {focusedMove && focusedParts.length > 0 ? (
+            <div className="cg-map-legend" role="group" aria-label="이동 세부 구간 범례">
+              {focusedParts.map((fp) => {
+                const isActive = liveOverlay?.stepPart.idx === fp.idx;
+                return (
+                  <button
+                    key={`leg-step-${fp.idx}`}
+                    type="button"
+                    className={`${regionStyles.dayBtn} ${isActive ? regionStyles.dayBtnOn : ''}`}
+                    aria-pressed={isActive}
+                    title={`${fp.label} 구간 확대 보기`}
+                    onClick={() => jumpToFocusedStep(fp.idx)}
+                  >
+                    <span className="cg-map-swatch" style={{ background: fp.color, borderColor: fp.color }} />
+                    <span>{fp.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="cg-map-legend" role="group" aria-label="일차별 범례">
+              {routeDays.map((d) => {
+                const isSel = selectedDate === d.date;
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    className={`${regionStyles.dayBtn} ${isSel ? regionStyles.dayBtnOn : ''}`}
+                    aria-pressed={isSel}
+                    title={`${d.title} (${d.subtitle}) 강조`}
+                    onClick={() => onSelectDay?.(d.date)}
+                  >
+                    <span className="cg-map-swatch" style={{ background: d.color, borderColor: d.color }} />
+                    <span>{d.title}</span>
+                    <span className={regionStyles.daySub}>{d.subtitle}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </>

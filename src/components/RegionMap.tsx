@@ -6,7 +6,25 @@ import { dayFramePoints } from './playFrame';
 import { asksToMove, useMapLock, type LockedGesture } from './mapLock';
 import { LockToast, refocusRemote } from './MapLockParts';
 import { MapRemote } from './MapRemote';
-import { buildRouteDays, type GeoViewport } from './mapViewport';
+import { useMyLocation } from './useMyLocation';
+import {
+  buildFocusedStepParts,
+  buildLegSegments,
+  buildRouteDays,
+  checkpointFracForStep,
+  nextStepIndexForFocus,
+  prevStepIndexForFocus,
+  resolveLiveTransitFromGps,
+  resolveLiveTransitFromProgress,
+  totalFocusedSimSeconds,
+  type FocusedMoveSpec,
+  type FocusedStepPart,
+  type GeoViewport,
+  type LiveTransitOverlay,
+} from './mapViewport';
+import { formatMinutes, hydrateMoveSubway, loadSubwayRegionMap, type SubwayRegionMap } from '../services/transitRecommend';
+import type { Move } from '../types/plan';
+import markStyles from './MapMarks.module.css';
 import { isLegendShown } from './SettingsParts';
 import { useSettings } from '../services/settings';
 import { clipRing, contains, coveredCountry, inRing, loadGeo, loadWorld, pickFeature, polygonsOf, type GeoFeature } from '../services/geo';
@@ -18,9 +36,9 @@ const H = 530;
 const PAD = 24;
 /** 최소 배율(1 미만 축소 → 주변국 · 동아시아 조망, Common GUI map-viewport-cull) */
 const MIN_ZOOM = 0.06;
-/** 가장 크게 볼 때의 배율(한국 지도). 일본이 들어간 넓은 지도는 화면 폭이 경도 MIN_VIEW_DEG쯤 될 때까지 키운다 */
-const MAX_ZOOM = 24;
-const MIN_VIEW_DEG = 0.5;
+/** 가장 크게 볼 때의 배율(걷기 150~400m 시야까지 확대 허용) */
+const MAX_ZOOM = 180;
+const MIN_VIEW_DEG = 0.01;
 /** 이만큼(px) 움직여야 끌기로 본다. 덜 움직이면 누르기(구역 고르기) */
 const DRAG_PX = 4;
 /** 도로 배경 표시 · 요청 축척 기준: 위도 1°당 화면 260px 미만이면 숨기고 요청도 멈춘다(Common GUI map-dynamic-roads-threshold) */
@@ -167,6 +185,12 @@ interface Props {
   onRouteHover?: (id: string | null) => void;
   onRouteSelect?: (id: string) => void;
   playId?: string | null;
+  /** 지도 서랍 「지도정렬」 버튼이 요청하는 이동 구간 포커스 범위 */
+  focusBounds?: { pts: { lat: number; lng: number }[]; seq: number } | null;
+  /** 선택 · 편집 중인 이동 구간 집중 모드 */
+  focusedMove?: FocusedMoveSpec | null;
+  onOpenFocusedMoveDetail?: () => void;
+  onExitFocusedMove?: () => void;
 }
 
 export interface RouteStop {
@@ -181,6 +205,8 @@ export interface RouteStop {
   date?: string;
   via?: { lat: number; lng: number }[];
   road?: { lat: number; lng: number }[];
+  move?: Move;
+  moveAfter?: Move;
 }
 
 const textWidth = (t: string, fs = 11.5) =>
@@ -355,6 +381,10 @@ export function RegionMap({
   viewGetterRef,
   actualPaths,
   routeLines = true,
+  focusBounds,
+  focusedMove,
+  onOpenFocusedMoveDetail,
+  onExitFocusedMove,
 }: Props) {
   const settings = useSettings();
   const roadLevel = settings.mapRoadLevel;
@@ -382,6 +412,11 @@ export function RegionMap({
   const [dragging, setDragging] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [mover, setMover] = useState<[number, number] | null>(null);
+  const [playLegProgress, setPlayLegProgress] = useState<{ stopId: string; frac: number } | null>(null);
+  const [focusPlayFrac, setFocusPlayFrac] = useState<number | null>(null);
+  const focusPlayFracRef = useRef<number>(0);
+  const isScrubbingRef = useRef<boolean>(false);
+  const [subwayRegionMap, setSubwayRegionMap] = useState<SubwayRegionMap | null>(null);
   const prevPlayRef = useRef<string | null>(null);
   const [playView, setPlayView] = useState<View | null>(null);
   const [gliding, setGliding] = useState(false);
@@ -391,6 +426,21 @@ export function RegionMap({
   const ptrs = useRef(new Map<number, { sx: number; sy: number; x: number; y: number }>());
   const moved = useRef(false);
   const appliedInitialRef = useRef(false);
+  const shapesRef = useRef<{ pt: (c: number[]) => number[] } | null>(null);
+  const homeRef = useRef<View>(home);
+  homeRef.current = home;
+  const focusSeqRef = useRef(0);
+  const myLoc = useMyLocation((pos) => {
+    const sh = shapesRef.current;
+    if (!sh) return;
+    userMoveRef.current++;
+    const [mx, my] = sh.pt([pos.lng, pos.lat]);
+    const nextW = Math.min(viewRef.current.w, homeRef.current.w * 0.45);
+    const nextH = (nextW * H) / W;
+    const nextView: View = { x: mx - nextW / 2, y: my - nextH / 2, w: nextW };
+    setView(nextView);
+    setDrawn([nextView]);
+  });
 
   const mainKey = (typeof geoKey === 'string' ? [geoKey] : geoKey).join('|');
   const detailKey = (detailKeys ?? []).join('|');
@@ -434,7 +484,7 @@ export function RegionMap({
     const home = homeView(main, pt);
     const hz = W / home.w;
     const maxZoom = Math.max(MAX_ZOOM * hz, W / (k * scale) / MIN_VIEW_DEG);
-    const digits = maxZoom > MAX_ZOOM * hz ? 2 : 1;
+    const digits = 3;
     const draw = (f: GeoFeature) => {
       const [bw, bs, be, bn] = f.properties.bbox;
       const [x0b, y0b] = pt([bw, bn]);
@@ -486,6 +536,23 @@ export function RegionMap({
   const zoomCap = shapes?.maxZoom ?? MAX_ZOOM;
   const zoomCapRef = useRef(zoomCap);
   zoomCapRef.current = zoomCap;
+
+  useEffect(() => {
+    if (!focusBounds || !focusBounds.pts.length || !shapes) return;
+    if (focusBounds.seq === focusSeqRef.current) return;
+    focusSeqRef.current = focusBounds.seq;
+    const mapped = focusBounds.pts.map((p) => shapes.pt([p.lng, p.lat]));
+    const nextView = mapped.length >= 2
+      ? fitPoints(mapped, zoomCapRef.current)
+      : (() => {
+          const [mx, my] = mapped[0];
+          const nw = Math.min(viewRef.current.w, homeRef.current.w * 0.45);
+          return clampView({ x: mx - nw / 2, y: my - (nw * H) / W / 2, w: nw }, zoomCapRef.current);
+        })();
+    userMoveRef.current++;
+    setView(nextView);
+    setDrawn([nextView]);
+  }, [focusBounds, shapes]);
 
   // 주변국 · 세계지도 (1배 미만 축소 시 동아시아·세계까지 조망할 수 있도록 전체 범위 유지)
   const [world, setWorld] = useState<GeoFeature[]>([]);
@@ -605,9 +672,189 @@ export function RegionMap({
     return () => window.clearTimeout(timer);
   }, [view, gliding]);
 
-  // 도로 배경 동적 로딩 및 축척 임계치 (Common GUI map-dynamic-roads-threshold: 위도 1°당 260px 미만이면 표시·요청 중단)
+  const [subwayHydrateTick, setSubwayHydrateTick] = useState(0);
+  useEffect(() => {
+    if (!focusedMove?.move) return;
+    let alive = true;
+    void hydrateMoveSubway(focusedMove.from, focusedMove.to, focusedMove.move, focusedMove.cc ?? 'kr').then((changed) => {
+      if (alive && changed) setSubwayHydrateTick((n) => n + 1);
+    });
+    return () => { alive = false; };
+  }, [focusedMove]);
+
+  const focusedParts = useMemo(
+    () => (focusedMove ? buildFocusedStepParts(focusedMove, subwayRegionMap) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [focusedMove, subwayRegionMap, subwayHydrateTick],
+  );
+
+  const viewForStepPart = (fp: FocusedStepPart) => {
+    if (!shapes) return null;
+    if (fp.step.kind === 'transfer' && fp.pts.length) {
+      const [cx, cy] = shapes.pt([fp.pts[0].lng, fp.pts[0].lat]);
+      const nw = Math.max(W / shapes.maxZoom, W / 24);
+      return clampView({ w: nw, x: cx - nw / 2, y: cy - ((nw * H) / W) / 2 }, shapes.maxZoom);
+    }
+    // 표준: 버스 · 지하철 모두 전체 노선이 아니라 실제 탑승~하차 구간(fp.pts)을 기준으로 확대·축소
+    const framePts = fp.pts;
+    if (!framePts.length) return null;
+    const mapped = framePts.map((pt) => shapes.pt([pt.lng, pt.lat]));
+    const cap =
+      fp.step.kind === 'walk'
+        ? shapes.maxZoom
+        : fp.step.kind === 'bus'
+          ? Math.min(shapes.maxZoom, 90)
+          : fp.step.kind === 'subway'
+            ? Math.min(shapes.maxZoom, 26)
+            : Math.min(shapes.maxZoom, 48);
+    return fitPoints(mapped, cap);
+  };
+
+  // 이동 집중 모드에서 재생(시뮬레이션) 시 구간별 체류 시간(환승 스탑 포함)을 보장하며 부드럽게 순회한다
+  useEffect(() => {
+    if (!focusedMove || !playing || !focusedParts.length) {
+      if (!playing) return;
+      setFocusPlayFrac(null);
+      return;
+    }
+    const totalSec = totalFocusedSimSeconds(focusedParts);
+    let raf = 0;
+    let last = performance.now();
+    let p = focusPlayFracRef.current;
+    if (p >= 0.995 || p <= 0) p = 0.0005;
+    focusPlayFracRef.current = p;
+    setFocusPlayFrac(p);
+    let prevStepIdx = -1;
+    const tick = (now: number) => {
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+      last = now;
+      if (!isScrubbingRef.current) {
+        p = focusPlayFracRef.current + dt / totalSec;
+        if (p >= 1) {
+          // 표준: 재생이 끝나면 자동 반복하지 않고 정지하며, 다시 재생을 누르면 처음부터 시작한다
+          focusPlayFracRef.current = 1;
+          setFocusPlayFrac(1);
+          onTogglePlay?.();
+          return;
+        }
+        focusPlayFracRef.current = p;
+        setFocusPlayFrac(p);
+      } else {
+        p = focusPlayFracRef.current;
+      }
+      if (shapes) {
+        const curPart = focusedParts.find((fp) => p <= fp.simFrac1 + 1e-6) ?? focusedParts[focusedParts.length - 1];
+        if (curPart && curPart.idx !== prevStepIdx) {
+          prevStepIdx = curPart.idx;
+          const nv = viewForStepPart(curPart);
+          if (nv) setView(nv);
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedMove, playing, focusedParts, shapes]);
+
+  // 집중 이동이 바뀌거나 해제되면 시뮬레이션 포인터 초기화
+  useEffect(() => {
+    focusPlayFracRef.current = 0;
+    setFocusPlayFrac(null);
+  }, [focusedMove?.from.id, focusedMove?.to.id]);
+
+  const jumpToFocusedStep = (stepIdx: number) => {
+    const fp = focusedParts[stepIdx];
+    if (!fp) return;
+    const nextP = checkpointFracForStep(focusedParts, stepIdx);
+    focusPlayFracRef.current = nextP;
+    setFocusPlayFrac(nextP);
+    const nv = viewForStepPart(fp);
+    if (nv) {
+      setView(nv);
+      setDrawn([nv]);
+    }
+  };
+
+  const scrubFocusedProgress = (nextP: number) => {
+    const clamped = Math.max(0.0005, Math.min(0.9995, nextP));
+    focusPlayFracRef.current = clamped;
+    setFocusPlayFrac(clamped);
+    const curPart = focusedParts.find((fp) => clamped <= fp.simFrac1 + 1e-6) ?? focusedParts[focusedParts.length - 1];
+    if (curPart) {
+      const nv = viewForStepPart(curPart);
+      if (nv) setView(nv);
+    }
+  };
+
+  // 실시간 GPS 또는 시뮬레이션 중 현재 통과 중인 교통편(걷기/버스/지하철) 상태 계산
+  const liveOverlay = useMemo<LiveTransitOverlay | null>(() => {
+    if (focusedMove && focusedParts.length) {
+      if (focusPlayFrac !== null) return resolveLiveTransitFromProgress(focusedParts, focusPlayFrac);
+      if (myLoc.loc) return resolveLiveTransitFromGps(focusedParts, myLoc.loc);
+      return null;
+    }
+    if (playLegProgress && route) {
+      const k = route.findIndex((r) => r.id === playLegProgress.stopId);
+      if (k > 0 && route[k].move?.info) {
+        const a = route[k - 1];
+        const b = route[k];
+        const parts = buildFocusedStepParts({
+          from: { id: a.id, name: a.label, lat: a.lat, lng: a.lng },
+          to: { id: b.id, name: b.label, lat: b.lat, lng: b.lng },
+          move: b.move!,
+          viaPath: b.via?.length ? b.via : b.road,
+        });
+        return resolveLiveTransitFromProgress(parts, playLegProgress.frac);
+      }
+    }
+    if (myLoc.loc && route && route.length >= 2) {
+      let best: LiveTransitOverlay | null = null;
+      for (let i = 1; i < route.length; i++) {
+        const b = route[i];
+        if (!b.move?.info) continue;
+        const a = route[i - 1];
+        const parts = buildFocusedStepParts({
+          from: { id: a.id, name: a.label, lat: a.lat, lng: a.lng },
+          to: { id: b.id, name: b.label, lat: b.lat, lng: b.lng },
+          move: b.move,
+          viaPath: b.via?.length ? b.via : b.road,
+        });
+        const hit = resolveLiveTransitFromGps(parts, myLoc.loc);
+        if (hit) {
+          best = hit;
+          break;
+        }
+      }
+      return best;
+    }
+    return null;
+  }, [focusedMove, focusedParts, focusPlayFrac, myLoc.loc, playLegProgress, route]);
+
+  // 지하철 구간이 포함된 이동을 집중하면 즉시 권역 전체 노선도를 프리로드(탑승 즉시 끊김 없이 출력)
+  const preloadSubwayRegion = useMemo(() => {
+    if (liveOverlay?.enhanced === 'subway' && liveOverlay.activeSubwayRegion) return liveOverlay.activeSubwayRegion;
+    const subPart = focusedParts.find((fp) => (fp.step.kind === 'subway' || fp.step.kind === 'transfer') && (fp.step.region || fp.step.lineId));
+    return subPart ? subPart.step.region || (subPart.step.lineId?.includes('-') ? subPart.step.lineId.split('-')[0] : null) : null;
+  }, [liveOverlay, focusedParts]);
+  const activeSubwayCc = focusedMove?.cc ?? 'kr';
+  useEffect(() => {
+    if (!preloadSubwayRegion) {
+      setSubwayRegionMap(null);
+      return;
+    }
+    let alive = true;
+    void loadSubwayRegionMap(activeSubwayCc, preloadSubwayRegion).then((res) => {
+      if (alive) setSubwayRegionMap(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeSubwayCc, preloadSubwayRegion]);
+
+  // 도로 배경 동적 로딩 및 축척 임계치 (지하철 실시간/시뮬레이션 시 도로 숨김, Common GUI map-dynamic-roads-threshold)
   const roadArea = (() => {
-    if (!shapes || roadLevel === 0 || (route && !routeLines)) return null;
+    if (!shapes || roadLevel === 0 || (route && !routeLines) || liveOverlay?.hideRoads) return null;
     const rv = drawn[drawn.length - 1];
     const r = visibleRect(rv, size);
     const pxPerLat = shapes.scale * r.ppu;
@@ -679,9 +926,10 @@ export function RegionMap({
     const before = prevPlayRef.current;
     prevPlayRef.current = playId ?? null;
     setMover(null);
+    setPlayLegProgress(null);
     setGliding(false);
     const k = shapes && route && playId ? route.findIndex((r) => r.id === playId) : -1;
-    if (!shapes || !route || k < 0) {
+    if (!shapes || !route || k < 0 || focusedMove) {
       setPlayView(null);
       return;
     }
@@ -704,7 +952,9 @@ export function RegionMap({
       const t0 = performance.now();
       const tick = (now: number) => {
         const f = Math.min(1, (now - t0) / dur);
-        setMover(at(easeInOut(f)) as [number, number]);
+        const ef = easeInOut(f);
+        setMover(at(ef) as [number, number]);
+        setPlayLegProgress(f < 1 ? { stopId: b.id, frac: ef } : null);
         if (f < 1) raf = requestAnimationFrame(tick);
         else setMover(null);
       };
@@ -1002,21 +1252,79 @@ export function RegionMap({
   if (!shapes || !areas) return wrap(<p className="cg-map-msg">지도를 불러오는 중…</p>);
 
   const segs = routeLines && route
-    ? route.slice(1).map((b, i) => {
+    ? route.slice(1).flatMap((b, i) => {
         const a = route[i];
         const k = i + 1;
-        const [x1, y1] = shapes.pt([a.lng, a.lat]);
-        const [x2, y2] = shapes.pt([b.lng, b.lat]);
-        const path = b.via?.length ? b.via : b.road;
-        const mid = (path ?? []).map((p) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `L${x.toFixed(shapes.digits)},${y.toFixed(shapes.digits)}`; }).join('');
         const on = !focused || a.on || b.on;
         const play = cur < 0 ? '' : k === cur ? 'is-now' : k < cur ? 'is-played' : '';
-        const color = (b.date && dayColorByDate.get(b.date)) || (a.date && dayColorByDate.get(a.date)) || undefined;
-        return { id: b.id, d: `M${x1},${y1}${mid}L${x2},${y2}`, cls: `${on ? '' : 'cg-map-dim'} ${play}`, color: play ? undefined : color };
+        const path = b.via?.length ? b.via : b.road;
+        const parts = buildLegSegments(a, b, path, i, b.move);
+        return parts.map((part) => {
+          const mapped = part.pts.map((p) => shapes.pt([p.lng, p.lat]));
+          const d = mapped
+            .map((xy, idx) => `${idx ? 'L' : 'M'}${xy[0].toFixed(shapes.digits)},${xy[1].toFixed(shapes.digits)}`)
+            .join('');
+          let lenPx = 0;
+          for (let j = 1; j < mapped.length; j++) {
+            lenPx += Math.hypot(mapped[j][0] - mapped[j - 1][0], mapped[j][1] - mapped[j - 1][1]) * ppu;
+          }
+          const mid = alongPath(mapped)?.(0.5) ?? mapped[Math.floor(mapped.length / 2)];
+          return {
+            id: `${b.id}:${part.key}`,
+            stopId: b.id,
+            d,
+            cls: `${on ? '' : 'cg-map-dim'} ${play}`,
+            color: play ? undefined : part.color,
+            dash: part.dash,
+            label: part.label,
+            isMain: part.isMain,
+            mid,
+            lenPx,
+          };
+        });
       })
     : [];
 
+  // 경로 위 이동 수단 · 차편 배지 배치 (본선 우선, 핀 · 기존 배지 겹침 회피, 너무 짧은 구간은 생략)
+  const routeBadges = (() => {
+    const taken: Box[] = spots.map(({ x, y }) => ({
+      x0: x * ppu - DOT_R - 4,
+      y0: y * ppu - DOT_R - 4,
+      x1: x * ppu + DOT_R + 4,
+      y1: y * ppu + DOT_R + 4,
+    }));
+    const ordered = [...segs]
+      .filter((s) => s.label && s.mid && s.lenPx >= (s.isMain ? 30 : 44))
+      .sort((a, b) => Number(b.isMain) - Number(a.isMain) || b.lenPx - a.lenPx);
+    const out: Array<{ id: string; stopId: string; x: number; y: number; text: string; color: string; w: number; h: number; cls: string }> = [];
+    const fs = 10 * mapFontScale;
+    const bh = Math.round(fs + 8);
+    for (const s of ordered) {
+      if (!s.mid) continue;
+      const bw = Math.round(textWidth(s.label, fs) + 18);
+      const sx = s.mid[0] * ppu;
+      const sy = s.mid[1] * ppu;
+      const box: Box = { x0: sx - bw / 2 - 2, y0: sy - bh / 2 - 2, x1: sx + bw / 2 + 2, y1: sy + bh / 2 + 2 };
+      if (taken.some((t) => overlaps(t, box))) continue;
+      taken.push(box);
+      out.push({
+        id: s.id,
+        stopId: s.stopId,
+        x: s.mid[0],
+        y: s.mid[1],
+        text: s.label,
+        color: s.color || 'var(--accent)',
+        w: bw,
+        h: bh,
+        cls: s.cls,
+      });
+    }
+    return out;
+  })();
+
   const linePx = LINE_PX * mapFontScale;
+  shapesRef.current = shapes;
+  const myLocPt = myLoc.loc ? shapes.pt([myLoc.loc.lng, myLoc.loc.lat]) : null;
 
   return wrap(
     <>
@@ -1029,17 +1337,104 @@ export function RegionMap({
           userMoveRef.current++;
           setView(home);
           setDrawn([home]);
+          onExitFocusedMove?.();
           onResetExtra?.();
           refocusRemote(e);
         }}
+        located={myLoc.located}
+        locating={myLoc.locating}
+        onToggleLocate={myLoc.toggle}
         layerMode={onToggleLayer ? 'region' : undefined}
         onToggleLayer={onToggleLayer}
         showRoadSetting
         showLegendSetting
         playing={playing}
-        canPlay={canPlay}
+        canPlay={canPlay || !!focusedMove}
         onTogglePlay={onTogglePlay}
       />
+      {focusedMove && (
+        <div className={markStyles.focusPill}>
+          <span className={markStyles.focusLabel}>
+            {focusedMove.from.name} - {focusedMove.to.name}
+          </span>
+          {onOpenFocusedMoveDetail && (
+            <button type="button" className={markStyles.focusDetail} onClick={onOpenFocusedMoveDetail}>
+              상세
+            </button>
+          )}
+          {onExitFocusedMove && (
+            <button type="button" className={markStyles.focusExit} onClick={onExitFocusedMove}>
+              전체 경로 보기 ×
+            </button>
+          )}
+        </div>
+      )}
+      {focusedMove && focusedParts.length > 0 && (
+        <div className={markStyles.simBar}>
+          <div className={markStyles.simTop}>
+            <button
+              type="button"
+              className={markStyles.simBtn}
+              title="이전 구간 · 환승"
+              aria-label="이전 구간 · 환승"
+              onClick={() => jumpToFocusedStep(prevStepIndexForFocus(focusedParts, liveOverlay))}
+            >
+              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-chevl" /></svg>
+            </button>
+            <button
+              type="button"
+              className={markStyles.simBtn}
+              title={playing ? '일시정지' : '구간 시뮬레이션 재생'}
+              aria-label={playing ? '일시정지' : '구간 시뮬레이션 재생'}
+              aria-pressed={!!playing}
+              onClick={onTogglePlay}
+            >
+              <svg className="ico ico-14" aria-hidden="true"><use href={`/icons.svg#i-${playing ? 'pause' : 'play'}`} /></svg>
+            </button>
+            <button
+              type="button"
+              className={markStyles.simBtn}
+              title="다음 구간 · 환승"
+              aria-label="다음 구간 · 환승"
+              onClick={() => jumpToFocusedStep(nextStepIndexForFocus(focusedParts, liveOverlay))}
+            >
+              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-chevr" /></svg>
+            </button>
+            <span className={markStyles.simStatus}>
+              {liveOverlay?.liveLabel
+                ? liveOverlay.liveLabel
+                : liveOverlay
+                  ? `${liveOverlay.stepPart.label} · ${liveOverlay.stepPart.step.destName} (${Math.round(liveOverlay.stepFrac * 100)}%)`
+                  : `${focusedMove.from.name} → ${focusedMove.to.name} · ${formatMinutes(focusedParts.reduce((a, b) => a + b.weightMin, 0))}`}
+            </span>
+          </div>
+          <div className={markStyles.simTrack}>
+            {focusedParts.map((fp) => (
+              <button
+                key={`sseg-${fp.idx}`}
+                type="button"
+                className={`${markStyles.simSeg} ${liveOverlay?.stepPart.idx === fp.idx ? markStyles.simSegOn : ''} ${fp.step.kind === 'transfer' ? markStyles.simSegXfer : ''}`}
+                style={{ flex: fp.simSec, background: fp.color }}
+                title={fp.label}
+                aria-label={`${fp.label} 구간으로 이동`}
+                onClick={() => jumpToFocusedStep(fp.idx)}
+              />
+            ))}
+          </div>
+          <input
+            type="range"
+            className={markStyles.simRange}
+            min={0}
+            max={1000}
+            value={Math.round((focusPlayFrac ?? 0) * 1000)}
+            aria-label="이동 시뮬레이션 진행률"
+            onPointerDown={() => { isScrubbingRef.current = true; }}
+            onPointerUp={() => { isScrubbingRef.current = false; }}
+            onPointerCancel={() => { isScrubbingRef.current = false; }}
+            onChange={(e) => scrubFocusedProgress(Number(e.target.value) / 1000)}
+          />
+        </div>
+      )}
       <LockToast toast={lock.toast} onUnlock={lock.unlock} />
       <svg
         ref={svgRef}
@@ -1105,14 +1500,81 @@ export function RegionMap({
           ) : null,
         )}
         <g aria-hidden="true">
-          {areas.detailEdges && <path d={areas.detailEdges} className="cg-map-edge cg-map-edge-sub" />}
+          {areas.detailEdges && !liveOverlay?.hideRoads && <path d={areas.detailEdges} className="cg-map-edge cg-map-edge-sub" />}
           {areas.edges && <path d={areas.edges} className="cg-map-edge" />}
         </g>
-        {roadPaths && (
+        {roadPaths && !liveOverlay?.hideRoads && (
           <g aria-hidden="true">
             {roadPaths.p && <path d={roadPaths.p} className="cg-map-road cg-map-road-p" />}
             {roadPaths.t && <path d={roadPaths.t} className="cg-map-road cg-map-road-t" />}
             {roadPaths.m && <path d={roadPaths.m} className="cg-map-road cg-map-road-m" />}
+          </g>
+        )}
+        {liveOverlay?.enhanced === 'subway' && subwayRegionMap && (
+          <g aria-hidden="true" data-subway-overlay="1">
+            {subwayRegionMap.lines.map((ln) => {
+              const activeSet = new Set(
+                liveOverlay.activeSubwayLineIds.length
+                  ? liveOverlay.activeSubwayLineIds
+                  : liveOverlay.activeSubwayLineId
+                    ? [liveOverlay.activeSubwayLineId]
+                    : [],
+              );
+              const isUsed = activeSet.has(ln.id);
+              const srcPolys = ln.trackPolylines.length ? ln.trackPolylines : ln.polylines;
+              const ds = srcPolys
+                .map((poly) =>
+                  poly
+                    .map((p, idx) => {
+                      const [px, py] = shapes.pt([p.lng, p.lat]);
+                      return `${idx ? 'L' : 'M'}${px.toFixed(shapes.digits)},${py.toFixed(shapes.digits)}`;
+                    })
+                    .join(''),
+                )
+                .filter(Boolean)
+                .join('');
+              if (!ds) return null;
+              return (
+                <g key={`sub-${ln.id}`}>
+                  <path
+                    d={ds}
+                    fill="none"
+                    stroke="var(--bg)"
+                    strokeWidth={(isUsed ? 6.2 : 5.2) / ppu}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={isUsed ? 0.78 : 0.62}
+                  />
+                  <path
+                    d={ds}
+                    fill="none"
+                    stroke={ln.color}
+                    strokeWidth={(isUsed ? 4.4 : 2.9) / ppu}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={isUsed ? 0.94 : 0.36}
+                  />
+                  {!isUsed &&
+                    ln.stations
+                      .filter((_, si) => si % Math.max(1, Math.floor(ln.stations.length / 16)) === 0)
+                      .map((stp, si) => {
+                        const [sx, sy] = shapes.pt([stp.lng, stp.lat]);
+                        return (
+                          <circle
+                            key={`sd-${ln.id}-${si}`}
+                            cx={sx}
+                            cy={sy}
+                            r={2.1 / ppu}
+                            fill="var(--bg)"
+                            stroke={ln.color}
+                            strokeWidth={1.3 / ppu}
+                            opacity={0.48}
+                          />
+                        );
+                      })}
+                </g>
+              );
+            })}
           </g>
         )}
         {areas.list
@@ -1150,74 +1612,458 @@ export function RegionMap({
             d={pts.map((p, j) => { const [x, y] = shapes.pt([p.lng, p.lat]); return `${j ? 'L' : 'M'}${x.toFixed(shapes.digits)},${y.toFixed(shapes.digits)}`; }).join('')}
           />
         ))}
-        {segs.map((s) => <path key={`c${s.id}`} d={s.d} className={`cg-map-seg-case ${s.cls}`} />)}
-        {segs.map((s) => (
-          <path
-            key={`s${s.id}`}
-            d={s.d}
-            className={`cg-map-seg ${s.cls}`}
-            style={s.color ? { stroke: s.color } : undefined}
-          />
-        ))}
-        {mover && <circle cx={mover[0]} cy={mover[1]} r={7 / ppu} className="cg-map-mover" />}
-        {spots.map(({ x, y, stops }, si) => {
-          const on = !focused || stops.some((r) => r.on);
-          const many = stops.length > 1;
-          const ks = stops.map((r) => route!.indexOf(r));
-          const play = cur < 0 ? '' : ks.includes(cur) ? 'is-now' : Math.min(...ks) < cur ? 'is-played' : '';
-          const lines = labelLines[si];
-          const co = callouts[si];
-          const ax = co ? co.ax - x * lz : 0;
-          const ay = co ? co.ay - y * lz : 0;
-          const tx = co ? ax + co.side * 3 : 0;
-          const dayColor = !play && stops[0].date ? dayColorByDate.get(stops[0].date) : undefined;
-          return (
-            <g
-              key={`p${stops[0].id}`}
-              transform={`translate(${x} ${y}) scale(${1 / ppu})`}
-              className={`cg-map-stop ${on ? '' : 'cg-map-dim'} ${focused && on ? 'is-on' : ''} ${play}`}
-              style={dayColor ? ({ '--accent': dayColor } as CSSProperties) : undefined}
-              onMouseEnter={() => {
-                setHoverStop(stops);
-                onRouteHover?.(stops[0].id);
-              }}
-              onMouseLeave={() => {
-                setHoverStop(null);
-                onRouteHover?.(null);
-              }}
-              onClick={() => onRouteSelect?.(stops[0].id)}
-            >
-              <circle r={play === 'is-now' ? 13 : DOT_R} className="cg-map-stop-dot" />
-              <text className="cg-map-stop-num" dy={4 * mapFontScale} style={{ fontSize: 11 * mapFontScale }}>
-                {many ? `${stops[0].n}+` : stops[0].n}
-              </text>
-              {co && (
-                <>
-                  <path
-                    className="cg-map-leader"
-                    d={`M${(co.p0[0] - x * lz).toFixed(1)},${(co.p0[1] - y * lz).toFixed(1)}L${ax.toFixed(1)},${ay.toFixed(1)}L${(ax + co.side * co.w).toFixed(1)},${ay.toFixed(1)}`}
-                  />
-                  <text
-                    className="cg-map-stop-label"
-                    x={tx}
-                    y={ay - 5 - (lines.length - 1) * linePx}
-                    textAnchor={co.side > 0 ? 'start' : 'end'}
-                    style={{ fontSize: 11.5 * mapFontScale, strokeWidth: 3 }}
-                  >
-                    {lines.map((t, i) => (
-                      <tspan key={i} x={tx} dy={i ? linePx : 0}>{t}</tspan>
-                    ))}
+        {focusedMove ? (
+          (() => {
+            const [sx0, sy0] = shapes.pt([focusedMove.from.lng, focusedMove.from.lat]);
+            const [sx1, sy1] = shapes.pt([focusedMove.to.lng, focusedMove.to.lat]);
+            const focusTaken: Box[] = [
+              { x0: sx0 * ppu - 16, y0: sy0 * ppu - 16, x1: sx0 * ppu + 16, y1: sy0 * ppu + 16 },
+              { x0: sx1 * ppu - 16, y0: sy1 * ppu - 16, x1: sx1 * ppu + 16, y1: sy1 * ppu + 16 },
+            ];
+            if (liveOverlay?.liveLabel) {
+              const [hx, hy] = shapes.pt([liveOverlay.pt.lng, liveOverlay.pt.lat]);
+              const hfs = 11 * mapFontScale;
+              const hhh = Math.round(hfs + 10);
+              const hww = Math.round(textWidth(liveOverlay.liveLabel, hfs) + 26);
+              const hyc = hy * ppu - (hhh / 2 + 14);
+              focusTaken.push({ x0: hx * ppu - hww / 2 - 4, y0: hyc - hhh / 2 - 4, x1: hx * ppu + hww / 2 + 4, y1: hyc + hhh / 2 + 4 });
+            }
+            const focusSegs: Seg[] = [];
+            for (const fp of focusedParts) {
+              const mapped = fp.pts.map((p) => shapes.pt([p.lng, p.lat]));
+              for (let i = 1; i < mapped.length; i++) {
+                focusSegs.push([mapped[i - 1][0] * ppu, mapped[i - 1][1] * ppu, mapped[i][0] * ppu, mapped[i][1] * ppu]);
+              }
+            }
+            const focusCallouts = placeCallouts(
+              [
+                { x: sx0 * ppu, y: sy0 * ppu, lines: [focusedMove.from.name], first: true },
+                { x: sx1 * ppu, y: sy1 * ppu, lines: [focusedMove.to.name], first: true },
+              ],
+              focusSegs,
+              { x0: view.x * ppu + 12, y0: view.y * ppu + 12, x1: (view.x + view.w) * ppu - 12, y1: (view.y + (view.w * H) / W) * ppu - 12 },
+              (t) => labelWidth(t, mapFontScale),
+            );
+            for (const co of focusCallouts) {
+              if (co) focusTaken.push({ x0: co.box.x0 - 4, y0: co.box.y0 - 4, x1: co.box.x1 + 4, y1: co.box.y1 + 4 });
+            }
+            const cleanNorm = (s: string) => s.replace(/\s*\([^)]*\)$/, '').replace(/\s+/g, '').replace(/역$/, '');
+            const endNorms = new Set([cleanNorm(focusedMove.from.name), cleanNorm(focusedMove.to.name)]);
+            const seenXfer = new Set<string>();
+            return (
+              <>
+                {focusedParts.map((fp) => {
+                  const isLiveThis = liveOverlay?.stepPart.idx === fp.idx;
+                  if (fp.step.kind === 'transfer' && fp.pts.length) {
+                    const [tx, ty] = shapes.pt([fp.pts[0].lng, fp.pts[0].lat]);
+                    return (
+                      <g key={`fp-${fp.idx}`} data-step-kind="transfer">
+                        <circle cx={tx} cy={ty} r={(isLiveThis ? 10.5 : 7.5) / ppu} fill="var(--bg)" stroke={fp.step.fromColor || fp.color} strokeWidth={3.5 / ppu} />
+                        <circle cx={tx} cy={ty} r={(isLiveThis ? 6 : 4.2) / ppu} fill="var(--bg)" stroke={fp.step.toColor || 'var(--fg)'} strokeWidth={2.5 / ppu} />
+                      </g>
+                    );
+                  }
+                  const isDim =
+                    liveOverlay?.enhanced === 'subway' &&
+                    !isLiveThis &&
+                    !(liveOverlay.isTransferStop && (fp.step.lineId === liveOverlay.stepPart.step.fromLineId || fp.step.lineId === liveOverlay.stepPart.step.toLineId));
+                  const mapped = fp.pts.map((p) => shapes.pt([p.lng, p.lat]));
+                  const d = mapped
+                    .map((xy, idx) => `${idx ? 'L' : 'M'}${xy[0].toFixed(shapes.digits)},${xy[1].toFixed(shapes.digits)}`)
+                    .join('');
+                  // 표준: 시내버스 전체 노선(점선)·정류장은 실제 버스 탑승~하차 구간에서만 출력
+                  const showBusFull = fp.step.kind === 'bus' && isLiveThis && liveOverlay?.enhanced === 'bus';
+                  const fullD =
+                    showBusFull && fp.fullRoutePts && fp.fullRoutePts.length >= 2
+                      ? fp.fullRoutePts
+                          .map((p, idx) => {
+                            const [px, py] = shapes.pt([p.lng, p.lat]);
+                            return `${idx ? 'L' : 'M'}${px.toFixed(shapes.digits)},${py.toFixed(shapes.digits)}`;
+                          })
+                          .join('')
+                      : '';
+                  const walkDoneD =
+                    fp.step.kind === 'walk' && isLiveThis && liveOverlay && mapped.length >= 2
+                      ? (() => {
+                          const endPt = shapes.pt([liveOverlay.pt.lng, liveOverlay.pt.lat]);
+                          return `M${mapped[0][0].toFixed(shapes.digits)},${mapped[0][1].toFixed(shapes.digits)}L${endPt[0].toFixed(shapes.digits)},${endPt[1].toFixed(shapes.digits)}`;
+                        })()
+                      : '';
+                  const mid = alongPath(mapped)?.(0.5) ?? mapped[Math.floor(mapped.length / 2)];
+                  const fs = 10 * mapFontScale;
+                  const bh = Math.round(fs + 8);
+                  const bw = Math.round(textWidth(fp.label, fs) + 18);
+                  let showBadge = false;
+                  if (mid && fp.label && !isDim && !(isLiveThis && liveOverlay?.liveLabel)) {
+                    const bx: Box = {
+                      x0: mid[0] * ppu - bw / 2 - 3,
+                      y0: mid[1] * ppu - bh / 2 - 3,
+                      x1: mid[0] * ppu + bw / 2 + 3,
+                      y1: mid[1] * ppu + bh / 2 + 3,
+                    };
+                    if (!focusTaken.some((tb) => overlaps(tb, bx))) {
+                      focusTaken.push(bx);
+                      showBadge = true;
+                    }
+                  }
+                  let xferNode: { x: number; y: number; label: string; showLabel: boolean } | null = null;
+                  if (fp.idx < focusedParts.length - 1 && typeof fp.step.destLat === 'number' && typeof fp.step.destLng === 'number') {
+                    const [tx, ty] = shapes.pt([fp.step.destLng, fp.step.destLat]);
+                    const shortName = fp.step.destName.replace(/\s*\([^)]*\)$/, '').trim();
+                    const norm = cleanNorm(shortName);
+                    let showLabel = false;
+                    if (
+                      shortName &&
+                      !endNorms.has(norm) &&
+                      !seenXfer.has(norm) &&
+                      Math.hypot((tx - sx0) * ppu, (ty - sy0) * ppu) > 26 &&
+                      Math.hypot((tx - sx1) * ppu, (ty - sy1) * ppu) > 26
+                    ) {
+                      const xw = Math.round(textWidth(shortName, 10 * mapFontScale) + 6);
+                      const xb: Box = { x0: tx * ppu + 6, y0: ty * ppu - 16, x1: tx * ppu + 8 + xw, y1: ty * ppu + 2 };
+                      if (!focusTaken.some((tb) => overlaps(tb, xb))) {
+                        focusTaken.push(xb);
+                        seenXfer.add(norm);
+                        showLabel = true;
+                      }
+                    }
+                    xferNode = { x: tx, y: ty, label: shortName, showLabel };
+                  }
+                  return (
+                    <g key={`fp-${fp.idx}`} opacity={isDim ? 0.25 : 1}>
+                      {fullD && (
+                        <>
+                          <path
+                            d={fullD}
+                            fill="none"
+                            stroke="var(--bg)"
+                            strokeWidth={(isLiveThis ? 6 : 5.4) / ppu}
+                            strokeLinecap="round"
+                            opacity={0.78}
+                          />
+                          <path
+                            d={fullD}
+                            fill="none"
+                            stroke={fp.color}
+                            strokeWidth={(isLiveThis ? 3.8 : 3.2) / ppu}
+                            strokeDasharray={`${8 / ppu} ${5 / ppu}`}
+                            strokeLinecap="round"
+                            opacity={isLiveThis ? 0.9 : 0.76}
+                          />
+                        </>
+                      )}
+                      <path d={d} className="cg-map-seg-case" />
+                      <path
+                        d={d}
+                        className="cg-map-seg"
+                        style={{
+                          stroke: fp.color,
+                          ...(fp.dash ? { strokeDasharray: fp.dash } : {}),
+                          ...(fp.step.kind === 'walk' && isLiveThis ? { opacity: 0.35 } : {}),
+                          ...(fp.step.kind === 'bus' ? { strokeWidth: 5.2 } : {}),
+                          ...(isLiveThis && fp.step.kind === 'subway' ? { strokeWidth: 5.8 } : {}),
+                        }}
+                      />
+                      {walkDoneD && (
+                        <path
+                          d={walkDoneD}
+                          fill="none"
+                          stroke="#0f172a"
+                          strokeWidth={5 / ppu}
+                          strokeDasharray={`${4 / ppu} ${6 / ppu}`}
+                          strokeLinecap="round"
+                        />
+                      )}
+                      {showBusFull &&
+                        (fp.fullRouteStops ?? fp.fullRoutePts ?? []).map((pt, bi) => {
+                          const [bx, by] = shapes.pt([pt.lng, pt.lat]);
+                          return (
+                            <circle
+                              key={`bso-${fp.idx}-${bi}`}
+                              cx={bx}
+                              cy={by}
+                              r={2.3 / ppu}
+                              fill="var(--bg)"
+                              stroke={fp.color}
+                              strokeWidth={1.4 / ppu}
+                              opacity={0.48}
+                            />
+                          );
+                        })}
+                      {showBusFull &&
+                        (fp.stopMarkers ?? fp.pts).map((pt, bi, arr) => {
+                          const [bx, by] = shapes.pt([pt.lng, pt.lat]);
+                          const f = fp.stopProgressFracs?.[bi] ?? bi / Math.max(1, arr.length - 1);
+                          const isPassing = liveOverlay ? (bi === liveOverlay.passingStopIdx || Math.abs(f - liveOverlay.stepFrac) <= 0.045) : false;
+                          const isPassed = liveOverlay ? (!isPassing && f < liveOverlay.stepFrac) : false;
+                          return (
+                            <g key={`bs-${fp.idx}-${bi}`}>
+                              {isPassing && <circle cx={bx} cy={by} r={9 / ppu} fill="none" stroke={fp.color} strokeWidth={2.2 / ppu} opacity={0.42} />}
+                              <circle
+                                cx={bx}
+                                cy={by}
+                                r={(isPassing ? 5.8 : 4.2) / ppu}
+                                fill={isPassed ? fp.color : 'var(--bg)'}
+                                stroke={isPassed ? 'var(--bg)' : fp.color}
+                                strokeWidth={(isPassing ? 2.6 : 2) / ppu}
+                              />
+                            </g>
+                          );
+                        })}
+                      {fp.step.kind === 'subway' &&
+                        (!liveOverlay || isLiveThis) &&
+                        (fp.stopMarkers ?? fp.pts).map((pt, si, arr) => {
+                          const [sx, sy] = shapes.pt([pt.lng, pt.lat]);
+                          const f = fp.stopProgressFracs?.[si] ?? si / Math.max(1, arr.length - 1);
+                          const isPassing = isLiveThis && liveOverlay ? (si === liveOverlay.passingStopIdx || Math.abs(f - liveOverlay.stepFrac) <= 0.025) : false;
+                          const isPassed = isLiveThis && liveOverlay ? (!isPassing && f < liveOverlay.stepFrac) : false;
+                          return (
+                            <circle
+                              key={`st-${fp.idx}-${si}`}
+                              cx={sx}
+                              cy={sy}
+                              r={(isPassing ? 5.2 : 3.5) / ppu}
+                              fill={isPassed ? fp.color : 'var(--bg)'}
+                              stroke={isPassed ? 'var(--bg)' : fp.color}
+                              strokeWidth={2 / ppu}
+                            />
+                          );
+                        })}
+                      {xferNode && (
+                        <g>
+                          <circle cx={xferNode.x} cy={xferNode.y} r={4.8 / ppu} fill="var(--bg)" stroke={fp.color} strokeWidth={2.2 / ppu} />
+                          {xferNode.showLabel && (
+                            <text
+                              x={xferNode.x + 8 / ppu}
+                              y={xferNode.y - 5 / ppu}
+                              fill="var(--fg)"
+                              stroke="var(--bg)"
+                              paintOrder="stroke"
+                              fontWeight={600}
+                              style={{ fontSize: (10 * mapFontScale) / ppu, strokeWidth: 2.8 / ppu }}
+                            >
+                              {xferNode.label}
+                            </text>
+                          )}
+                        </g>
+                      )}
+                      {showBadge && mid && (
+                        <g transform={`translate(${mid[0]} ${mid[1]}) scale(${1 / ppu})`}>
+                          <rect x={-bw / 2} y={-bh / 2} width={bw} height={bh} rx={bh / 2} fill="var(--bg)" stroke={fp.color} strokeWidth={1.5} />
+                          <circle cx={-bw / 2 + 8} cy={0} r={3} fill={fp.color} />
+                          <text x={3} y={0} dy="0.35em" textAnchor="middle" fill="var(--fg)" fontWeight={700} style={{ fontSize: fs }}>
+                            {fp.label}
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+                {[
+                  { x: sx0, y: sy0, fill: '#16a34a', badge: '출발', name: focusedMove.from.name, co: focusCallouts[0] },
+                  { x: sx1, y: sy1, fill: '#dc2626', badge: '도착', name: focusedMove.to.name, co: focusCallouts[1] },
+                ].map((pin, pi) => {
+                  const ax = pin.co ? pin.co.ax - pin.x * ppu : 16;
+                  const ay = pin.co ? pin.co.ay - pin.y * ppu : 4;
+                  const tx = pin.co ? ax + pin.co.side * 3 : 16;
+                  return (
+                    <g key={`fpin-${pi}`} transform={`translate(${pin.x} ${pin.y}) scale(${1 / ppu})`} className="cg-map-stop">
+                      <circle r={13} className="cg-map-stop-dot" style={{ fill: pin.fill }} />
+                      <text className="cg-map-stop-num" dy={3.5 * mapFontScale} style={{ fontSize: 9 * mapFontScale }}>
+                        {pin.badge}
+                      </text>
+                      {pin.co ? (
+                        <>
+                          <path
+                            className="cg-map-leader"
+                            d={`M${(pin.co.p0[0] - pin.x * ppu).toFixed(1)},${(pin.co.p0[1] - pin.y * ppu).toFixed(1)}L${ax.toFixed(1)},${ay.toFixed(1)}L${(ax + pin.co.side * pin.co.w).toFixed(1)},${ay.toFixed(1)}`}
+                          />
+                          <text
+                            className="cg-map-stop-label"
+                            x={tx}
+                            y={ay - 5}
+                            textAnchor={pin.co.side > 0 ? 'start' : 'end'}
+                            style={{ fontSize: 11.5 * mapFontScale, strokeWidth: 3 }}
+                          >
+                            {pin.name}
+                          </text>
+                        </>
+                      ) : (
+                        <text x={16} y={4} className="cg-map-stop-label" style={{ fontSize: 11.5 * mapFontScale, strokeWidth: 3 }}>
+                          {pin.name}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </>
+            );
+          })()
+        ) : (
+          <>
+            {segs.map((s) => <path key={`c${s.id}`} d={s.d} className={`cg-map-seg-case ${s.cls}`} />)}
+            {segs.map((s) => (
+              <path
+                key={`s${s.id}`}
+                d={s.d}
+                className={`cg-map-seg ${s.cls}`}
+                style={{ ...(s.color ? { stroke: s.color } : {}), ...(s.dash ? { strokeDasharray: s.dash } : {}) }}
+              />
+            ))}
+            {liveOverlay?.enhanced === 'bus' && liveOverlay.stepPart.fullRoutePts && (
+              <path
+                d={liveOverlay.stepPart.fullRoutePts
+                  .map((p, idx) => {
+                    const [px, py] = shapes.pt([p.lng, p.lat]);
+                    return `${idx ? 'L' : 'M'}${px.toFixed(shapes.digits)},${py.toFixed(shapes.digits)}`;
+                  })
+                  .join('')}
+                fill="none"
+                stroke={liveOverlay.stepPart.color}
+                strokeWidth={3 / ppu}
+                strokeDasharray={`${6 / ppu} ${5 / ppu}`}
+                opacity={0.55}
+              />
+            )}
+            {liveOverlay?.enhanced === 'subway' && (
+              <path
+                d={liveOverlay.stepPart.pts
+                  .map((p, idx) => {
+                    const [px, py] = shapes.pt([p.lng, p.lat]);
+                    return `${idx ? 'L' : 'M'}${px.toFixed(shapes.digits)},${py.toFixed(shapes.digits)}`;
+                  })
+                  .join('')}
+                className="cg-map-seg"
+                style={{ stroke: liveOverlay.stepPart.color, strokeWidth: 5 }}
+              />
+            )}
+            {routeBadges.map((b) => (
+              <g
+                key={`rb${b.id}`}
+                transform={`translate(${b.x} ${b.y}) scale(${1 / ppu})`}
+                className={b.cls}
+                style={{ cursor: 'pointer' }}
+                onClick={() => onRouteSelect?.(b.stopId)}
+              >
+                <rect x={-b.w / 2} y={-b.h / 2} width={b.w} height={b.h} rx={b.h / 2} fill="var(--bg)" stroke={b.color} strokeWidth={1.5} />
+                <circle cx={-b.w / 2 + 8} cy={0} r={3} fill={b.color} />
+                <text x={3} y={0} dy="0.35em" textAnchor="middle" fill="var(--fg)" fontWeight={700} style={{ fontSize: 10 * mapFontScale }}>
+                  {b.text}
+                </text>
+              </g>
+            ))}
+            {spots.map(({ x, y, stops }, si) => {
+              const on = !focused || stops.some((r) => r.on);
+              const many = stops.length > 1;
+              const ks = stops.map((r) => route!.indexOf(r));
+              const play = cur < 0 ? '' : ks.includes(cur) ? 'is-now' : Math.min(...ks) < cur ? 'is-played' : '';
+              const lines = labelLines[si];
+              const co = callouts[si];
+              const ax = co ? co.ax - x * lz : 0;
+              const ay = co ? co.ay - y * lz : 0;
+              const tx = co ? ax + co.side * 3 : 0;
+              const dayColor = !play && stops[0].date ? dayColorByDate.get(stops[0].date) : undefined;
+              return (
+                <g
+                  key={`p${stops[0].id}`}
+                  transform={`translate(${x} ${y}) scale(${1 / ppu})`}
+                  className={`cg-map-stop ${on ? '' : 'cg-map-dim'} ${focused && on ? 'is-on' : ''} ${play}`}
+                  style={dayColor ? ({ '--accent': dayColor } as CSSProperties) : undefined}
+                  onMouseEnter={() => {
+                    setHoverStop(stops);
+                    onRouteHover?.(stops[0].id);
+                  }}
+                  onMouseLeave={() => {
+                    setHoverStop(null);
+                    onRouteHover?.(null);
+                  }}
+                  onClick={() => onRouteSelect?.(stops[0].id)}
+                >
+                  <circle r={play === 'is-now' ? 13 : DOT_R} className="cg-map-stop-dot" />
+                  <text className="cg-map-stop-num" dy={4 * mapFontScale} style={{ fontSize: 11 * mapFontScale }}>
+                    {many ? `${stops[0].n}+` : stops[0].n}
                   </text>
-                </>
-              )}
+                  {co && (
+                    <>
+                      <path
+                        className="cg-map-leader"
+                        d={`M${(co.p0[0] - x * lz).toFixed(1)},${(co.p0[1] - y * lz).toFixed(1)}L${ax.toFixed(1)},${ay.toFixed(1)}L${(ax + co.side * co.w).toFixed(1)},${ay.toFixed(1)}`}
+                      />
+                      <text
+                        className="cg-map-stop-label"
+                        x={tx}
+                        y={ay - 5 - (lines.length - 1) * linePx}
+                        textAnchor={co.side > 0 ? 'start' : 'end'}
+                        style={{ fontSize: 11.5 * mapFontScale, strokeWidth: 3 }}
+                      >
+                        {lines.map((t, i) => (
+                          <tspan key={i} x={tx} dy={i ? linePx : 0}>{t}</tspan>
+                        ))}
+                      </text>
+                    </>
+                  )}
+                </g>
+              );
+            })}
+          </>
+        )}
+        {(() => {
+          const liveMover = liveOverlay?.source === 'sim' ? shapes.pt([liveOverlay.pt.lng, liveOverlay.pt.lat]) : mover;
+          const mFill = liveOverlay?.stepPart.step.kind === 'walk' ? '#0f172a' : liveOverlay?.stepPart.color;
+          return liveMover ? (
+            <g>
+              <circle cx={liveMover[0]} cy={liveMover[1]} r={11.5 / ppu} fill="none" stroke={mFill || 'var(--alert)'} strokeWidth={2.5 / ppu} opacity={0.62} />
+              <circle cx={liveMover[0]} cy={liveMover[1]} r={7 / ppu} className="cg-map-mover" style={mFill ? { fill: mFill } : undefined} />
+            </g>
+          ) : null;
+        })()}
+        {liveOverlay?.liveLabel && (() => {
+          const [hx, hy] = shapes.pt([liveOverlay.pt.lng, liveOverlay.pt.lat]);
+          const fs = 11 * mapFontScale;
+          const hh = Math.round(fs + 10);
+          const hw = Math.round(textWidth(liveOverlay.liveLabel, fs) + 24);
+          const yOff = -(hh / 2 + 14);
+          return (
+            <g transform={`translate(${hx} ${hy}) scale(${1 / ppu})`} pointerEvents="none">
+              <rect x={-hw / 2} y={yOff - hh / 2} width={hw} height={hh} rx={hh / 2} fill="var(--fg)" stroke={liveOverlay.stepPart.color} strokeWidth={1.8} />
+              <path d={`M-5,${yOff + hh / 2 - 1}L0,${yOff + hh / 2 + 5}L5,${yOff + hh / 2 - 1}Z`} fill="var(--fg)" />
+              <circle cx={-hw / 2 + 10} cy={yOff} r={3.5} fill={liveOverlay.stepPart.color} />
+              <text x={4} y={yOff} dy="0.35em" textAnchor="middle" fill="var(--bg)" fontWeight={700} style={{ fontSize: fs }}>
+                {liveOverlay.liveLabel}
+              </text>
             </g>
           );
-        })}
+        })()}
+        {myLocPt && (
+          <g className="cg-map-myloc" data-my-loc="1" aria-label="내 위치">
+            <circle cx={myLocPt[0]} cy={myLocPt[1]} r={14 / ppu} fill="rgba(37, 99, 235, 0.22)" pointerEvents="none" />
+            <circle cx={myLocPt[0]} cy={myLocPt[1]} r={6.5 / ppu} fill="#2563eb" stroke="#ffffff" strokeWidth={2.5 / ppu} pointerEvents="none" />
+          </g>
+        )}
       </svg>
 
-      {showLegend && ((route && routeDays.length > 0) || !route) && (
+      {showLegend && (focusedMove || (route && routeDays.length > 0) || !route) && (
         <div className="cg-map-corner">
-          {route ? (
+          {focusedMove && focusedParts.length > 0 ? (
+            <div className="cg-map-legend" role="group" aria-label="이동 세부 구간 범례">
+              {focusedParts.map((fp) => {
+                const isActive = liveOverlay?.stepPart.idx === fp.idx;
+                return (
+                  <button
+                    key={`leg-step-${fp.idx}`}
+                    type="button"
+                    className={`${styles.dayBtn} ${isActive ? styles.dayBtnOn : ''}`}
+                    aria-pressed={isActive}
+                    title={`${fp.label} 구간 확대 보기`}
+                    onClick={() => jumpToFocusedStep(fp.idx)}
+                  >
+                    <span className="cg-map-swatch" style={{ background: fp.color, borderColor: fp.color }} />
+                    <span>{fp.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : route ? (
             <div className="cg-map-legend" role="group" aria-label="일차별 범례">
               {routeDays.map((d) => {
                 const isSel = selectedDate === d.date;

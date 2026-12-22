@@ -287,7 +287,7 @@ async function findRoadPath(a: Pt, b: Pt): Promise<Pt[] | null> {
   const m = Math.max(0.15, span * 0.25);
   const has = await loadCells(Math.min(a.lat, b.lat) - m, Math.min(a.lng, b.lng) - m, Math.max(a.lat, b.lat) + m, Math.max(a.lng, b.lng) + m);
   if (!has) return null;
-  const maxSnap = Math.min(MAX_SNAP_M, direct * 0.4);
+  const maxSnap = Math.min(MAX_SNAP_M, Math.max(400, direct * 0.65));
   const na = nearestNodes(a, maxSnap);
   const nb = nearestNodes(b, maxSnap);
   if (!na.length || !nb.length) return null;

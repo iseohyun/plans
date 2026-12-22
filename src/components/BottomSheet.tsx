@@ -64,7 +64,7 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
     if (open && sheetRef.current && sheetRef.current.scrollTop > 0) return;
     // 손잡이는 끌 수 있다. 그 밖의 단추 · 링크 · 입력 칸 · 글 이름표는 누르기 그대로
     const t = e.target as HTMLElement;
-    if (!t.closest('[data-grip]') && t.closest('button, a, input, img, label, textarea, select')) return;
+    if (!t.closest('[data-grip]') && t.closest('button, a, input, img, label, textarea, select, summary')) return;
     start.current = { y: e.clientY, moved: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };

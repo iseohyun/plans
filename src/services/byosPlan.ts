@@ -85,10 +85,10 @@ export function planToByos(
       }) as Partial<ByosEntry>),
     };
     if (e.move && (e.move.min !== undefined || e.move.by)) {
-      out.move = compactObj({ min: e.move.min, by: e.move.by });
+      out.move = compactObj({ min: e.move.min, by: e.move.by, mode: e.move.mode, detail: e.move.detail, info: e.move.info });
     }
     if (e.moveAfter && (e.moveAfter.min !== undefined || e.moveAfter.by)) {
-      out.moveAfter = compactObj({ min: e.moveAfter.min, by: e.moveAfter.by });
+      out.moveAfter = compactObj({ min: e.moveAfter.min, by: e.moveAfter.by, mode: e.moveAfter.mode, detail: e.moveAfter.detail, info: e.moveAfter.info });
     }
     if (e.transport) {
       const t = e.transport;
