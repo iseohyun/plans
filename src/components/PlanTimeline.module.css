@@ -115,6 +115,10 @@
   border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font-size: 0.8rem;
 }
 .menuBtn:hover { background: var(--active); }
+.catDot {
+  flex: none; width: 8px; height: 8px; border-radius: var(--r-pill);
+  margin-right: 5px; display: inline-block;
+}
 /* 숙박 블록 옆의 행정구역 이름(종로구 · 서현동) */
 .stayArea { flex: none; margin-left: 8px; font-size: 0.76rem; color: var(--muted); white-space: nowrap; }
 /* 교통편 시각: 출발(왼쪽) 아래 줄에 ~도착(오른쪽) */
@@ -142,22 +146,15 @@
 .moveIco { flex: none; color: var(--accent, var(--fg)); margin-right: 4px; }
 .moveBy { flex: 1; min-width: 0; font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .moveMore {
-  flex: none; margin-left: 2px; padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--r-pill);
-  background: var(--surface); font-size: 0.7rem; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap;
+  flex: none; margin-left: 2px; width: 26px; height: 20px; padding: 0;
+  display: inline-grid; place-items: center;
+  border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: var(--surface); color: var(--muted); cursor: pointer;
 }
-.moveMore:hover { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.moveMore:hover { background: var(--active); border-color: var(--fg); color: var(--fg); }
 .moveBtn:hover .moveBy { color: var(--fg); }
-/* 연필을 누른 일정 아래의 단추 줄 */
-.menuRow { gap: 4px; padding-right: 4px; overflow-x: auto; scrollbar-width: none; }
-.menuRow .menuBtn { flex: none; gap: 3px; padding: 0 8px; }
 .menuOn { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .penOn { background: var(--fg); color: var(--bg); border-color: var(--fg); }
-/* 위 · 아래 메모 단추는 연하게 */
-.menuRow .memoBtn { color: var(--muted); border-style: dashed; background: transparent; opacity: 0.8; }
-.menuRow .memoBtn:hover { opacity: 1; }
-/* 고치는 일정 바로 아래에 펼친 상자(갈래 선을 덮는다) */
-.editor { position: absolute; left: 0; right: 0; z-index: 2; background: var(--bg); padding: 4px 0; }
-.editor > * { margin: 0; }
 /* 이동 메모: 시간(21분)은 시각 칸 안에서 늘 오른쪽 정렬. 진하기 · 크기는 설정 페이지에서(--memo-opacity · --memo-scale) */
 .moveRow { opacity: var(--memo-opacity, 0.75); }
 .moveRow .time { text-align: right; font-size: calc(0.75rem * var(--memo-scale, 1)); }

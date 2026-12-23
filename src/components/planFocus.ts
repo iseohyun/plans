@@ -15,19 +15,16 @@ export function inFocus(e: PlanEntry, f: Focus) {
 export const sameFocus = (a: Focus, b: Focus) =>
   a === b || (!!a && !!b && a.kind === b.kind && (a.kind === 'entry' ? a.id === (b as { id: string }).id : a.date === (b as { date: string }).date));
 
-/**
- * 타임라인에 적는 지역 이름: 「경기」처럼 넓지 않게, 누구나 아는 동네 이름으로.
- * ① 사람이 정한 area → ② 국외는 나라(일본은 도도부현: 후쿠오카 · 도쿄) → ③ 서울은 자치구(종로 · 서초) →
- * ④ 그 밖은 주소의 동 · 읍 · 면(서현1동 → 서현, 영통동 → 영통) → ⑤ 구(영통구 → 영통) → ⑥ 시 · 군(경주시 → 경주) → ⑦ 시도.
- * 위치도 주소도 없으면 null(앞 일정의 지역을 따른다).
- */
-export function areaOf(e: PlanEntry): string | null {
+/** 도(道) 단위 광역 코드: 시 · 군(양산 · 포항 · 경주 등)을 대표 세부 지역으로 우선한다 */
+const PROVINCE_DO_CODES = new Set(['31', '32', '33', '34', '35', '36', '37', '38', '39', '41', '42', '43', '44', '45', '46', '47', '48', '50', '51', '52']);
+
+/** 주소 · 장소에서 세부 지역명(서면 · 양산 · 포항 등)을 추출한다 */
+function localAreaOf(e: PlanEntry): string | null {
   const own = e.area?.trim();
   if (own) return own;
   if (e.scope === 'overseas') return japanPrefShort(e.regionCode) || e.country || '국외';
   const gu = seoulGuName(e.sigunguCode);
   if (gu) return gu.replace(/구$/, '');
-  // Nominatim 주소(「서현동, 분당구, 성남시, 경기도, …」)나 사람이 적은 주소(「경기도 성남시 분당구 …」) 모두
   const words = (e.address ?? '').split(/[\s,]+/).filter(Boolean);
   const pick = (re: RegExp) => {
     for (const w of words) {
@@ -40,10 +37,41 @@ export function areaOf(e: PlanEntry): string | null {
     const g = pick(/^(.+?)구$/);
     if (g) return g;
   }
-  const local = pick(/^([가-힣]+?)\d*(?:동|읍|면)$/) ?? pick(/^([가-힣]+?)구$/) ?? pick(/^([가-힣]+?)(?:시|군)$/);
+  const isDo = !!e.regionCode && PROVINCE_DO_CODES.has(e.regionCode);
+  const local = isDo
+    ? (pick(/^([가-힣]+?)(?:시|군)$/) ?? pick(/^([가-힣]+?)\d*(?:동|읍|면)$/) ?? pick(/^([가-힣]+?)구$/))
+    : (pick(/^([가-힣]+?)\d*(?:동|읍|면)$/) ?? pick(/^([가-힣]+?)구$/) ?? pick(/^([가-힣]+?)(?:시|군)$/));
+  if (local) return local;
+  return null;
+}
+
+/**
+ * 타임라인에 적는 지역 이름: 「경기」처럼 넓지 않게, 누구나 아는 동네 이름으로.
+ * ① 사람이 정한 area → ② 국외는 나라(일본은 도도부현) → ③ 서울은 자치구 →
+ * ④ 도 단위는 시 · 군(양산 · 포항) 우선, 광역시는 동 · 읍 · 면 / 구 → ⑤ 시도.
+ */
+export function areaOf(e: PlanEntry): string | null {
+  const local = localAreaOf(e);
   if (local) return local;
   if (e.scope === 'domestic') return provinceShort(e.regionCode) || '국내';
   return null;
+}
+
+/** 광역 · 세부 조합 라벨(예: short='양산', full='경남·양산') */
+export function areaLabelPairOf(e: PlanEntry): { short: string; full: string } | null {
+  const own = e.area?.trim();
+  if (own) return { short: own, full: own };
+  if (e.scope === 'overseas') {
+    const ov = japanPrefShort(e.regionCode) || e.country || '국외';
+    return { short: ov, full: ov };
+  }
+  const prov = e.scope === 'domestic' ? provinceShort(e.regionCode) || '' : '';
+  const local = localAreaOf(e) || '';
+  if (prov && local && prov !== local) {
+    return { short: local, full: `${prov}·${local}` };
+  }
+  const single = local || prov;
+  return single ? { short: single, full: single } : null;
 }
 
 /**
@@ -93,7 +121,7 @@ function sameBase(stays: Stay[], d1: string, d2: string) {
  * - 위치가 없는 일정(교통편 등)은 앞 구간, 맨 앞이면 뒤 구간을 따른다.
  * 돌려주는 것: 일정마다 구간 번호와 그 구간의 이름.
  */
-export function areaGroups(entries: PlanEntry[], stays: Stay[] = []): { group: number; area: string }[] {
+export function areaGroups(entries: PlanEntry[], stays: Stay[] = []): { group: number; area: string; areaFull: string }[] {
   const pts = entries.filter(hasPoint);
   let extent = 0;
   for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) extent = Math.max(extent, km(pts[i], pts[j]));
@@ -130,24 +158,63 @@ export function areaGroups(entries: PlanEntry[], stays: Stay[] = []): { group: n
     g.last = e;
     idx.push(groups.length - 1);
   }
-  if (!groups.length) return entries.map(() => ({ group: 0, area: '' }));
+  if (!groups.length) return entries.map(() => ({ group: 0, area: '', areaFull: '' }));
 
-  // 구간 이름: 사람이 정한 이름 → 모두 같은 이름이면 그것 → 서울 안에서 여럿이면 「서울」 → 가장 많이 나온 이름
+  /** HH:MM → 분 단위 시각 */
+  const toMin = (hhmm?: string): number | null => {
+    if (!hhmm) return null;
+    const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  /** 이동 중 위치(교통편) 및 숙박(체크인 · 체크아웃 · 숙소 이동) 여부 */
+  const isExcludedForRep = (e: PlanEntry) =>
+    !!e.transport || /체크인|체크아웃|check[- ]?in|check[- ]?out|숙소|숙박/i.test(e.name);
+
+  /** 일정 하나의 추정 체류 시간(분): end-start → 같은 날 다음 일정 시각 차이(이동 시간 제외) → 기본 60분 */
+  const durationOf = (e: PlanEntry): number => {
+    const start = toMin(e.time);
+    const end = toMin(e.end);
+    if (start !== null && end !== null && end > start) return end - start;
+    if (start !== null) {
+      const i = entries.indexOf(e);
+      const next = i >= 0 ? entries[i + 1] : undefined;
+      if (next && next.date === e.date) {
+        const nextStart = toMin(next.time);
+        if (nextStart !== null && nextStart > start) {
+          const moveMin = next.move?.min ?? e.moveAfter?.min ?? 0;
+          return Math.max(15, Math.min(360, nextStart - start - moveMin));
+        }
+      }
+    }
+    return 60;
+  };
+
+  // 구간 이름: 사람이 정한 이름 → 숙박 · 이동 중 위치를 제외한 일정 중 가장 오래 머문 장소의 세부 지역
   const names = groups.map((g) => {
-    if (g.manual) return g.manual;
-    const placed = g.members.filter((m) => hasPoint(m) || m.address);
-    const areas = placed.map(areaOf).filter((a): a is string => !!a);
-    if (!areas.length) return '';
-    const uniq = [...new Set(areas)];
-    if (uniq.length === 1) return uniq[0];
-    if (placed.every((m) => m.regionCode === '11')) return '서울';
-    const count = new Map<string, number>();
-    for (const a of areas) count.set(a, (count.get(a) ?? 0) + 1);
-    return uniq.reduce((best, a) => ((count.get(a) ?? 0) > (count.get(best) ?? 0) ? a : best), uniq[0]);
+    if (g.manual) return { short: g.manual, full: g.manual };
+    const locatedAll = g.members.filter((m) => hasPoint(m) || m.address);
+    const eligible = locatedAll.filter((m) => !isExcludedForRep(m));
+    const placed = eligible.length ? eligible : locatedAll;
+    const items = placed
+      .map((m) => ({ pair: areaLabelPairOf(m), dur: durationOf(m) }))
+      .filter((x): x is { pair: { short: string; full: string }; dur: number } => !!x.pair);
+    if (!items.length) return { short: '', full: '' };
+    const uniqShorts = [...new Set(items.map((x) => x.pair.short))];
+    if (uniqShorts.length === 1) return items[0].pair;
+    if (placed.every((m) => m.regionCode === '11')) return { short: '서울', full: '서울' };
+    const durByShort = new Map<string, number>();
+    for (const x of items) {
+      durByShort.set(x.pair.short, (durByShort.get(x.pair.short) ?? 0) + x.dur);
+    }
+    const bestShort = uniqShorts.reduce(
+      (best, a) => ((durByShort.get(a) ?? 0) > (durByShort.get(best) ?? 0) ? a : best),
+      uniqShorts[0],
+    );
+    return items.find((x) => x.pair.short === bestShort)?.pair ?? { short: bestShort, full: bestShort };
   });
   return idx.map((i) => {
     const g = i < 0 ? 0 : i;
-    return { group: g, area: names[g] };
+    return { group: g, area: names[g].short, areaFull: names[g].full };
   });
 }
 

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icon';
 import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
+import { openKoreanAddressSearch } from '../services/addressSearch';
 import { lookupRegion } from '../services/regionLookup';
 import { distanceKm } from '../services/nearStation';
 import { newId } from '../services/planStore';
@@ -128,8 +129,8 @@ export function ScenarioSheet({
     setEditingIdx(idx);
   };
 
-  const doSearch = async () => {
-    const q = (draft.address || draft.place || draft.name).trim();
+  const doSearch = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? (draft.address || draft.place || draft.name)).trim();
     if (!q || searchBusy) return;
     setSearchBusy(true);
     setSearchErr(null);
@@ -141,6 +142,24 @@ export function ScenarioSheet({
       setSearchErr(err instanceof Error ? err.message : String(err));
     } finally {
       setSearchBusy(false);
+    }
+  };
+
+  const doKoreanAddr = async () => {
+    if (searchBusy) return;
+    setSearchErr(null);
+    try {
+      const picked = await openKoreanAddressSearch(draft.address || draft.place || draft.name);
+      if (!picked) return;
+      setDraft((d) => ({
+        ...d,
+        name: d.name.trim() ? d.name : picked.buildingName ?? '',
+        place: d.place.trim() ? d.place : picked.buildingName ?? '',
+        address: picked.address,
+      }));
+      void doSearch(picked.roadAddress || picked.address);
+    } catch (err) {
+      setSearchErr(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -288,8 +307,13 @@ export function ScenarioSheet({
                     }
                   }}
                 />
-                <button type="button" className={page.btn} onClick={doSearch} disabled={searchBusy}>
+                <button type="button" className={page.btn} onClick={() => void doSearch()} disabled={searchBusy}>
                   {searchBusy ? '검색…' : '찾기'}
+                </button>
+              </div>
+              <div className={s.addrSubLinks}>
+                <button type="button" className={s.addrLinkBtn} onClick={() => void doKoreanAddr()} disabled={searchBusy}>
+                  도로명 · 지번 주소로 찾기
                 </button>
               </div>
               {typeof draft.lat === 'number' && typeof draft.lng === 'number' && (

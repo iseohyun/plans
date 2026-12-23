@@ -159,6 +159,37 @@
   border: 1px solid #2b2111; background: #ffffff; color: #2b2111; border-radius: var(--r-pill);
   padding: 4px 12px; font-size: 0.82rem; font-weight: 700;
 }
+
+/* 일정 카테고리 · UniPalette 7×3 팔레트 */
+.catList { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 420px; }
+.catRowWrap { display: grid; gap: 6px; }
+.catRow { display: flex; align-items: center; gap: 8px; }
+.catSwatch {
+  flex: none; width: 26px; height: 26px; border-radius: var(--r-pill);
+  border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); cursor: pointer;
+}
+.catNameInput {
+  flex: 1; min-width: 0; padding: 5px 8px; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 0.86rem;
+}
+.catDelBtn {
+  flex: none; padding: 4px 8px; border-radius: var(--r-sm); border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font: inherit; font-size: 0.78rem; cursor: pointer;
+}
+.catDelBtn:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+.catDelBtn:disabled { opacity: 0.4; cursor: default; }
+.catPaletteBox {
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); display: grid; gap: 8px;
+}
+.catPaletteGrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.catPalCell {
+  width: 100%; aspect-ratio: 1; border-radius: var(--r-sm); border: 1px solid rgba(0, 0, 0, 0.12); cursor: pointer;
+}
+.catPalOn { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+.catCustomColor { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--muted); }
+.catCustomColor input[type=color] { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; cursor: pointer; }
+.catAddRow { display: flex; align-items: center; gap: 6px; max-width: 420px; }
 .mapPv { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
 .mapPvName { font-size: 0.8rem; font-weight: 700; align-self: center; margin-right: 2px; }
 .mapPvItem { display: grid; justify-items: center; gap: 2px; font-size: 0.7rem; color: var(--muted); }

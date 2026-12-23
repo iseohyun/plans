@@ -26,7 +26,7 @@ import { isLegendShown } from './SettingsParts';
 import { useSettings } from '../services/settings';
 import { hasPoint, type ActualTrack, type ActualVisit, type PlanEntry } from '../types/plan';
 import { trackPoints } from '../services/actual';
-import { entryTitle, inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
+import { inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import { alongPath, easeInOut, moveDuration } from './RegionMap';
 import { dayFramePoints } from './playFrame';
 import styles from './MapMarks.module.css';
@@ -345,7 +345,7 @@ export function PlanMap({
       const when = s.members.map((m) => `${m.date}${m.time ? ` ${m.time}` : ''}`).join(', ');
       const dayColor = dayColorByDate.get(e.date);
       const m = L.marker([e.lat!, e.lng!], { icon: numberIcon(n, dayColor), keyboard: false })
-        .bindTooltip(textTooltip(`${n}. ${entryTitle(e)} · ${when}`), {
+        .bindTooltip(textTooltip(`${n}. ${e.name.trim()} · ${when}`), {
           direction: 'top',
           offset: [0, -12],
         })

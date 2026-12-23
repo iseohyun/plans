@@ -1,8 +1,12 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
+import { openKoreanAddressSearch, type KoreanAddressPick } from '../services/addressSearch';
 import { lookupRegion, type RegionInfo } from '../services/regionLookup';
 import { regionLabel } from '../constants/regions';
-import { MEAL_LABEL, hasPoint, type Branch, type EntryInput, type MealKind, type PlanEntry } from '../types/plan';
+import { entryPhoneOf, hasPoint, isPosterLink, type Branch, type EntryDetails, type EntryInput, type EntryLink, type MealKind, type PlanEntry } from '../types/plan';
+import { safeUrl } from '../constants/platforms';
+import { usePatchSettings, useSettings } from '../services/settings';
+import { UNIPALETTE_7X3, findCategory, pickNextCategoryColor } from '../services/categories';
 import { MERGE_MARK, SPLIT_MARK } from './branches';
 import type { LatLng } from './PlanMap';
 import page from './Page.module.css';
@@ -23,6 +27,8 @@ export interface Draft {
   area: string;
   /** 식사면 끼니('' = 식사 아님) */
   meal: MealKind | '';
+  /** 일정 카테고리 id('' = 없음) */
+  category: string;
   /** 나뉜 구간에서 가는 갈래('' 두 갈래가 같이) */
   branch: Branch | '';
   /** 앞 일정에서 여기까지 이동: 걸린 분 · 수단 */
@@ -38,13 +44,29 @@ export interface Draft {
   adminNames?: string[];
   /** 고치는 일정에 저장해 둔 지역. 핀을 옮기지 않으면 그대로 쓴다 */
   region?: RegionInfo;
+  /** 관련 URL · 포스터 목록 */
+  links: EntryLink[];
+  /** 전화번호 · 운영시간 · 휴무일 (details JSON에 저장) */
+  phone: string;
+  hours: string;
+  closedDays: string;
 }
 
 export const emptyDraft = (date = ''): Draft => ({
-  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', branch: '', moveMin: '', moveBy: '', address: '', point: null,
+  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', category: '', branch: '', moveMin: '', moveBy: '', address: '', point: null, links: [], phone: '', hours: '', closedDays: '',
 });
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+
+function detailStr(d: EntryDetails | undefined, ...keys: string[]): string {
+  if (!d) return '';
+  for (const k of keys) {
+    const v = d[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    if (typeof v === 'number') return String(v);
+  }
+  return '';
+}
 
 /** 저장된 일정 → 상자 값 */
 export function draftFrom(e: PlanEntry): Draft {
@@ -57,6 +79,7 @@ export function draftFrom(e: PlanEntry): Draft {
     place: e.place ?? '',
     area: e.area ?? '',
     meal: e.meal ?? '',
+    category: e.category ?? '',
     branch: e.branch ?? '',
     moveMin: e.move?.min != null ? String(e.move.min) : '',
     moveBy: e.move?.by ?? '',
@@ -67,7 +90,27 @@ export function draftFrom(e: PlanEntry): Draft {
     region: hasPoint(e) && e.scope && (e.scope === 'domestic' || e.regionCode)
       ? { scope: e.scope, regionCode: e.regionCode, sigunguCode: e.sigunguCode }
       : undefined,
+    links: e.links ? e.links.map((l) => ({ ...l })) : [],
+    phone: entryPhoneOf(e.details) ?? '',
+    hours: detailStr(e.details, 'hours', '운영시간'),
+    closedDays: detailStr(e.details, 'closedDays', '휴무일'),
   };
+}
+
+/** Draft의 전화번호 · 운영시간 · 휴무일을 기존 details JSON과 합쳐 반환한다 */
+export function detailsFromDraft(draft: Draft, prev?: EntryDetails): EntryDetails | undefined {
+  const next: EntryDetails = { ...(prev ?? {}) };
+  delete next.phone;
+  delete next['전화번호'];
+  delete next.tel;
+  delete next.hours;
+  delete next['운영시간'];
+  delete next.closedDays;
+  delete next['휴무일'];
+  if (draft.phone.trim()) next.phone = draft.phone.trim();
+  if (draft.hours.trim()) next.hours = draft.hours.trim();
+  if (draft.closedDays.trim()) next.closedDays = draft.closedDays.trim();
+  return Object.keys(next).length ? next : undefined;
 }
 
 /**
@@ -86,6 +129,7 @@ export function entryInputFrom(draft: Draft, region: RegionInfo | null): EntryIn
     place: draft.place.trim() || undefined,
     area: draft.area.trim() || undefined,
     meal: draft.meal || undefined,
+    category: draft.category || undefined,
     branch: draft.branch || undefined,
     move: draft.moveMin.trim() || draft.moveBy.trim()
       ? { ...(draft.moveMin.trim() ? { min: Number(draft.moveMin) } : {}), ...(draft.moveBy.trim() ? { by: draft.moveBy.trim() } : {}) }
@@ -97,6 +141,20 @@ export function entryInputFrom(draft: Draft, region: RegionInfo | null): EntryIn
     regionCode: region?.regionCode,
     sigunguCode: region?.sigunguCode,
     country: region?.scope === 'overseas' ? draft.country || region.country || undefined : undefined,
+    links: (() => {
+      const cleaned = draft.links
+        .map((l) => {
+          const u = safeUrl(l.url);
+          if (!u) return null;
+          return {
+            url: u,
+            ...(l.label?.trim() ? { label: l.label.trim() } : {}),
+            ...(l.poster ? { poster: true } : {}),
+          } as EntryLink;
+        })
+        .filter((x): x is EntryLink => !!x);
+      return cleaned.length ? cleaned : undefined;
+    })(),
   };
 }
 
@@ -120,7 +178,7 @@ interface Props {
   editing: boolean;
   busy: boolean;
   error: string | null;
-  onSubmit: () => void;
+  onSubmit: (draftOverride?: Draft) => void;
   /** 상자 닫기(고치던 것은 버림) */
   onClose: () => void;
   /** 고칠 때만: 이 일정 지우기(한 번 더 묻는다) */
@@ -131,6 +189,10 @@ interface Props {
   abroad?: 'jp' | 'world' | null;
   /** 이 일정의 날짜 · 시각이 나뉜 구간(「[일정 분리]」 ~ 「[일정 합체]」) 안이면: 갈래를 고르게 한다 */
   split?: boolean;
+  /** 아래에서 올라오는 서랍(BottomSheet) 안에 들어갈 때 카드 테두리/여백을 뺀다 */
+  embedded?: boolean;
+  /** 서랍 aria-labelledby 연결용 제목 id */
+  titleId?: string;
 }
 
 /** 해외 장소 찾기 예시: 한국어 이름은 지도 자료에 없는 곳이 많아 현지어 · 영어 이름 + 도시 이름으로 찾게 한다 */
@@ -140,7 +202,13 @@ const ABROAD_EXAMPLE = {
 } as const;
 
 /** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
-export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, sourced, abroad, split }: Props) {
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, sourced, abroad, split, embedded, titleId }: Props) {
+  const { categories } = useSettings();
+  const patchSettings = usePatchSettings();
+  const [customMode, setCustomMode] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customColor, setCustomColor] = useState(() => pickNextCategoryColor(categories));
+  const [paletteOpen, setPaletteOpen] = useState(false);
   // 플랜이 해외 여행이거나, 고른 위치가 해외면 현지어 · 영어 이름 안내를 보인다
   const abroadKind = abroad ?? (draft.countryCode && draft.countryCode !== 'kr' ? (draft.countryCode === 'jp' ? 'jp' : 'world') : null);
   const example = abroadKind ? ABROAD_EXAMPLE[abroadKind] : null;
@@ -177,12 +245,14 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
   }, [editing]);
 
   /** 「찾기」를 눌렀을 때만 검색한다(자동완성 금지). */
-  const search = async () => {
-    if (!draft.address.trim() || searching) return;
+  const [pickedAddr, setPickedAddr] = useState<KoreanAddressPick | null>(null);
+  const search = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? draft.address).trim();
+    if (!q || searching) return;
     setSearching(true);
     setSearchError(null);
     try {
-      setResults(await searchPlace(draft.address));
+      setResults(await searchPlace(q));
     } catch (err) {
       console.error('[plans] 주소 검색 실패', err);
       setSearchError((err as Error).message);
@@ -192,6 +262,31 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
     }
   };
 
+  const searchKoreanAddr = async () => {
+    if (searching) return;
+    setSearchError(null);
+    try {
+      const picked = await openKoreanAddressSearch(draft.address || draft.place || draft.name);
+      if (!picked) return;
+      setPickedAddr(picked);
+      onChange({
+        ...draft,
+        place: draft.place.trim() ? draft.place : picked.buildingName ?? '',
+        address: picked.address,
+      });
+      void search(picked.roadAddress || picked.address);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const switchPickedAddr = (type: 'R' | 'J') => {
+    if (!pickedAddr) return;
+    const address = type === 'R' ? pickedAddr.roadAddress || pickedAddr.jibunAddress : pickedAddr.jibunAddress || pickedAddr.roadAddress;
+    setPickedAddr({ ...pickedAddr, selectedType: type, address });
+    onChange({ ...draft, address });
+  };
+
   const onAddressKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -199,54 +294,87 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
     }
   };
 
+  const activeCat = !customMode ? findCategory(categories, draft.category) : undefined;
+  const activeColor = customMode ? customColor : activeCat?.color ?? pickNextCategoryColor(categories);
+
+  const pickCategoryColor = (hex: string) => {
+    const upper = hex.toUpperCase();
+    if (customMode) {
+      setCustomColor(upper);
+      return;
+    }
+    if (!activeCat) return;
+    const next = categories.map((c) => (c.id === activeCat.id ? { ...c, color: upper } : c));
+    patchSettings({ categories: next });
+  };
+
+  const commitCustomCategory = (): string | null => {
+    const name = customName.trim();
+    if (!name) return null;
+    const existing = categories.find((c) => c.name === name);
+    if (existing) {
+      if (existing.color.toUpperCase() !== customColor.toUpperCase()) {
+        patchSettings({
+          categories: categories.map((c) => (c.id === existing.id ? { ...c, color: customColor.toUpperCase() } : c)),
+        });
+      }
+      onChange({ ...draft, category: existing.id });
+      setCustomMode(false);
+      setCustomName('');
+      return existing.id;
+    }
+    const id = `cat-${Date.now().toString(36)}`;
+    patchSettings({ categories: [...categories, { id, name, color: customColor.toUpperCase() }] });
+    onChange({ ...draft, category: id });
+    setCustomMode(false);
+    setCustomName('');
+    return id;
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (customMode && customName.trim()) {
+      const catId = commitCustomCategory();
+      if (catId) {
+        onSubmit({ ...draft, category: catId });
+        return;
+      }
+    }
     onSubmit();
   };
 
   return (
-    <form className={page.card} onSubmit={submit} aria-label={editing ? '일정 고치기' : '새 일정'}>
+    <form className={embedded ? undefined : page.card} onSubmit={submit} aria-label={editing ? '일정 편집' : '새 일정'}>
       <div className={styles.formHead}>
-        <h3 className={styles.formTitle}>{editing ? '일정 고치기' : '새 일정'}</h3>
-        <button type="button" className={styles.iconBtn} onClick={onClose} title="닫기" aria-label="일정 상자 닫기">
-          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-x" /></svg>
-        </button>
-      </div>
-      <div className={styles.form}>
-        <label>
-          <span>날짜 <span className={styles.req}>(꼭)</span></span>
-          <input type="date" value={draft.date} onChange={(e) => set('date', e.target.value)} required />
-        </label>
-        <div className={styles.timeRange}>
-          <span>시간 <span className={styles.req}>(~ 끝은 선택)</span></span>
-          <div>
-            <input type="time" value={draft.time} onChange={(e) => set('time', e.target.value)} aria-label="시작 시각" />
-            ~
-            <input type="time" value={draft.end} onChange={(e) => set('end', e.target.value)} aria-label="끝 시각" />
-          </div>
-        </div>
-        <div className={`${styles.wide} ${styles.seg}`} role="radiogroup" aria-label="식사">
-          {(['', 'breakfast', 'lunch', 'dinner', 'snack'] as const).map((m) => (
+        <h3 id={titleId} className={styles.formTitle}>{editing ? '일정 편집' : '새 일정'}</h3>
+        <div className={styles.headActRow}>
+          <button type="submit" className={`${page.btnPrimary} ${styles.headBtn}`} disabled={busy}>
+            {busy ? '적용 중…' : '적용'}
+          </button>
+          <button type="button" className={`${page.btn} ${styles.headBtn}`} onClick={onClose} disabled={busy}>
+            취소
+          </button>
+          {editing && onRemove && (
             <button
-              key={m || 'none'}
               type="button"
-              role="radio"
-              aria-checked={draft.meal === m}
-              className={draft.meal === m ? styles.segOn : ''}
+              className={`${styles.dangerBtn} ${styles.headBtn}`}
+              disabled={busy}
               onClick={() => {
-                // 끼니를 고르면, 이름이 비었거나 끼니 이름 그대로면 끼니 이름으로
-                const names = Object.values(MEAL_LABEL);
-                const name = m && (!draft.name.trim() || names.includes(draft.name.trim())) ? MEAL_LABEL[m] : draft.name;
-                onChange({ ...draft, meal: m, name });
+                if (!confirm(`「${draft.name.trim() || '이 일정'}」을(를) 삭제할까요?`)) return;
+                onRemove();
               }}
             >
-              {m ? MEAL_LABEL[m] : '일정'}
+              삭제
             </button>
-          ))}
+          )}
         </div>
+      </div>
+      {error && <p className={page.error} style={{ margin: '0 0 8px' }}>{error}</p>}
+      <div className={styles.form}>
+        {/* 1. 제목* */}
         <label className={styles.wide}>
-          <span>이름 <span className={styles.req}>(꼭)</span></span>
-          <input value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="예: 친구 만남, KTX 출발" required />
+          <span>제목<span className={styles.req}>*</span></span>
+          <input value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="예: 해운대 점심, KTX 출발" required />
         </label>
         {split && !draft.name.includes(SPLIT_MARK) && !draft.name.includes(MERGE_MARK) && (
           <div className={`${styles.wide} ${styles.seg}`} role="radiogroup" aria-label="갈래" title="일행이 나뉜 동안 이 일정을 하는 쪽">
@@ -258,31 +386,13 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
             ))}
           </div>
         )}
-        <label className={styles.wide}>
-          장소 이름
-          <input value={draft.place} onChange={(e) => set('place', e.target.value)} placeholder="예: 광화문역, 숙소" maxLength={100} />
-        </label>
-        <label className={styles.wide}>
-          <span>메모 <span className={styles.req}>(선택 · 이름 아래 흐린 줄)</span></span>
-          <textarea rows={2} value={draft.memo} onChange={(e) => set('memo', e.target.value)} maxLength={1000} placeholder="예: 입장권은 현장 구매" />
-        </label>
         {sourced && (
           <p className={`${styles.wide} ${styles.note}`}>
             다른 곳에서 가져온 일정입니다. 여기서 고치면 원본이 바뀌어도 덮지 않고, 그때 어느 값을 쓸지 고르게 합니다.
           </p>
         )}
-        {/* 앞 일정에서 여기까지 오는 길: 타임라인에서 두 일정 사이에 「21분 3호선」 한 줄 */}
-        <div className={`${styles.wide} ${styles.placeField}`}>
-          <span className={styles.placeLabel}>여기까지 이동 <span className={styles.req}>(선택 · 앞 일정과 사이에 한 줄)</span></span>
-          <div className={styles.placeLine}>
-            <input value={draft.moveBy} onChange={(e) => set('moveBy', e.target.value)} maxLength={40} placeholder="수단(예: 3호선, 버스 146, 도보)" aria-label="이동 수단" />
-            <input inputMode="numeric" className={styles.viaTime} value={draft.moveMin} onChange={(e) => set('moveMin', e.target.value.replace(/[^\d]/g, ''))} placeholder="분" aria-label="이동 시간(분)" />
-          </div>
-        </div>
-        <label className={styles.wide}>
-          <span>지역명 <span className={styles.req}>(선택 · 타임라인에 세로로)</span></span>
-          <input value={draft.area} onChange={(e) => set('area', e.target.value)} placeholder="비우면 주소에서: 서울은 구(종로), 그 밖은 동(서현)" maxLength={20} />
-        </label>
+
+        {/* 2. 주소 · 위치 찾기 */}
         <div className={`${styles.wide} ${styles.locField}`}>
           <label htmlFor="entry-address">주소 · 위치 찾기</label>
           <div className={styles.searchRow}>
@@ -293,19 +403,43 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
               onKeyDown={onAddressKey}
               placeholder={example ? `장소 이름. 예: ${example.names}` : '주소나 장소. 예: 서울특별시 중구 세종대로 110'}
             />
-            <button type="button" className={page.btn} onClick={search} disabled={searching || !draft.address.trim()}>
+            <button type="button" className={page.btn} onClick={() => void search()} disabled={searching || !draft.address.trim()}>
               <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-search" /></svg> {searching ? '찾는 중…' : '찾기'}
             </button>
           </div>
+          <div className={styles.addrSubLinks}>
+            <button type="button" className={styles.linkBtn} onClick={() => void searchKoreanAddr()} disabled={searching}>
+              도로명 · 지번 주소로 찾기
+            </button>
+          </div>
+          {pickedAddr && pickedAddr.roadAddress && pickedAddr.jibunAddress && (
+            <div className={styles.seg} role="radiogroup" aria-label="주소 형식 선택">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={pickedAddr.selectedType === 'R'}
+                className={pickedAddr.selectedType === 'R' ? styles.segOn : ''}
+                onClick={() => switchPickedAddr('R')}
+              >
+                도로명
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={pickedAddr.selectedType === 'J'}
+                className={pickedAddr.selectedType === 'J' ? styles.segOn : ''}
+                onClick={() => switchPickedAddr('J')}
+              >
+                지번
+              </button>
+            </div>
+          )}
           {example && (
             <p className={styles.note}>
               해외 장소는 현지어나 영어 이름으로 찾아야 잘 나옵니다(예: {example.names}). 같은 이름이 여러 곳이면 도시 이름을 붙이고
               (예: {example.withCity}), 결과에 적힌 지역을 보고 고르세요.
             </p>
           )}
-          <p className={styles.note}>
-            「찾기」를 누르면 적은 글자를 OpenStreetMap 검색 서버로 보냅니다. 집 주소처럼 개인적인 곳은 찾지 말고 지도에서 직접 눌러 주세요.
-          </p>
           {searchError && <p className={page.error}>{searchError}</p>}
           {results && (
             <div className={styles.results}>
@@ -354,22 +488,211 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
             )}
           </div>
         </div>
-      </div>
-      <div className={page.row}>
-        <button className={page.btnPrimary} disabled={busy}>
-          {busy ? '저장 중…' : editing ? '고친 내용 저장' : '일정 넣기'}
-        </button>
-        {editing && (
-          <button type="button" className={page.btn} onClick={onClose} disabled={busy}>
-            그만 고치기
-          </button>
-        )}
-        {editing && onRemove && (
-          <button type="button" className={page.btn} onClick={onRemove} disabled={busy}>
-            일정 지우기
-          </button>
-        )}
-        {error && <span className={page.error}>{error}</span>}
+
+        {/* 3. 날짜 · 4. 시간 */}
+        <label>
+          <span>날짜<span className={styles.req}>*</span></span>
+          <input type="date" value={draft.date} onChange={(e) => set('date', e.target.value)} required />
+        </label>
+        <div className={styles.timeRange}>
+          <span>시간 <span className={styles.req}>(~ 끝은 선택)</span></span>
+          <div>
+            <input type="time" value={draft.time} onChange={(e) => set('time', e.target.value)} aria-label="시작 시각" />
+            ~
+            <input type="time" value={draft.end} onChange={(e) => set('end', e.target.value)} aria-label="끝 시각" />
+          </div>
+        </div>
+
+        {/* 5. 분류 (관광 · 식사 · 업무 · 활동 · 직접입력 + 오른쪽 정렬 색상 pair 선택) */}
+        <div className={`${styles.wide} ${styles.catField}`}>
+          <span className={styles.placeLabel}>분류</span>
+          <div className={styles.catPickRow}>
+            <div className={styles.catChips} role="radiogroup" aria-label="분류">
+              {categories.map((cat) => {
+                const on = !customMode && (draft.category === cat.id || draft.category === cat.name);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    className={`${styles.catChipBtn} ${on ? styles.catChipBtnOn : ''}`}
+                    onClick={() => {
+                      setCustomMode(false);
+                      set('category', on ? '' : cat.id);
+                    }}
+                  >
+                    <span className={styles.catChipDot} style={{ backgroundColor: cat.color }} aria-hidden="true" />
+                    {cat.name}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={customMode}
+                className={`${styles.catChipBtn} ${customMode ? styles.catChipBtnOn : ''}`}
+                onClick={() => {
+                  setCustomMode(true);
+                  setCustomColor(pickNextCategoryColor(categories));
+                }}
+              >
+                직접입력
+              </button>
+            </div>
+            <button
+              type="button"
+              className={styles.catColorBtn}
+              disabled={!activeCat && !customMode}
+              title={activeCat || customMode ? `분류 색상 변경 (${activeColor})` : '분류를 먼저 선택해 주세요'}
+              aria-label="분류 색상 선택"
+              aria-expanded={paletteOpen}
+              onClick={() => setPaletteOpen((v) => !v)}
+            >
+              <span className={styles.catColorSwatch} style={{ backgroundColor: activeColor }} aria-hidden="true" />
+            </button>
+          </div>
+          {customMode && (
+            <div className={styles.catCustomRow}>
+              <input
+                value={customName}
+                maxLength={24}
+                placeholder="새 분류 이름 입력 (예: 쇼핑, 휴식)"
+                onChange={(e) => setCustomName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitCustomCategory();
+                  }
+                }}
+              />
+              <button type="button" className={page.btn} disabled={!customName.trim()} onClick={() => commitCustomCategory()}>
+                추가
+              </button>
+            </div>
+          )}
+          {paletteOpen && (activeCat || customMode) && (
+            <div className={styles.catPaletteBox}>
+              <div className={styles.catPaletteGrid} role="group" aria-label="UniPalette 7×3 팔레트">
+                {UNIPALETTE_7X3.map((row, rIdx) =>
+                  row.map((hex, cIdx) => (
+                    <button
+                      key={`${rIdx}-${cIdx}`}
+                      type="button"
+                      className={`${styles.catPalCell} ${activeColor.toUpperCase() === hex.toUpperCase() ? styles.catPalOn : ''}`}
+                      style={{ backgroundColor: hex }}
+                      title={hex}
+                      aria-label={`색상 ${hex}`}
+                      onClick={() => pickCategoryColor(hex)}
+                    />
+                  )),
+                )}
+              </div>
+              <label className={styles.catCustomColor}>
+                <span>직접 선택</span>
+                <input type="color" value={activeColor} onChange={(e) => pickCategoryColor(e.target.value)} />
+                <code>{activeColor}</code>
+              </label>
+            </div>
+          )}
+        </div>
+
+        {/* 6. 전화번호 · 7. 운영시간 · 8. 휴무일 */}
+        <label className={styles.wide}>
+          <span>전화번호</span>
+          <input type="tel" value={draft.phone} onChange={(e) => set('phone', e.target.value)} maxLength={60} placeholder="예: 051-000-0000" />
+        </label>
+        <label>
+          <span>운영시간</span>
+          <input value={draft.hours} onChange={(e) => set('hours', e.target.value)} maxLength={120} placeholder="예: 11:00 ~ 21:00" />
+        </label>
+        <label>
+          <span>휴무일</span>
+          <input value={draft.closedDays} onChange={(e) => set('closedDays', e.target.value)} maxLength={120} placeholder="예: 매주 월요일" />
+        </label>
+
+        {/* 9. URL · 포스터 (여러 개 추가 가능) */}
+        <div className={`${styles.wide} ${styles.linksField}`}>
+          <div className={styles.labelHead}>
+            <span className={styles.placeLabel}>URL <span className={styles.req}>(여러 개 추가 가능 · 포스터 이미지 바로 표시)</span></span>
+            <button
+              type="button"
+              className={styles.linkBtn}
+              onClick={() => set('links', [...draft.links, { url: '', label: '', poster: false }])}
+            >
+              + URL 추가
+            </button>
+          </div>
+          {draft.links.map((link, idx) => {
+            const safe = safeUrl(link.url);
+            const showPreview = !!safe && isPosterLink(link);
+            return (
+              <div key={idx} className={styles.urlItem}>
+                <div className={styles.urlRow}>
+                  <input
+                    type="url"
+                    value={link.url}
+                    placeholder="https://… (포스터 이미지 또는 웹사이트 URL)"
+                    maxLength={1000}
+                    onChange={(e) => {
+                      const next = draft.links.slice();
+                      next[idx] = { ...link, url: e.target.value };
+                      set('links', next);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    title="URL 삭제"
+                    aria-label="URL 삭제"
+                    onClick={() => set('links', draft.links.filter((_, i) => i !== idx))}
+                  >
+                    <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-x" /></svg>
+                  </button>
+                </div>
+                <div className={styles.urlMetaRow}>
+                  <input
+                    value={link.label ?? ''}
+                    placeholder="표시 이름 (선택)"
+                    maxLength={120}
+                    onChange={(e) => {
+                      const next = draft.links.slice();
+                      next[idx] = { ...link, label: e.target.value };
+                      set('links', next);
+                    }}
+                  />
+                  <label className={styles.check}>
+                    <input
+                      type="checkbox"
+                      checked={!!link.poster}
+                      onChange={(e) => {
+                        const next = draft.links.slice();
+                        next[idx] = { ...link, poster: e.target.checked };
+                        set('links', next);
+                      }}
+                    />
+                    포스터(이미지)
+                  </label>
+                </div>
+                {showPreview && (
+                  <img src={safe} alt={link.label || '포스터 미리보기'} className={styles.urlPreviewImg} referrerPolicy="no-referrer" />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 10. 메모 (추천여부 · 대표 메뉴 · 메뉴 설명 등 자유 입력 유도) */}
+        <label className={styles.wide}>
+          <span>메모</span>
+          <textarea
+            rows={3}
+            value={draft.memo}
+            onChange={(e) => set('memo', e.target.value)}
+            maxLength={1000}
+            placeholder="추천 여부, 대표 메뉴, 메뉴 설명, 입장권 등 자유롭게 적어 주세요"
+          />
+        </label>
       </div>
     </form>
   );

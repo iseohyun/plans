@@ -82,6 +82,7 @@ export function planToByos(
         sigunguCode: e.sigunguCode,
         country: e.country,
         meal: e.meal,
+        category: e.category,
         branch: e.branch,
         memo: e.memo,
       }) as Partial<ByosEntry>),
@@ -149,6 +150,15 @@ export function planToByos(
         })),
         ...(alt.details && Object.keys(alt.details).length > 0 ? { details: { ...alt.details } } : {}),
       }));
+    }
+    if (e.links?.length) {
+      out.links = e.links
+        .filter((l) => l && typeof l.url === 'string' && l.url.trim())
+        .map((l) => ({
+          url: l.url.trim(),
+          ...(l.label?.trim() ? { label: l.label.trim() } : {}),
+          ...(l.poster ? { poster: true } : {}),
+        }));
     }
     return out;
   });
@@ -270,6 +280,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           sigunguCode: e.sigunguCode,
           country: e.country,
           meal: e.meal,
+          category: e.category,
           branch: e.branch,
           memo: e.memo,
         }) as Partial<PlanEntry>),
@@ -337,6 +348,16 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           alts.push(alt);
         });
         if (alts.length) entry.alternatives = alts;
+      }
+      if (Array.isArray(e.links) && e.links.length > 0) {
+        const links = e.links
+          .filter((l) => l && typeof l.url === 'string' && l.url.trim())
+          .map((l) => ({
+            url: l.url.trim(),
+            ...(typeof l.label === 'string' && l.label.trim() ? { label: l.label.trim() } : {}),
+            ...(l.poster === true ? { poster: true } : {}),
+          }));
+        if (links.length) entry.links = links;
       }
       return entry;
     })

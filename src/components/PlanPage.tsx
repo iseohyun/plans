@@ -9,14 +9,16 @@ import { MoveSheet } from './MoveSheet';
 import { MoveDetailSheet } from './MoveDetailSheet';
 import { EntryDetailSheet } from './EntryDetailSheet';
 import { ScenarioSheet } from './ScenarioSheet';
+import { TransportPopover } from './TransportPopover';
+import type { RouteEndpoint } from '../services/transitRecommend';
 import type { GeoResult } from '../services/geocode';
-import { MEAL_LABEL, abroadOf, hasPoint, mapEntriesOf, mealAt, planAltLabel, type ActualTrack, type ActualVisit, type EntryDetails, type Plan, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
+import { abroadOf, hasPoint, mapEntriesOf, planAltLabel, type ActualTrack, type ActualVisit, type EntryDetails, type EntryLink, type Plan, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
 import { JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
 import { prefetchWants, type PrefetchState } from '../services/mapPrefetch';
 import { isJapanRegion } from '../constants/regions';
 import { PrefetchNow } from './MapPrefetch';
 import { MapFullscreenHost, useMapFullscreen } from './mapFullscreen';
-import { EntryForm, draftFrom, emptyDraft, entryInputFrom, resolveRegion, type Draft } from './EntryForm';
+import { EntryForm, detailsFromDraft, emptyDraft, entryInputFrom, resolveRegion, type Draft } from './EntryForm';
 import { MERGE_MARK, SPLIT_MARK, inSplitAt } from './branches';
 import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
@@ -49,7 +51,7 @@ function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]
     .filter(({ s }) => hasPoint(s.root) && onRegionMap(s.root))
     .map(({ s, n }) => {
       const e = s.root;
-      const where = (e.place || e.name).trim();
+      const where = e.name.trim();
       const firstMove = s.members.find((m) => m.move)?.move;
       const lastMoveAfter = [...s.members].reverse().find((m) => m.moveAfter)?.moveAfter;
       return {
@@ -58,7 +60,7 @@ function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]
         lat: e.lat!,
         lng: e.lng!,
         label: where.length > 12 ? `${where.slice(0, 12)}…` : where,
-        title: `${entryTitle(e)} · ${s.members.map((m) => `${dayLabel(m.date)}${m.time ? ` ${m.time}` : ''}`).join(', ')}`,
+        title: `${where} · ${s.members.map((m) => `${dayLabel(m.date)}${m.time ? ` ${m.time}` : ''}`).join(', ')}`,
         date: e.date,
         regionCode: e.regionCode,
         on: stopInFocus(s, focus),
@@ -101,17 +103,8 @@ function legsOf(entries: PlanEntry[], match: ActualMatch | null, actual: ActualT
   return out;
 }
 
-/** 하루를 ms로 */
-const DAY_MS = 86_400_000;
 /** 지도 위 글이 바뀌는 빠르기(ms) */
 const STEP_MS = 2200;
-
-/** 지도 위 줄의 기본 글: 「12/11(금) ~ 12/15(화) [5일]」 */
-function rangeText(first?: string, last?: string) {
-  if (!first || !last) return '일정 없음';
-  const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1;
-  return `${dayLabel(first)}${last !== first ? ` ~ ${dayLabel(last)}` : ''} [${days}일]`;
-}
 
 interface Props {
   uid: string;
@@ -419,8 +412,10 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     });
   /** 실제 보기: 실제 동선이 있는 플랜에서 레일의 「실제」를 골랐을 때 */
   const actualView = view === 'actual' && !!plan.actual && !!actualMatch;
-  /** 상세 정보(JSON) 서랍 대상 (altIndex가 있으면 Plan B/C/D 후보 상세) */
-  const [detailTarget, setDetailTarget] = useState<{ entryId: string; altIndex?: number; fromScenario?: boolean } | null>(null);
+  /** 상세 정보(JSON) · 통합 편집 서랍 대상 (altIndex가 있으면 Plan B/C/D 후보 상세) */
+  const [detailTarget, setDetailTarget] = useState<{ entryId: string; altIndex?: number; fromScenario?: boolean; initialEdit?: boolean } | null>(null);
+  /** 상세 서랍 헤더 ↑/↓ 교통편 버튼으로 열리는 교통편 선택 · 추천 말풍선 */
+  const [trPop, setTrPop] = useState<{ entryId: string; anchorEl: HTMLElement; dir: 'from' | 'to' } | null>(null);
   /** 시나리오 검토(Plan B/C/D) 서랍 대상 일정 id */
   const [scenarioEntryId, setScenarioEntryId] = useState<string | null>(null);
   /** 지도 시나리오 검토 프리뷰: altIndex === -1이면 Plan A, 0 이상이면 alternatives[altIndex] */
@@ -472,7 +467,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     entryId: string,
     altIndex: number | undefined,
     details: EntryDetails,
-    patch?: { place?: string; address?: string; memo?: string },
+    patch?: { place?: string; address?: string; memo?: string; category?: string; links?: EntryLink[] },
   ) => {
     const target = plan.entries.find((x) => x.id === entryId);
     if (!target) return;
@@ -482,6 +477,8 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
         ...(patch?.place !== undefined ? { place: patch.place } : {}),
         ...(patch?.address !== undefined ? { address: patch.address } : {}),
         ...(patch?.memo !== undefined ? { memo: patch.memo } : {}),
+        ...(patch && 'category' in patch ? { category: patch.category } : {}),
+        ...(patch && 'links' in patch ? { links: patch.links } : {}),
       });
       showToast('상세 정보를 저장했습니다');
       return;
@@ -686,7 +683,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   }, [editMode]);
 
   const first = plan.entries[0]?.date;
-  const last = plan.entries[plan.entries.length - 1]?.date;
 
   const saveTitle = async () => {
     const t = title.trim();
@@ -823,29 +819,38 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     if (e.transport) return openTransport(e.id, transportDraftFrom(e));
     setStayForm(null);
     setTrForm(null);
-    setEditingId(e.id);
-    setFormReveal((n) => n + 1);
-    setDraft(draftFrom(e));
-    setError(null);
-    setFormOpen(true);
-    revealStreetMap();
-    if (hasPoint(e)) setFocusKey((k) => k + 1);
+    setFormOpen(false);
+    setEditingId(null);
+    setDetailTarget({ entryId: e.id, initialEdit: true });
   };
 
-  const submit = async () => {
+  /** 상세 서랍(EntryDetailSheet)에서 Plan A 전체 일정 저장 */
+  const saveEntryFromSheet = async (entryId: string, nextDraft: Draft, nextDetails?: EntryDetails) => {
+    const input = entryInputFrom(nextDraft, await resolveRegion(nextDraft));
+    const inSplit = inSplitAt(plan.entries, nextDraft.date, nextDraft.time, entryId);
+    if (!inSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
+    input.details = nextDetails && Object.keys(nextDetails).length ? nextDetails : undefined;
+    await saveEntry(uid, plan.id, input, entryId);
+    showToast('일정을 저장했습니다');
+  };
+
+  const submit = async (draftOverride?: Draft) => {
+    const cur = draftOverride ?? draft;
     setError(null);
-    if (!draft.date) return setError('날짜를 골라 주세요.');
-    if (!draft.name.trim()) return setError('이름을 적어 주세요.');
-    if (draft.end && !draft.time) return setError('끝 시각을 넣으려면 시작 시각도 적어 주세요.');
+    if (!cur.date) return setError('날짜를 골라 주세요.');
+    if (!cur.name.trim()) return setError('이름을 적어 주세요.');
+    if (cur.end && !cur.time) return setError('끝 시각을 넣으려면 시작 시각도 적어 주세요.');
     setBusy(true);
     try {
-      const input = entryInputFrom(draft, await resolveRegion(draft));
+      const input = entryInputFrom(cur, await resolveRegion(cur));
+      const det = detailsFromDraft(cur);
+      if (det) input.details = det;
       // 나뉜 구간 밖으로 옮겼거나 분리 · 합체 표시 일정이면 갈래는 지운다
       if (!draftSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
       await saveEntry(uid, plan.id, input, editingId ?? undefined);
       // 고친 뒤에는 상자를 닫고, 새로 넣은 뒤에는 같은 날짜로 다음 일정을 받는다.
       if (editingId) closeForm();
-      else setDraft(emptyDraft(draft.date));
+      else setDraft(emptyDraft(cur.date));
     } catch (err) {
       console.error('[plans] 일정 저장 실패', err);
       setError(`저장하지 못했습니다: ${describeError(err)}`);
@@ -854,16 +859,21 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     }
   };
 
-  const remove = async (e: PlanEntry) => {
-    if (!confirm(`「${e.name}」 일정을 지울까요?`)) return;
+  const removeEntryDirect = async (e: PlanEntry) => {
     try {
       await removeEntry(uid, plan.id, e.id);
       if (editingId === e.id) closeForm();
       if (trForm?.id === e.id) setTrForm(null);
+      if (detailTarget?.entryId === e.id) setDetailTarget(null);
     } catch (err) {
       console.error('[plans] 일정 지우기 실패', err);
       setError(`지우지 못했습니다: ${describeError(err)}`);
     }
+  };
+
+  const remove = async (e: PlanEntry) => {
+    if (!confirm(`「${e.name}」 일정을 지울까요?`)) return;
+    await removeEntryDirect(e);
   };
 
   /** 읽기 모드: 숙박 예약을 아래 서랍으로 */
@@ -1044,35 +1054,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       setError(`교통편을 저장하지 못했습니다: ${describeError(err)}`);
     }
   };
-  /** 연필 → 아이콘: 줄 앞 끼니 그림 */
-  const setMeal = async (e: PlanEntry, meal: PlanEntry['meal'] | null) => {
-    try {
-      await patchEntry(uid, plan.id, e.id, { meal: meal ?? undefined });
-    } catch (err) {
-      console.error('[plans] 아이콘 저장 실패', err);
-      alert(`아이콘을 바꾸지 못했습니다: ${describeError(err)}`);
-    }
-  };
-
-  const addMealAfter = (after: PlanEntry) => {
-    setStayForm(null);
-    setTrForm(null);
-    setEditingId(null);
-    setSelected(null);
-    let time = '';
-    if (after.time) {
-      const [h, m] = after.time.split(':').map(Number);
-      // 23시 넘은 일정 뒤면 그날 마지막 시각(23:59)
-      time = h + 1 > 23 ? '23:59' : `${String(h + 1).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-    }
-    const meal = mealAt(time || undefined);
-    setDraft({ ...emptyDraft(after.date), time, meal, name: MEAL_LABEL[meal] });
-    setError(null);
-    setFormOpen(true);
-    setFormReveal((n) => n + 1);
-    revealStreetMap();
-  };
-
   /** 교통편 상자 열기(일정 · 숙박 상자는 닫는다) */
   const openTransport = (id: string | null, draft: TransportDraft) => {
     if (formOpen) closeForm();
@@ -1208,11 +1189,21 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-chevl" /></svg>
           </button>
           <div className="cg-map-tb-main">
-            <PrismText
-              stepMs={STEP_MS}
-              text={playStop ? `${dayLabel(playStop.root.date)}${playStop.root.time ? ` ${playStop.root.time}` : ''} ${playStop.root.name}` : rangeText(first, last)}
-              label={playStop ? '고른 일정' : '일정 기간'}
-            />
+            {(() => {
+              const curEntry =
+                playStop?.root ??
+                (selected?.kind === 'entry' ? plan.entries.find((x) => x.id === selected.id) : undefined);
+              const barText = curEntry
+                ? `${dayLabel(curEntry.date)}${curEntry.time ? ` ${curEntry.time}` : ''} ${curEntry.name}`
+                : plan.title;
+              return (
+                <PrismText
+                  stepMs={STEP_MS}
+                  text={barText}
+                  label={curEntry ? '고른 일정' : '현재 일정 제목'}
+                />
+              );
+            })()}
           </div>
           <button
             type="button"
@@ -1350,7 +1341,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     );
   };
 
-  // 일정 · 교통편 상자. 있는 것을 고칠 때는 타임라인에서 그 줄 바로 아래에, 새로 넣을 때는 타임라인 아래에
+  // 새 일정 · 교통편 상자 (기존 일반 일정 편집은 EntryDetailSheet 서랍에서 수행)
   const editingEntry = editingId ? plan.entries.find((x) => x.id === editingId) : undefined;
   const editingTransport = trForm?.id ? plan.entries.find((x) => x.id === trForm.id) : undefined;
   const draftSplit = inSplitAt(plan.entries, draft.date, draft.time, editingId);
@@ -1388,31 +1379,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       />
     </div>
   ) : null;
-  const inlineEditor =
-    formOpen && editingId ? { id: editingId, node: entryFormBox } : trForm?.id ? { id: trForm.id, node: transportFormBox } : null;
-
-  /*
-   * 줄 아래에 펼친 상자(수백 px)를 닫으면(저장 · 지우기 · 그만 고치기) 타임라인이 그만큼 줄어,
-   * 화면이 그 자리에 머문 채 아래의 지도가 화면을 가득 채운다. 닫으면 고치던 줄(지웠으면 이웃 줄)로 돌아간다.
-   */
-  const inlineId = inlineEditor?.id ?? null;
-  const lastInline = useRef<{ id: string; near?: string } | null>(null);
-  useEffect(() => {
-    if (inlineId) {
-      const i = plan.entries.findIndex((x) => x.id === inlineId);
-      lastInline.current = { id: inlineId, near: (plan.entries[i - 1] ?? plan.entries[i + 1])?.id };
-      return;
-    }
-    const last = lastInline.current;
-    lastInline.current = null;
-    if (!last) return;
-    requestAnimationFrame(() => {
-      const row = (id?: string) => (id ? document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"]`) : null);
-      (row(last.id) ?? row(last.near))?.scrollIntoView({ block: 'center' });
-    });
-    // plan.entries는 열린 동안의 이웃을 적어 두는 데만 쓴다
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inlineId]);
 
   // 상자가 모두 닫히면 위치 고르기로 바꿨던 지도 보기를 되돌린다
   const anyForm = formOpen || !!trForm;
@@ -1518,7 +1484,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           entries={timelineEntries}
           focus={focus}
           selected={selected}
-          editingId={editingId ?? trForm?.id ?? null}
+          editingId={detailTarget?.initialEdit ? detailTarget.entryId : trForm?.id ?? null}
           onHover={setHover}
           onSelect={setSelected}
           onEdit={startEdit}
@@ -1529,15 +1495,9 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           onEditStay={(st) => (editMode ? openStay(st.id, stayDraftFrom(st)) : viewStay(st))}
           editable={editMode}
           onOpenTransport={(e) => setTrViewId(e.id)}
-          onAddMeal={readOnly ? undefined : addMealAfter}
-          onSetMeal={readOnly ? undefined : setMeal}
-          onEditMove={readOnly ? undefined : openMove}
-          onSaveQuickMove={readOnly ? undefined : saveQuickMove}
-          onPreviewQuickMove={readOnly ? undefined : previewQuickMove}
           onSelectMove={selectMoveOnMap}
           focusedMoveKey={focusedMoveRef ? `${focusedMoveRef.entryId}:${focusedMoveRef.after ? 'after' : 'before'}` : null}
           onOpenMoveDetail={openMoveDetail}
-          inline={inlineEditor}
           actual={actualView ? actualMatch : null}
           actualTrack={actualView ? plan.actual ?? null : null}
           onVisitLabel={actualView && !readOnly ? setVisitLabel : undefined}
@@ -1546,29 +1506,28 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           onOpenDetails={(e) => setDetailTarget({ entryId: e.id })}
           onOpenScenarios={(e) => setScenarioEntryId(e.id)}
         />
+        {formOpen && !editingId && entryFormBox}
+        {stayForm && (
+          <div ref={formRef} className={styles.formWrap}>
+            <StayForm
+              key={stayForm.id ?? 'new'}
+              draft={stayForm.draft}
+              onChange={(d) => setStayForm((f) => (f ? { ...f, draft: d } : f))}
+              editing={stayForm.id !== null}
+              busy={stayBusy}
+              error={stayError}
+              onSubmit={submitStay}
+              onRemove={() => {
+                const st = plan.stays.find((x) => x.id === stayForm.id);
+                if (st) void deleteStay(st);
+              }}
+              onClose={() => setStayForm(null)}
+              allPlans={allPlans}
+            />
+          </div>
+        )}
+        {trForm && transportFormBox}
       </section>
-
-      {formOpen && !editingId && entryFormBox}
-      {stayForm && (
-        <div ref={formRef} className={styles.formWrap}>
-          <StayForm
-            key={stayForm.id ?? 'new'}
-            draft={stayForm.draft}
-            onChange={(d) => setStayForm((f) => (f ? { ...f, draft: d } : f))}
-            editing={stayForm.id !== null}
-            busy={stayBusy}
-            error={stayError}
-            onSubmit={submitStay}
-            onRemove={() => {
-              const st = plan.stays.find((x) => x.id === stayForm.id);
-              if (st) void deleteStay(st);
-            }}
-            onClose={() => setStayForm(null)}
-            allPlans={allPlans}
-          />
-        </div>
-      )}
-      {trForm && !trForm.id && transportFormBox}
       {stayView && (
         <StayView
           stay={stayView}
@@ -1614,14 +1573,42 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             : (de.alternatives?.length ?? 0) > 0
               ? 'Plan A'
               : undefined;
+        const deIdx = plan.entries.findIndex((x) => x.id === de.id);
+        const hasMove = (m: PlanEntry['move']) => !!(m && (m.min != null || m.by));
+        const prevE = deIdx > 0 ? plan.entries[deIdx - 1] : undefined;
+        const nextE = deIdx >= 0 ? plan.entries[deIdx + 1] : undefined;
+        const hasUpperTransit = hasMove(de.move) || !!prevE?.transport;
+        const hasLowerTransit =
+          (!!nextE && nextE.date === de.date && hasMove(nextE.move)) ||
+          hasMove(de.moveAfter) ||
+          !!nextE?.transport;
         return (
           <EntryDetailSheet
             entry={de}
             altIndex={altIdx}
             badgeLabel={badgeLabel}
             overseas={de.scope ? de.scope === 'overseas' : !!abroad}
+            abroad={abroad}
+            split={inSplitAt(plan.entries, de.date, de.time ?? '', de.id)}
             readOnly={readOnly}
+            initialEdit={detailTarget.initialEdit}
+            hasUpperTransit={hasUpperTransit}
+            hasLowerTransit={hasLowerTransit}
             onClose={() => setDetailTarget(null)}
+            onSaveEntry={readOnly || altIdx !== undefined ? undefined : (d, det) => saveEntryFromSheet(de.id, d, det)}
+            onDeleteEntry={readOnly || altIdx !== undefined ? undefined : () => removeEntryDirect(de)}
+            onQuickTransit={
+              readOnly || altIdx !== undefined
+                ? undefined
+                : (dir) => {
+                    const anchor =
+                      document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(de.id)}"]`) ??
+                      document.body;
+                    setDetailTarget(null);
+                    setSelected({ kind: 'entry', id: de.id });
+                    setTrPop({ entryId: de.id, anchorEl: anchor, dir });
+                  }
+            }
             onSaveDetails={readOnly ? undefined : (d, p) => saveEntryDetails(de.id, altIdx, d, p)}
             onPromoteToMain={readOnly || altIdx === undefined ? undefined : () => promoteAlternative(de.id, altIdx)}
             onDeleteAlt={
@@ -1642,6 +1629,37 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
                   }
                 : undefined
             }
+          />
+        );
+      })()}
+      {trPop && !readOnly && (() => {
+        const idx = plan.entries.findIndex((x) => x.id === trPop.entryId);
+        if (idx < 0) return null;
+        const target = plan.entries[idx];
+        const toEp = (x: PlanEntry | undefined): RouteEndpoint | null =>
+          x ? { name: x.place?.trim() || x.name.trim(), lat: x.lat, lng: x.lng, time: x.time } : null;
+        const stayOn = (date: string) => plan.stays.find((s) => s.checkIn <= date && date < s.checkOut);
+        const prevEp = toEp(plan.entries[idx - 1]);
+        const nextEntry = plan.entries[idx + 1];
+        const nextEp: RouteEndpoint | null = nextEntry
+          ? toEp(nextEntry)
+          : (() => {
+              const st = stayOn(target.date);
+              return st ? { name: st.name } : null;
+            })();
+        return (
+          <TransportPopover
+            anchorEl={trPop.anchorEl}
+            entry={target}
+            prevEndpoint={prevEp}
+            nextEndpoint={nextEp}
+            initialDir={trPop.dir}
+            onSave={(dir, move) => saveQuickMove(target, dir, move)}
+            onPreviewMove={(dir, move) => previewQuickMove(target, dir, move)}
+            onClose={() => {
+              previewQuickMove(target, 'to', null);
+              setTrPop(null);
+            }}
           />
         );
       })()}

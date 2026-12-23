@@ -37,7 +37,7 @@ export function PrismText({ text, label, stepMs }: { text: string; label?: strin
             style={{ transform: `rotateX(${-k * 120}deg) translateZ(${DEPTH}px)` }}
             aria-hidden={k !== state.turn % 3}
           >
-            {t}
+            <span className={styles.faceText} title={t}>{t}</span>
           </div>
         ))}
       </div>

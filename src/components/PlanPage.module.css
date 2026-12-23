@@ -177,3 +177,73 @@
   background: transparent; color: var(--muted); font: inherit; font-size: 0.76rem; cursor: pointer;
 }
 .scenarioExit:hover { background: var(--active); color: var(--fg); }
+
+/* 일정 편집 헤더 액션(적용 · 취소 · 삭제 — X 버튼 대체) 및 분류+색상 pair 선택 */
+.headActRow { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
+.headBtn { padding: 5px 11px; font-size: 0.82rem; }
+.dangerBtn {
+  border: 1px solid var(--danger); border-radius: var(--r-md); background: transparent;
+  color: var(--danger); font: inherit; font-weight: 700; cursor: pointer;
+}
+.dangerBtn:hover:not(:disabled) { background: var(--danger); color: var(--on-danger); }
+.dangerBtn:disabled { opacity: 0.45; cursor: default; }
+
+.catField { display: grid; gap: 6px; }
+.catPickRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.catChips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.catChipBtn {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 12px; border-radius: var(--r-pill);
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  font: inherit; font-size: 0.84rem; font-weight: 500; line-height: 1.3; cursor: pointer;
+  transition: background var(--t-fast) ease, border-color var(--t-fast) ease, color var(--t-fast) ease;
+}
+.catChipBtn:hover { background: var(--active); }
+.catChipBtnOn {
+  background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700;
+}
+.catChipBtnOn:hover { background: var(--fg); color: var(--bg); opacity: 0.92; }
+.catChipDot {
+  display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill);
+  flex: none;
+}
+.catColorBtn {
+  flex: none; margin-left: auto; width: 32px; height: 32px; padding: 3px;
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface);
+  display: inline-grid; place-items: center; cursor: pointer;
+}
+.catColorBtn:hover:not(:disabled) { border-color: var(--fg); }
+.catColorBtn:disabled { opacity: 0.35; cursor: default; }
+.catColorSwatch { width: 22px; height: 22px; border-radius: var(--r-pill); display: block; border: 1px solid rgba(0, 0, 0, 0.14); }
+.catCustomRow { display: flex; align-items: center; gap: 6px; }
+.catCustomRow input {
+  flex: 1; min-width: 0; padding: 6px 9px; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 0.88rem;
+}
+.catPaletteBox {
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); display: grid; gap: 8px; max-width: 360px;
+}
+.catPaletteGrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.catPalCell {
+  width: 100%; aspect-ratio: 1; border-radius: var(--r-sm); border: 1px solid rgba(0, 0, 0, 0.12); cursor: pointer;
+}
+.catPalOn { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+.catCustomColor { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--muted); }
+.catCustomColor input[type=color] { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; cursor: pointer; }
+.addrSubLinks { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+
+/* 일정 URL · 포스터 여러 개 입력 */
+.linksField { display: grid; gap: 6px; }
+.urlItem { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken); }
+.urlRow { display: flex; align-items: center; gap: 4px; }
+.urlRow input {
+  flex: 1; min-width: 0; padding: 6px 8px; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 0.86rem;
+}
+.urlMetaRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.urlMetaRow > input {
+  flex: 1 1 140px; min-width: 0; padding: 5px 8px; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 0.82rem;
+}
+.urlPreviewImg { max-width: 100%; max-height: 180px; border-radius: var(--r-sm); border: 1px solid var(--line); object-fit: contain; background: var(--surface); }

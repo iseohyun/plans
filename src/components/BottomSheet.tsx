@@ -105,6 +105,9 @@ export function BottomSheet({ labelledBy, head, children, detail, onClose, reset
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
+        onWheel={(e) => {
+          if (!open && canGrow && e.deltaY > 12) setFull(true);
+        }}
       >
         <button
           type="button"

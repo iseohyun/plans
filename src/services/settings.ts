@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react';
 import { CUSTOM_VARS, HEX_RE, SKY, deriveTheme, fitSea, type CustomTheme, type SeaContext } from './themeColors';
+import { DEFAULT_CATEGORIES, type PlanCategory } from './categories';
+export type { PlanCategory };
 /*
  * 설정 기억. 읽기·쓰기에 실패해도 기본값으로 동작하고 경고만 남긴다.
  */
@@ -109,6 +111,8 @@ export interface Settings {
   yearShowMonthUnit: boolean;
   /** 잔디(1년 보기): 공휴일 표시 */
   yearShowHoliday: boolean;
+  /** 일정 카테고리 목록(기본: 관광 · 식사 · 업무 · 활동 + 사용자 추가/편집, BYOS 동기화) */
+  categories: PlanCategory[];
 }
 
 /** 지도 배치 모드: auto(모바일·반쪽 세로, 전체 2단) · vertical(세로) · split(2단, 모바일은 세로 고정) */
@@ -218,6 +222,7 @@ export const DEFAULTS: Settings = {
   yearShowWeekday: true,
   yearShowMonthUnit: true,
   yearShowHoliday: true,
+  categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
 };
 const clamp = (v: unknown, lo: number, hi: number, d: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
@@ -248,6 +253,19 @@ function readTextScale(raw: Record<string, unknown>): number {
   if (raw.textSize === 'small') return 0.9;
   if (raw.textSize === 'large') return 1.1;
   return DEFAULTS.textScale;
+}
+
+function readCategories(v: unknown): PlanCategory[] {
+  if (!Array.isArray(v) || v.length === 0) return DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  const out: PlanCategory[] = [];
+  for (const raw of v) {
+    if (!raw || typeof raw !== 'object') continue;
+    const c = raw as Partial<PlanCategory>;
+    if (typeof c.id === 'string' && c.id.trim() && typeof c.name === 'string' && c.name.trim() && typeof c.color === 'string' && HEX_RE.test(c.color)) {
+      out.push({ id: c.id.trim(), name: c.name.trim(), color: c.color.toUpperCase() });
+    }
+  }
+  return out.length ? out : DEFAULT_CATEGORIES.map((c) => ({ ...c }));
 }
 
 export function loadSettings(): Settings {
@@ -292,6 +310,7 @@ export function loadSettings(): Settings {
       yearShowWeekday: typeof raw.yearShowWeekday === 'boolean' ? raw.yearShowWeekday : DEFAULTS.yearShowWeekday,
       yearShowMonthUnit: typeof raw.yearShowMonthUnit === 'boolean' ? raw.yearShowMonthUnit : DEFAULTS.yearShowMonthUnit,
       yearShowHoliday: typeof raw.yearShowHoliday === 'boolean' ? raw.yearShowHoliday : DEFAULTS.yearShowHoliday,
+      categories: readCategories(raw.categories),
     };
   } catch (err) {
     console.warn('[plans] 설정 읽기 실패, 기본값을 씁니다', err);

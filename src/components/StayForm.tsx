@@ -5,6 +5,8 @@ import { Icon } from './Icon';
 import { CURRENCIES, nightsOf, type Plan, type Stay, type StayInput, type StayPayment } from '../types/plan';
 import { onByosFavoritesSynced } from '../services/byosSettings';
 import { collectStayPresets, loadFavoriteStays, matchesStayQuery, toggleFavoriteStay } from '../services/stayHistory';
+import { openKoreanAddressSearch, searchGlobalAddress, type GlobalAddressResult, type KoreanAddressPick } from '../services/addressSearch';
+import { GEOCODER_CREDIT } from '../services/geocode';
 import { dayLabel } from './planFocus';
 import page from './Page.module.css';
 import { AssetImg } from './AssetImg';
@@ -125,7 +127,62 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
   useEffect(() => onByosFavoritesSynced(setFavs), []);
   const [dropOpen, setDropOpen] = useState(false);
   const [hiIdx, setHiIdx] = useState(0);
+  const [addrBusy, setAddrBusy] = useState(false);
+  const [addrErr, setAddrErr] = useState<string | null>(null);
+  const [pickedAddr, setPickedAddr] = useState<KoreanAddressPick | null>(null);
+  const [globalResults, setGlobalResults] = useState<GlobalAddressResult[]>([]);
   const nameBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const onSearchKoreanAddr = async () => {
+    if (addrBusy) return;
+    setAddrBusy(true);
+    setAddrErr(null);
+    setGlobalResults([]);
+    try {
+      const picked = await openKoreanAddressSearch(draft.address || draft.name);
+      if (!picked || !alive.current) return;
+      setPickedAddr(picked);
+      onChange({
+        ...draftRef.current,
+        name: draftRef.current.name.trim() ? draftRef.current.name : picked.buildingName ?? '',
+        address: picked.address,
+        addressEn: picked.addressEn || draftRef.current.addressEn,
+      });
+    } catch (err) {
+      if (alive.current) setAddrErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (alive.current) setAddrBusy(false);
+    }
+  };
+
+  const onSwitchAddrType = (type: 'R' | 'J') => {
+    if (!pickedAddr) return;
+    const address = type === 'R' ? pickedAddr.roadAddress || pickedAddr.jibunAddress : pickedAddr.jibunAddress || pickedAddr.roadAddress;
+    const addressEn =
+      type === 'R'
+        ? pickedAddr.roadAddressEnglish || pickedAddr.jibunAddressEnglish
+        : pickedAddr.jibunAddressEnglish || pickedAddr.roadAddressEnglish;
+    setPickedAddr({ ...pickedAddr, selectedType: type, address, addressEn });
+    onChange({ ...draft, address, addressEn: addressEn || draft.addressEn });
+  };
+
+  const onSearchGlobalAddr = async () => {
+    const q = (draft.address || draft.name).trim();
+    if (!q || addrBusy) return;
+    setAddrBusy(true);
+    setAddrErr(null);
+    setPickedAddr(null);
+    try {
+      const list = await searchGlobalAddress(q);
+      if (!alive.current) return;
+      setGlobalResults(list);
+      if (!list.length) setAddrErr('해외 주소 검색 결과가 없습니다.');
+    } catch (err) {
+      if (alive.current) setAddrErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (alive.current) setAddrBusy(false);
+    }
+  };
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const alive = useRef(true);
@@ -326,13 +383,84 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
             </ul>
           )}
         </div>
+        <div className={`${styles.wide} ${s.addrField}`}>
+          <label>
+            <span>주소</span>
+            <div className={s.addrRow}>
+              <input
+                className={s.nameInput}
+                value={draft.address}
+                onChange={(e) => set('address', e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void onSearchKoreanAddr();
+                  }
+                }}
+                maxLength={200}
+                placeholder="주소 입력 또는 「주소 검색」으로 도로명 · 지번 선택"
+              />
+              <button type="button" className={s.addrBtn} onClick={() => void onSearchKoreanAddr()} disabled={addrBusy}>
+                {addrBusy ? '검색…' : '주소 검색'}
+              </button>
+            </div>
+          </label>
+          <div className={s.addrSubLinks}>
+            <button
+              type="button"
+              className={s.addrLinkBtn}
+              title="해외 숙소 영문 주소 검색 (Nominatim)"
+              onClick={() => void onSearchGlobalAddr()}
+              disabled={addrBusy}
+            >
+              해외 주소 검색
+            </button>
+          </div>
+          {pickedAddr && pickedAddr.roadAddress && pickedAddr.jibunAddress && (
+            <div className={s.addrTypeRow} role="radiogroup" aria-label="주소 형식 선택">
+              <button
+                type="button"
+                className={`${s.addrChip} ${pickedAddr.selectedType === 'R' ? s.addrChipOn : ''}`}
+                aria-pressed={pickedAddr.selectedType === 'R'}
+                onClick={() => onSwitchAddrType('R')}
+              >
+                도로명
+              </button>
+              <button
+                type="button"
+                className={`${s.addrChip} ${pickedAddr.selectedType === 'J' ? s.addrChipOn : ''}`}
+                aria-pressed={pickedAddr.selectedType === 'J'}
+                onClick={() => onSwitchAddrType('J')}
+              >
+                지번
+              </button>
+              <span className={s.addrHint}>선택한 형식에 맞춰 영문 주소가 자동 입력됩니다</span>
+            </div>
+          )}
+          {addrErr && <span className={s.addrErr}>{addrErr}</span>}
+          {globalResults.length > 0 && (
+            <ul className={s.addrResults}>
+              {globalResults.map((r, i) => (
+                <li key={i}>
+                  <button
+                    type="button"
+                    className={s.addrResultBtn}
+                    onClick={() => {
+                      onChange({ ...draft, address: r.address, addressEn: r.addressEn });
+                      setGlobalResults([]);
+                    }}
+                  >
+                    {r.address}
+                  </button>
+                </li>
+              ))}
+              <li className={s.addrCredit}>{GEOCODER_CREDIT.text}</li>
+            </ul>
+          )}
+        </div>
         <label className={styles.wide}>
-          주소
-          <input value={draft.address} onChange={(e) => set('address', e.target.value)} maxLength={200} />
-        </label>
-        <label className={styles.wide}>
-          <span>영문 주소 <span className={styles.req}>(선택)</span></span>
-          <input value={draft.addressEn} onChange={(e) => set('addressEn', e.target.value)} maxLength={200} lang="en" />
+          <span>영문 주소 <span className={styles.req}>(자동 입력 · 수정 가능)</span></span>
+          <input value={draft.addressEn} onChange={(e) => set('addressEn', e.target.value)} maxLength={240} lang="en" />
         </label>
 
         <h4 className={styles.group}>예약일 {nights > 0 && <span className={styles.req}>· {nights}박</span>}</h4>

@@ -23,6 +23,8 @@ interface Props {
   prevEndpoint: RouteEndpoint | null;
   /** 다음 일정 또는 그날 숙소(「<장소>에서...」 방향의 도착지) */
   nextEndpoint: RouteEndpoint | null;
+  /** 방향이 이미 결정된 경우(↑ 교통편='to', ↓ 교통편='from'): 2단계(방향 선택)를 생략하고 수단 선택 직후 바로 추천을 조회한다 */
+  initialDir?: 'from' | 'to';
   onSave: (dir: 'from' | 'to', move: Move) => Promise<void> | void;
   onPreviewMove?: (dir: 'from' | 'to', move: Move | null) => void;
   onClose: () => void;
@@ -35,12 +37,12 @@ interface Props {
  * - 3단계: 말풍선 추가 확장 → iseohyun/transit · geo 기반 추천 경로 목록 선택 후 저장 · 취소
  * - 기본으로 일정 아랫쪽에 노출하고, 아래 공간이 부족하면 자동으로 위쪽(.isAbove)으로 뒤집는다.
  */
-export function TransportPopover({ anchorEl, entry, prevEndpoint, nextEndpoint, onSave, onPreviewMove, onClose }: Props) {
+export function TransportPopover({ anchorEl, entry, prevEndpoint, nextEndpoint, initialDir, onSave, onPreviewMove, onClose }: Props) {
   const popRef = useRef<HTMLDivElement | null>(null);
   const reqIdRef = useRef(0);
 
   const [mode, setMode] = useState<TransitMode | null>(null);
-  const [dir, setDir] = useState<'from' | 'to' | null>(null);
+  const [dir, setDir] = useState<'from' | 'to' | null>(initialDir ?? null);
   const [loading, setLoading] = useState(false);
   const [options, setOptions] = useState<TransitRecommendation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -56,15 +58,15 @@ export function TransportPopover({ anchorEl, entry, prevEndpoint, nextEndpoint, 
   const placeLabel = (entry.place?.trim() || entry.name.trim() || '일정');
   const currentEndpoint: RouteEndpoint = { name: placeLabel, lat: entry.lat, lng: entry.lng, time: entry.time };
 
-  // 다른 일정으로 바뀌면 단계 초기화
+  // 다른 일정이나 방향 프리셋으로 바뀌면 단계 초기화
   useEffect(() => {
     reqIdRef.current++;
     setMode(null);
-    setDir(null);
+    setDir(initialDir ?? null);
     setLoading(false);
     setOptions([]);
     setSelectedId(null);
-  }, [entry.id]);
+  }, [entry.id, initialDir]);
 
   // 편집 중인 이동 후보를 지도에 실시간 집중 프리뷰로 동기화한다
   useEffect(() => {
@@ -250,7 +252,8 @@ export function TransportPopover({ anchorEl, entry, prevEndpoint, nextEndpoint, 
         </button>
       </div>
 
-      {/* 2단계: 방향 선택 (확장 애니메이션 — 시간순: 이전→현재, 현재→다음) */}
+      {/* 2단계: 방향 선택 (initialDir가 지정되면 방향이 이미 결정되어 있으므로 생략) */}
+      {!initialDir && (
       <div className={`${styles.expand} ${mode ? styles.expandOpen : ''}`} aria-hidden={!mode}>
         <div className={styles.expandInner}>
           <div className={styles.dirs} role="group" aria-label="이동 방향 선택">
@@ -277,6 +280,7 @@ export function TransportPopover({ anchorEl, entry, prevEndpoint, nextEndpoint, 
           </div>
         </div>
       </div>
+      )}
 
       {/* 3단계: 추천 경로 검색 결과 · 저장 / 취소 (확장 애니메이션) */}
       <div className={`${styles.expand} ${mode && dir ? styles.expandOpen : ''}`} aria-hidden={!(mode && dir)}>

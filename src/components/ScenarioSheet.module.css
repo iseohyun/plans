@@ -65,6 +65,12 @@
 .full { grid-column: 1 / -1; }
 .searchRow { display: flex; gap: 6px; }
 .searchRow input { flex: 1; min-width: 0; }
+.addrSubLinks { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.addrLinkBtn {
+  border: 0; background: transparent; padding: 0; color: var(--muted);
+  font: inherit; font-size: 0.76rem; text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.addrLinkBtn:hover { color: var(--fg); }
 .coordHint { font-size: 0.74rem; color: var(--accent); }
 .errText { font-size: 0.76rem; color: var(--danger); }
 .results {

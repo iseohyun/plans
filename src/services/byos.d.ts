@@ -91,6 +91,7 @@ export interface ByosEntry {
   country?: string;
   stayId?: string;
   meal?: 'breakfast' | 'lunch' | 'dinner' | 'snack';
+  category?: string;
   branch?: 'L' | 'R';
   memo?: string;
   move?: { min?: number; by?: string };
@@ -98,6 +99,7 @@ export interface ByosEntry {
   transport?: ByosTransport;
   details?: Record<string, unknown>;
   alternatives?: Array<Record<string, unknown>>;
+  links?: Array<{ url: string; label?: string; poster?: boolean }>;
 }
 
 export interface ByosStayPublic {

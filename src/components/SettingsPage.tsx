@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ACCENTS, DEFAULTS, FONTS, LANE_COLORS, MAP_LAYOUTS, MAP_SPLIT_SIDES, MAP_VERTICAL_ORDERS, RAIL_SIDES, type Settings } from '../services/settings';
+import { DEFAULT_CATEGORIES, UNIPALETTE_7X3, pickNextCategoryColor } from '../services/categories';
 import { connectGoogleDrive, getDriveAccessToken, type User } from '../services/firebase';
 import type { Plan } from '../types/plan';
 import { createPlanFromData, describeError } from '../services/planStore';
@@ -51,6 +52,8 @@ export function SettingsPage({
   const [importBusy, setImportBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [migrateBusy, setMigrateBusy] = useState(false);
+  const [catPickId, setCatPickId] = useState<string | null>(null);
+  const [newCatName, setNewCatName] = useState('');
   const [legacyCount, setLegacyCount] = useState<number | null>(null);
   const [exportId, setExportId] = useState('');
 
@@ -376,6 +379,138 @@ export function SettingsPage({
               >
                 메모 기본값으로
               </button>
+            </div>
+          </div>
+          <div className={styles.item}>
+            <span className={styles.itemLabel}>일정 카테고리</span>
+            <div className={styles.itemControls}>
+              <p className={styles.muted} style={{ margin: 0 }}>
+                기본 4종(관광 · 식사 · 업무 · 활동)을 포함해 카테고리와 색상(UniPalette 7×3 · 최대 거리 자동 배치)을 관리합니다.
+              </p>
+              <ul className={styles.catList}>
+                {settings.categories.map((cat, idx) => {
+                  const open = catPickId === cat.id;
+                  return (
+                    <li key={cat.id} className={styles.catRowWrap}>
+                      <div className={styles.catRow}>
+                        <button
+                          type="button"
+                          className={styles.catSwatch}
+                          style={{ backgroundColor: cat.color }}
+                          title={`색상 변경 (${cat.color})`}
+                          aria-label={`${cat.name} 색상 선택`}
+                          aria-expanded={open}
+                          onClick={() => setCatPickId(open ? null : cat.id)}
+                        />
+                        <input
+                          className={styles.catNameInput}
+                          value={cat.name}
+                          maxLength={24}
+                          aria-label="카테고리 이름"
+                          onChange={(e) => {
+                            const next = settings.categories.slice();
+                            next[idx] = { ...cat, name: e.target.value };
+                            onChange({ categories: next });
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className={styles.catDelBtn}
+                          disabled={settings.categories.length <= 1}
+                          title="카테고리 삭제"
+                          aria-label={`${cat.name} 삭제`}
+                          onClick={() => {
+                            const next = settings.categories.filter((c) => c.id !== cat.id);
+                            if (catPickId === cat.id) setCatPickId(null);
+                            onChange({ categories: next });
+                          }}
+                        >
+                          삭제
+                        </button>
+                      </div>
+                      {open && (
+                        <div className={styles.catPaletteBox}>
+                          <div className={styles.catPaletteGrid} role="group" aria-label="UniPalette 7×3 팔레트">
+                            {UNIPALETTE_7X3.map((row, rIdx) =>
+                              row.map((hex, cIdx) => (
+                                <button
+                                  key={`${rIdx}-${cIdx}`}
+                                  type="button"
+                                  className={`${styles.catPalCell} ${cat.color.toUpperCase() === hex.toUpperCase() ? styles.catPalOn : ''}`}
+                                  style={{ backgroundColor: hex }}
+                                  title={hex}
+                                  aria-label={`색상 ${hex}`}
+                                  onClick={() => {
+                                    const next = settings.categories.slice();
+                                    next[idx] = { ...cat, color: hex };
+                                    onChange({ categories: next });
+                                  }}
+                                />
+                              )),
+                            )}
+                          </div>
+                          <label className={styles.catCustomColor}>
+                            <span>직접 선택</span>
+                            <input
+                              type="color"
+                              value={cat.color}
+                              onChange={(e) => {
+                                const next = settings.categories.slice();
+                                next[idx] = { ...cat, color: e.target.value.toUpperCase() };
+                                onChange({ categories: next });
+                              }}
+                            />
+                            <code>{cat.color}</code>
+                          </label>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className={styles.catAddRow}>
+                <input
+                  className={styles.catNameInput}
+                  value={newCatName}
+                  maxLength={24}
+                  placeholder="새 카테고리 이름 (예: 쇼핑, 휴식)"
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const name = newCatName.trim();
+                      if (!name) return;
+                      const color = pickNextCategoryColor(settings.categories);
+                      onChange({ categories: [...settings.categories, { id: `cat-${Date.now().toString(36)}`, name, color }] });
+                      setNewCatName('');
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className={styles.pillBtn}
+                  disabled={!newCatName.trim()}
+                  onClick={() => {
+                    const name = newCatName.trim();
+                    if (!name) return;
+                    const color = pickNextCategoryColor(settings.categories);
+                    onChange({ categories: [...settings.categories, { id: `cat-${Date.now().toString(36)}`, name, color }] });
+                    setNewCatName('');
+                  }}
+                >
+                  + 추가
+                </button>
+                <button
+                  type="button"
+                  className={styles.pillBtn}
+                  onClick={() => {
+                    setCatPickId(null);
+                    onChange({ categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })) });
+                  }}
+                >
+                  기본값
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -391,7 +391,7 @@ async function mutateEntries(_uid: string, planId: string, change: (entries: Pla
   await writePlanRow({ ...plan, entries: next }, row);
 }
 
-const KEEP_KEYS = ['move', 'moveAfter', 'meal', 'end', 'memo', 'branch', 'src', 'details', 'alternatives'] as const;
+const KEEP_KEYS = ['move', 'moveAfter', 'meal', 'category', 'end', 'memo', 'branch', 'src', 'details', 'alternatives', 'links'] as const;
 
 export function saveEntry(uid: string, planId: string, input: EntryInput, entryId?: string) {
   return mutateEntries(uid, planId, (entries) => {

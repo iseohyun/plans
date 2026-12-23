@@ -43,6 +43,8 @@ export interface PlanEntry {
   moveAfter?: Move;
   /** 식사면 그 끼니. 타임라인에 수저 그림이 붙는다 */
   meal?: MealKind;
+  /** 일정 카테고리 id 또는 이름(기본: 관광 · 식사 · 업무 · 활동, 개인 설정에서 확장 가능) */
+  category?: string;
   /** 끝 시각 HH:MM(선택). 타임라인 시각 칸 둘째 줄에 「~11:30」. 교통편은 transport.arriveTime을 쓴다 */
   end?: string;
   /** 메모(선택). 타임라인 이름 아래 흐린 줄, 일정 상자에서 고친다. 교통편은 transport.memo를 쓴다 */
@@ -61,6 +63,24 @@ export interface PlanEntry {
   details?: EntryDetails;
   /** 대안 시나리오 후보지 목록(0번 = Plan B, 1번 = Plan C, 2번 = Plan D …) */
   alternatives?: PlanAlternative[];
+  /** 관련 URL · 포스터 이미지 목록(여러 개 등록 가능) */
+  links?: EntryLink[];
+}
+
+/** 일정 관련 링크 · 포스터 URL */
+export interface EntryLink {
+  url: string;
+  /** 링크 표시 이름(선택) */
+  label?: string;
+  /** 포스터 이미지로 바로 출력할지 여부 */
+  poster?: boolean;
+}
+
+const IMAGE_URL_RE = /\.(?:png|jpe?g|webp|gif|avif|svg)(?:[?#].*)?$/i;
+
+/** 포스터 이미지로 바로 출력할 링크인지 판별 */
+export function isPosterLink(link: Pick<EntryLink, 'url' | 'poster'>): boolean {
+  return !!link.poster || IMAGE_URL_RE.test(link.url.trim());
 }
 
 /** 식당 · 장소 등 일정 확장 상세 JSON 필드 (영문 · 한글 키 모두 수용) */

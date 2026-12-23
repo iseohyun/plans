@@ -10,8 +10,20 @@
   margin: 0; font-size: 1rem; font-weight: 700;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
-.headActions { display: flex; align-items: center; gap: 2px; flex: none; }
+.headActions { display: flex; align-items: center; gap: 3px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .editOn { background: var(--fg); color: var(--bg); }
+.transitBtn {
+  display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 8px;
+  border: 1px dashed var(--line); border-radius: var(--r-pill);
+  background: transparent; color: var(--muted); font: inherit; font-size: 0.76rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+}
+.transitBtn:hover { color: var(--fg); border-color: var(--fg); background: var(--active); }
+.moreDetail {
+  display: grid; gap: 10px; padding-top: 12px; margin-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+.moreDetailTitle { font-size: 0.78rem; font-weight: 700; color: var(--muted); }
 
 .body { display: grid; gap: 14px; }
 .kv { margin: 0; display: grid; gap: 8px; }
@@ -46,3 +58,32 @@
   background: transparent; color: var(--danger); font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer;
 }
 .dangerBtn:hover { background: var(--danger); color: var(--on-danger); }
+
+/* 포스터 이미지 · 관련 링크 목록 */
+.posterGrid { display: grid; gap: 10px; }
+.posterCard {
+  display: grid; gap: 4px; text-decoration: none; color: var(--muted);
+  border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--sunken);
+}
+.posterCard img { width: 100%; max-height: 360px; object-fit: contain; display: block; background: var(--bg); }
+.posterCaption { padding: 6px 10px; font-size: 0.78rem; color: var(--muted); }
+.linkSection { display: grid; gap: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+.linkSectionTitle { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.linkList { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.extLink {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--accent);
+  font-size: 0.86rem; text-decoration: none; word-break: break-all;
+}
+.extLink:hover { text-decoration: underline; }
+.linksHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.addLinkBtn {
+  border: 0; background: transparent; padding: 0; color: var(--accent);
+  font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+}
+.editLinkBox { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken); }
+.editLinkRow { display: flex; align-items: center; gap: 4px; }
+.editLinkRow input { flex: 1; min-width: 0; }
+.editLinkMeta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.editLinkMeta > input { flex: 1 1 120px; min-width: 0; }
+.posterCheck { display: inline-flex; align-items: center; gap: 4px; font-size: 0.78rem; color: var(--fg); cursor: pointer; white-space: nowrap; }
+.posterCheck input { width: auto; }
