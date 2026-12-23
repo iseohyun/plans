@@ -37,6 +37,7 @@
 
 | 항목 ID | 판 | 결정 | 날짜 | 메모 |
 | :--- | :--- | :--- | :--- | :--- |
+| map-route-badge-day-scroll-and-stay-zoom-exclude | 다음 판(미정) | 적용 | 2026-12-24 | `PlanMap.tsx` · `RegionMap.tsx`(경로 배지 `settings.showMoves` 연동) · `PlanTimeline.tsx`/`PlanPage.tsx`(`data-date` + `<`/`>`·재생 날짜 변경 시 해당 일자 자동 스크롤) · `playFrame.ts`/`PlanPage.tsx`(당일 확대 범위에서 숙소 출·도착 경로 제외) |
 | map-entry-select-day-all-toggle-pulse | 다음 판(미정) | 적용 | 2026-12-24 | `PlanPage.tsx`(상세 경로 자동 복귀 · 동일 위치 반복 선택 `day ↔ all` `focusBounds` 토글 + `highlightPin`) · `PlanMap.tsx`/`RegionMap.tsx`/`MapMarks.module.css`/`RegionMap.module.css`(2회 확장 강조 펄스 애니메이션) |
 | transit-stay-boundary-standard | 다음 판(미정) | 적용 | 2026-12-24 | `PlanPage.tsx`(`stayBefore`/`stayAfter` 숙소 경계 · `resolveMovePoints` `board`/`alight` 좌표 최우선 · `mapEntries` 숙소 거점 포함으로 경로/`◀▶`/재생 연동) · `TransportPopover.tsx`(`ensureCoords` 숙소 주소 지오코딩 캐시) |
 | header-trail-toggle-moves | 다음 판(미정) | 적용 | 2026-12-24 | `public/icons.svg`(`i-trail` 꼬불꼬불 점선+목적지 핀) · `HeaderBar.tsx`(`movesToggle`) · `App.tsx`(플랜 화면 헤더에서 `showMoves` 원클릭 토글 + 토스트) |

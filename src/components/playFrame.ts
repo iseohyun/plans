@@ -1,7 +1,8 @@
 /**
- * 재생(◀ ▶)에서 지도가 맞출 자리: 고른 약속이 든 날의 이동 경로 전체.
- * 그날 약속들의 자리와 각 약속으로 오는 길(그날 첫 약속은 전날 마지막 약속에서 오는 길까지)의 점을 모두 돌려준다.
- * 같은 날 안에서는 늘 같은 범위라, 지도는 날이 바뀔 때만 움직이고 그 사이에는 점만 움직인다.
+ * 재생(◀ ▶)에서 지도가 맞출 자리: 고른 약속이 든 날의 관광 이동 경로.
+ * 표준: 숙소에서 출발하는 경로와 숙소로 돌아가는 경로는 그날의 확대 범위에서 제외해,
+ * 그날의 관광 일정이 의미 있게 확대되도록 한다.
+ * (단, 숙소 거점 자체를 직접 선택한 경우에는 해당 숙소와 직전 구간을 비춘다.)
  * 행정구역 지도(RegionMap)와 거리 지도(PlanMap)가 함께 쓴다.
  */
 export interface FrameStop {
@@ -15,15 +16,25 @@ export interface FrameStop {
   path?: { lat: number; lng: number }[];
 }
 
+const isStayStop = (s: FrameStop) => s.id.startsWith('stay:');
+
 export function dayFramePoints(stops: FrameStop[], playId: string): { lat: number; lng: number }[] {
   const k = stops.findIndex((s) => s.id === playId);
   if (k < 0) return [];
-  const day = stops[k].date;
+  const target = stops[k];
+  if (isStayStop(target)) {
+    return k > 0 ? [stops[k - 1], ...(target.path ?? []), target] : [target];
+  }
+  const day = target.date;
   const out: { lat: number; lng: number }[] = [];
+  let seenInDay = false;
   stops.forEach((s, i) => {
-    if (s.date !== day) return;
-    if (i > 0) out.push(stops[i - 1], ...(s.path ?? []));
+    if (s.date !== day || isStayStop(s)) return;
+    if (seenInDay && i > 0 && stops[i - 1].date === day && !isStayStop(stops[i - 1])) {
+      out.push(stops[i - 1], ...(s.path ?? []));
+    }
     out.push(s);
+    seenInDay = true;
   });
-  return out;
+  return out.length ? out : [target];
 }

@@ -673,7 +673,7 @@ export function PlanTimeline({
           const first = !editable && r.top === HEAD_H;
           return (
             // 날짜 줄은 화면 왼쪽 끝부터 오른쪽 끝까지(본문 여백 --content-pad만큼 밖으로) 배경을 칠한다
-            <div key={`d${r.date}`} className={cls.join(' ')} style={{
+            <div key={`d${r.date}`} data-date={r.date} className={cls.join(' ')} style={{
               paddingLeft: `calc(${gutter}px + var(--content-pad, 0px))`,
               // 읽기 모드의 첫 날짜 줄은 본문 맨 위(헤더 바로 아래)까지 늘려 그라디언트가 위 여백 없이 이어지게
               ...(first

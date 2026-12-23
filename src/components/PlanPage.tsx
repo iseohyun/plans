@@ -705,6 +705,12 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
+  /** 날짜 줄이 보이도록 타임라인 스크롤(표준: 지도 ◀ ▶ / 재생으로 날짜가 바뀔 때) */
+  const scrollToDate = (date: string | undefined) => {
+    if (!date) return;
+    const el = document.querySelector(`[data-date="${CSS.escape(date)}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   /** ◀(-1) ▶(+1): 고른 일정(없으면 처음 · 끝)에서 앞뒤 약속으로. 타임라인에서도 그 약속이 골라진다 */
   const stepBy = (d: 1 | -1) => {
     if (!playStops.length) return;
@@ -714,9 +720,14 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       const i = playStops.findIndex((s) => s.members.some((x) => x.id === selected.id));
       if (i >= 0) cur = i;
     }
+    const prevDate = cur != null ? playStops[cur]?.root.date : undefined;
     const next = cur == null ? (d > 0 ? 0 : playStops.length - 1) : Math.max(0, Math.min(playStops.length - 1, cur + d));
+    const nextDate = playStops[next].root.date;
     setStep(next);
     setSelected({ kind: 'entry', id: playStops[next].root.id });
+    if (nextDate && ((prevDate && nextDate !== prevDate) || (cur == null && d < 0))) {
+      scrollToDate(nextDate);
+    }
   };
   /** 리모컨 재생(i-play / i-pause) 토글 */
   const togglePlay = () => {
@@ -729,9 +740,12 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       setPlaying(false);
       return;
     }
+    const prevDate = step != null ? playStops[step]?.root.date : undefined;
     const startIdx = step == null || step >= playStops.length - 1 ? 0 : step + 1;
+    const nextDate = playStops[startIdx].root.date;
     setStep(startIdx);
     setSelected({ kind: 'entry', id: playStops[startIdx].root.id });
+    if (nextDate && prevDate && nextDate !== prevDate) scrollToDate(nextDate);
     setPlaying(true);
   };
   useEffect(() => {
@@ -743,8 +757,11 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     const t = window.setTimeout(() => {
       const next = step + 1;
       if (next < playStops.length) {
+        const prevDate = playStops[step]?.root.date;
+        const nextDate = playStops[next]?.root.date;
         setStep(next);
         setSelected({ kind: 'entry', id: playStops[next].root.id });
+        if (nextDate && prevDate && nextDate !== prevDate) scrollToDate(nextDate);
       } else {
         setPlaying(false);
       }
@@ -1290,7 +1307,11 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     if (target) {
       const placedAll = mapEntries.filter(hasPoint);
       if (nextScope === 'day') {
-        const dayEntries = placedAll.filter((x) => x.date === target.date);
+        // 표준: 숙소에서 이동 · 숙소로 이동 경로는 그날의 확대 범위에서 제외해 관광 일정을 의미 있게 확대한다.
+        const isTargetStay = target.id.startsWith('stay:');
+        const rawDay = placedAll.filter((x) => x.date === target.date);
+        const nonStayDay = rawDay.filter((x) => !x.id.startsWith('stay:'));
+        const dayEntries = isTargetStay || !nonStayDay.length ? rawDay : nonStayDay;
         const pts: LatLng[] = [];
         for (let i = 0; i < dayEntries.length; i++) {
           const cur = dayEntries[i];

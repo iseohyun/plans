@@ -1469,8 +1469,9 @@ export function RegionMap({
       })
     : [];
 
-  // 경로 위 이동 수단 · 차편 배지 배치 (본선 우선, 핀 · 기존 배지 겹침 회피, 너무 짧은 구간은 생략)
+  // 경로 위 이동 수단 · 차편 배지 배치 (이동 수단 표시 단추 활성화 시에만 출력 · 본선 우선 · 겹침 회피)
   const routeBadges = (() => {
+    if (!settings.showMoves) return [];
     const taken: Box[] = spots.map(({ x, y }) => ({
       x0: x * ppu - DOT_R - 4,
       y0: y * ppu - DOT_R - 4,

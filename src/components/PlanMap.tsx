@@ -336,7 +336,7 @@ export function PlanMap({
             interactive: false,
           }).addTo(layer);
           if (part.isMain) primaryLine = line;
-          if (part.label && latlngs.length >= 2) {
+          if (settings.showMoves && part.label && latlngs.length >= 2) {
             const mid = latlngs[Math.floor(latlngs.length / 2)];
             const badgeIcon = L.divIcon({
               className: styles.routeBadge,
@@ -368,7 +368,7 @@ export function PlanMap({
       drawn.markers.push({ s, m, k });
     });
     drawnRef.current = drawn;
-  }, [entries, legs, roads, routeLines, dayColorByDate, focusedMove, focusedParts]);
+  }, [entries, legs, roads, routeLines, dayColorByDate, focusedMove, focusedParts, settings.showMoves]);
 
   const flyToStepPart = (fp: FocusedStepPart, duration = 0.45) => {
     const map = mapRef.current;
