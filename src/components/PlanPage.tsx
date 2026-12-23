@@ -931,6 +931,24 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       setMoveBusy(false);
     }
   };
+  /** 이동 구간의 실제 출발/도착 좌표: 숙소 등 move.info.board/alight에 저장된 좌표를 최우선으로 사용하고 없을 때만 인접 일정 좌표로 폴백 */
+  const resolveMovePoints = (mv: PlanEntry['move'] | undefined, fromE: PlanEntry | undefined, toE: PlanEntry | undefined) => {
+    const b = mv?.info?.board;
+    const a = mv?.info?.alight;
+    const fromPt: LatLng | null =
+      b && typeof b.lat === 'number' && typeof b.lng === 'number'
+        ? { lat: b.lat, lng: b.lng }
+        : fromE && hasPoint(fromE)
+          ? { lat: fromE.lat, lng: fromE.lng }
+          : null;
+    const toPt: LatLng | null =
+      a && typeof a.lat === 'number' && typeof a.lng === 'number'
+        ? { lat: a.lat, lng: a.lng }
+        : toE && hasPoint(toE)
+          ? { lat: toE.lat, lng: toE.lng }
+          : null;
+    return { fromPt, toPt };
+  };
   /** 타임라인 이동 줄 클릭 시 상세 서랍을 열지 않고 지도에서 해당 구간만 선택(집중)한다 (표준) */
   const selectMoveOnMap = (e: PlanEntry, after: boolean) => {
     const list = plan.entries;
@@ -942,21 +960,25 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       const prev = list[i - 1];
       const from = prev && prev.date === e.date ? label(prev) : stayBefore(e.date)?.name ?? prev?.name ?? '';
       setFocusedMoveRef({ entryId: e.id, after: false, from, to: label(e), draftMove: null });
-      if (prev && hasPoint(prev) && hasPoint(e)) {
-        const pts = collectMoveFocusPoints(prev, e, e.move, legs.get(`${prev.id}>${e.id}`) ?? roads.get(`${prev.id}>${e.id}`));
+      const { fromPt, toPt } = resolveMovePoints(e.move, prev, e);
+      if (fromPt && toPt) {
+        const via = prev ? legs.get(`${prev.id}>${e.id}`) ?? roads.get(`${prev.id}>${e.id}`) : undefined;
+        const pts = collectMoveFocusPoints(fromPt, toPt, e.move, via);
         if (pts.length) setFocusBounds({ pts, seq: Date.now() });
       }
     } else {
       const next = list[i + 1];
       const to = stayAfter(e.date)?.name ?? next?.name ?? '';
       setFocusedMoveRef({ entryId: e.id, after: true, from: label(e), to, draftMove: null });
-      if (next && hasPoint(e) && hasPoint(next)) {
-        const pts = collectMoveFocusPoints(e, next, e.moveAfter, legs.get(`${e.id}>${next.id}`) ?? roads.get(`${e.id}>${next.id}`));
+      const { fromPt, toPt } = resolveMovePoints(e.moveAfter, e, next);
+      if (fromPt && toPt) {
+        const via = next ? legs.get(`${e.id}>${next.id}`) ?? roads.get(`${e.id}>${next.id}`) : undefined;
+        const pts = collectMoveFocusPoints(fromPt, toPt, e.moveAfter, via);
         if (pts.length) setFocusBounds({ pts, seq: Date.now() });
       }
     }
   };
-  /** 타임라인의 이동 줄 「상세 ▸」 버튼 또는 지도 집중 배너 「상세」 버튼 클릭 시 상세 서랍을 연다 */
+  /** 타임라인의 이동 줄 「…」(i-more) 버튼 또는 지도 집중 배너 「상세」 버튼 클릭 시 상세 서랍을 연다 */
   const openMoveDetail = (e: PlanEntry, after: boolean) => {
     const list = plan.entries;
     const i = list.findIndex((x) => x.id === e.id);
@@ -968,8 +990,10 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       const from = prev && prev.date === e.date ? label(prev) : stayBefore(e.date)?.name ?? prev?.name ?? '';
       setMoveDetail({ entry: e, after: false, from, to: label(e) });
       setFocusedMoveRef({ entryId: e.id, after: false, from, to: label(e), draftMove: null });
-      if (prev && hasPoint(prev) && hasPoint(e)) {
-        const pts = collectMoveFocusPoints(prev, e, e.move, legs.get(`${prev.id}>${e.id}`) ?? roads.get(`${prev.id}>${e.id}`));
+      const { fromPt, toPt } = resolveMovePoints(e.move, prev, e);
+      if (fromPt && toPt) {
+        const via = prev ? legs.get(`${prev.id}>${e.id}`) ?? roads.get(`${prev.id}>${e.id}`) : undefined;
+        const pts = collectMoveFocusPoints(fromPt, toPt, e.move, via);
         if (pts.length) setFocusBounds({ pts, seq: Date.now() });
       }
     } else {
@@ -977,13 +1001,15 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       const to = stayAfter(e.date)?.name ?? next?.name ?? '';
       setMoveDetail({ entry: e, after: true, from: label(e), to });
       setFocusedMoveRef({ entryId: e.id, after: true, from: label(e), to, draftMove: null });
-      if (next && hasPoint(e) && hasPoint(next)) {
-        const pts = collectMoveFocusPoints(e, next, e.moveAfter, legs.get(`${e.id}>${next.id}`) ?? roads.get(`${e.id}>${next.id}`));
+      const { fromPt, toPt } = resolveMovePoints(e.moveAfter, e, next);
+      if (fromPt && toPt) {
+        const via = next ? legs.get(`${e.id}>${next.id}`) ?? roads.get(`${e.id}>${next.id}`) : undefined;
+        const pts = collectMoveFocusPoints(fromPt, toPt, e.moveAfter, via);
         if (pts.length) setFocusBounds({ pts, seq: Date.now() });
       }
     }
   };
-  /** 타임라인 교통편 선택 말풍선에서 이동 편집 중 지도에 즉시 집중 · 확대 프리뷰를 반영한다 */
+  /** 타임라인 교통편 선택 서랍에서 이동 편집 중 지도에 즉시 집중 · 확대 프리뷰를 반영한다 */
   const previewQuickMove = (e: PlanEntry, dir: 'from' | 'to', draftMove: PlanEntry['move'] | null) => {
     if (!draftMove) {
       setFocusedMoveRef((prev) => (prev?.draftMove ? null : prev));
@@ -1007,15 +1033,18 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     const targetE = list[targetIdx];
     const fromE = after ? targetE : list[targetIdx - 1];
     const toE = after ? list[targetIdx + 1] : targetE;
-    if (!targetE || !fromE || !toE || !hasPoint(fromE) || !hasPoint(toE)) return;
+    if (!targetE) return;
+    const { fromPt, toPt } = resolveMovePoints(draftMove, fromE, toE);
+    if (!fromPt || !toPt) return;
     setFocusedMoveRef({
       entryId: targetE.id,
       after,
-      from: fromE.place?.trim() || fromE.name,
-      to: toE.place?.trim() || toE.name,
+      from: draftMove.info?.board?.name || fromE?.place?.trim() || fromE?.name || '출발',
+      to: draftMove.info?.alight?.name || toE?.place?.trim() || toE?.name || '도착',
       draftMove,
     });
-    const pts = collectMoveFocusPoints(fromE, toE, draftMove, legs.get(`${fromE.id}>${toE.id}`) ?? roads.get(`${fromE.id}>${toE.id}`));
+    const via = fromE && toE ? legs.get(`${fromE.id}>${toE.id}`) ?? roads.get(`${fromE.id}>${toE.id}`) : undefined;
+    const pts = collectMoveFocusPoints(fromPt, toPt, draftMove, via);
     if (pts.length) setFocusBounds({ pts, seq: Date.now() });
   };
   /** 타임라인 일정 클릭 → 교통편 선택 · 추천 말풍선에서 선택한 이동 정보를 저장한다 */
@@ -1143,12 +1172,14 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     const mv = focusedMoveRef.draftMove ?? (focusedMoveRef.after ? curE.moveAfter : curE.move);
     const fromE = focusedMoveRef.after ? curE : plan.entries[idx - 1];
     const toE = focusedMoveRef.after ? plan.entries[idx + 1] : curE;
-    if (!mv || !fromE || !toE || !hasPoint(fromE) || !hasPoint(toE)) return null;
+    if (!mv) return null;
+    const { fromPt, toPt } = resolveMovePoints(mv, fromE, toE);
+    if (!fromPt || !toPt) return null;
     return {
-      from: { id: fromE.id, name: focusedMoveRef.from, lat: fromE.lat!, lng: fromE.lng! },
-      to: { id: toE.id, name: focusedMoveRef.to, lat: toE.lat!, lng: toE.lng! },
+      from: { id: fromE?.id ?? `${curE.id}-from`, name: focusedMoveRef.from, lat: fromPt.lat, lng: fromPt.lng },
+      to: { id: toE?.id ?? `${curE.id}-to`, name: focusedMoveRef.to, lat: toPt.lat, lng: toPt.lng },
       move: mv,
-      viaPath: legs.get(`${fromE.id}>${toE.id}`) ?? roads.get(`${fromE.id}>${toE.id}`),
+      viaPath: fromE && toE ? legs.get(`${fromE.id}>${toE.id}`) ?? roads.get(`${fromE.id}>${toE.id}`) : undefined,
       cc: abroad === 'jp' ? 'jp' : 'kr',
     };
   }, [focusedMoveRef, plan.entries, legs, roads, abroad]);
@@ -1676,9 +1707,10 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
         if (!curEntry || !mv) return null;
         const fromEntry = moveDetail.after ? curEntry : plan.entries[curIdx - 1];
         const toEntry = moveDetail.after ? plan.entries[curIdx + 1] : curEntry;
+        const { fromPt, toPt } = resolveMovePoints(mv, fromEntry, toEntry);
         const focusPts = collectMoveFocusPoints(
-          fromEntry,
-          toEntry,
+          fromPt ?? undefined,
+          toPt ?? undefined,
           mv,
           fromEntry && toEntry ? legs.get(`${fromEntry.id}>${toEntry.id}`) ?? roads.get(`${fromEntry.id}>${toEntry.id}`) : undefined,
         );
@@ -1686,8 +1718,8 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           <MoveDetailSheet
             from={moveDetail.from}
             to={moveDetail.to}
-            fromPoint={fromEntry ? { name: moveDetail.from, lat: fromEntry.lat, lng: fromEntry.lng } : { name: moveDetail.from }}
-            toPoint={toEntry ? { name: moveDetail.to, lat: toEntry.lat, lng: toEntry.lng } : { name: moveDetail.to }}
+            fromPoint={fromPt ? { name: moveDetail.from, lat: fromPt.lat, lng: fromPt.lng } : { name: moveDetail.from }}
+            toPoint={toPt ? { name: moveDetail.to, lat: toPt.lat, lng: toPt.lng } : { name: moveDetail.to }}
             move={mv}
             overseas={curEntry.scope === 'overseas' || !!abroad}
             onFocusMap={
