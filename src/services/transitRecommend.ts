@@ -18,7 +18,7 @@ import type {
 } from '../types/plan';
 import { distanceKm } from './nearStation';
 import { roadPath } from './roads';
-import { fetchOsrmDrivingRoutes } from './osrmRoute';
+import { fetchOsrmDrivingRoutes, fetchOsrmWalkingRoutes } from './osrmRoute';
 import {
   loadBusTerminals,
   loadGlobalAirports,
@@ -35,19 +35,21 @@ import {
   type TransitSubwayStation,
 } from './transit';
 
-export type TransitMode = 'car' | 'bus' | 'train' | 'plane';
+export type TransitMode = 'walk' | 'car' | 'bus' | 'train' | 'plane' | 'ship';
 
 export interface TransitModeMeta {
   id: TransitMode;
   label: string;
-  icon: 'car' | 'bus' | 'train' | 'plane';
+  icon: 'steps' | 'car' | 'bus' | 'train' | 'plane' | 'ship';
 }
 
 export const TRANSIT_MODES: readonly TransitModeMeta[] = [
+  { id: 'walk', label: '도보', icon: 'steps' },
   { id: 'car', label: '자차', icon: 'car' },
   { id: 'bus', label: '대중교통', icon: 'bus' },
   { id: 'train', label: 'KTX · 기차', icon: 'train' },
   { id: 'plane', label: '비행기', icon: 'plane' },
+  { id: 'ship', label: '선박', icon: 'ship' },
 ];
 
 export const ACCESS_MODE_LABELS: Record<TransitAccessMode, string> = {
@@ -59,6 +61,7 @@ export const ACCESS_MODE_LABELS: Record<TransitAccessMode, string> = {
 
 export interface RouteEndpoint {
   name: string;
+  address?: string;
   lat?: number;
   lng?: number;
   time?: string;
@@ -2816,16 +2819,55 @@ export function buildMoveSteps(
   };
 
   if (!info) {
-    const modeName = move.mode === 'car' ? '자차' : move.mode === 'train' ? 'KTX · 기차' : move.mode === 'plane' ? '비행기' : '이동';
+    const modeName =
+      move.mode === 'walk'
+        ? '도보'
+        : move.mode === 'car'
+          ? '자차'
+          : move.mode === 'train'
+            ? 'KTX · 기차'
+            : move.mode === 'plane'
+              ? '비행기'
+              : move.mode === 'ship'
+                ? '선박'
+                : '이동';
     addStep({
       kind: move.mode || 'bus',
       transport: move.by || modeName,
       destName: toPt?.name || '도착지',
       timeText: move.min ? formatMinutes(move.min) : '',
       min: move.min || 0,
-      color: '#2563eb',
+      color: move.mode === 'ship' ? '#0284c7' : move.mode === 'walk' ? '#475569' : '#2563eb',
       destLat: toPt?.lat,
       destLng: toPt?.lng,
+    });
+    return assignDistinctStepColors(steps);
+  }
+
+  if (move.mode === 'walk') {
+    addStep({
+      kind: 'walk',
+      transport: info.vehicleLabel || move.by || '도보',
+      destName: toPt?.name || info.alight?.name || '도착지',
+      timeText: move.min ? formatMinutes(move.min) : info.durationText || '',
+      min: move.min || info.mainMin || 0,
+      color: info.lineColor || '#475569',
+      destLat: toPt?.lat ?? info.alight?.lat,
+      destLng: toPt?.lng ?? info.alight?.lng,
+    });
+    return assignDistinctStepColors(steps);
+  }
+
+  if (move.mode === 'ship') {
+    addStep({
+      kind: 'ship',
+      transport: info.vehicleLabel || info.serviceKind || move.by || '배편',
+      destName: toPt?.name || info.alight?.name || '도착지',
+      timeText: move.min ? formatMinutes(move.min) : info.durationText || '',
+      min: move.min || info.mainMin || 0,
+      color: info.lineColor || '#0284c7',
+      destLat: toPt?.lat ?? info.alight?.lat,
+      destLng: toPt?.lng ?? info.alight?.lng,
     });
     return assignDistinctStepColors(steps);
   }
@@ -2968,6 +3010,148 @@ export function buildMoveSteps(
 /**
  * 출발지(from) → 도착지(to) 구간의 교통수단별 추천 경로 목록(연계 이동 · 정류장 위치 · 배차 간격 · 출발 시각표 포함)을 반환한다.
  */
+function recommendShip(from: RouteEndpoint, to: RouteEndpoint, directKm: number): TransitRecommendation[] {
+  const shipKm = Math.max(0.5, directKm * 1.12);
+  const ferryMin = Math.max(10, Math.round((shipKm / 26) * 60 + 5));
+  const tourMin = Math.max(12, Math.round((shipKm / 18) * 60 + 5));
+  const board: TransitStopInfo = { name: from.name, lat: from.lat, lng: from.lng, accessNote: '승선지' };
+  const alight: TransitStopInfo = { name: to.name, lat: to.lat, lng: to.lng, accessNote: '하선지' };
+  const out: TransitRecommendation[] = [
+    {
+      id: 'ship-tour',
+      mode: 'ship',
+      title: `유람선 · 도선 (${shipKm.toFixed(1)}km)`,
+      summary: `유람선 (${shipKm.toFixed(1)}km)`,
+      detail: `${from.name} → ${to.name} · 해상 이동 예상 ${formatMinutes(tourMin)}`,
+      min: tourMin,
+      info: {
+        serviceKind: '유람선 · 도선',
+        lineName: `${from.name} → ${to.name}`,
+        vehicleLabel: '유람선',
+        lineColor: '#0284c7',
+        mainMin: tourMin,
+        board,
+        alight,
+        durationText: `예상 ${formatMinutes(tourMin)} (해상 ${shipKm.toFixed(1)}km)`,
+        hasTimetable: false,
+      },
+    },
+    {
+      id: 'ship-ferry',
+      mode: 'ship',
+      title: `여객선 · 페리 (${shipKm.toFixed(1)}km)`,
+      summary: `여객선 (${shipKm.toFixed(1)}km)`,
+      detail: `${from.name} → ${to.name} · 해상 이동 예상 ${formatMinutes(ferryMin)}`,
+      min: ferryMin,
+      info: {
+        serviceKind: '여객선 · 페리',
+        lineName: `${from.name} → ${to.name}`,
+        vehicleLabel: '여객선',
+        lineColor: '#0369a1',
+        mainMin: ferryMin,
+        board,
+        alight,
+        durationText: `예상 ${formatMinutes(ferryMin)} (해상 ${shipKm.toFixed(1)}km)`,
+        hasTimetable: false,
+      },
+    },
+  ];
+  if (shipKm >= 10) {
+    const fastMin = Math.max(15, Math.round((shipKm / 45) * 60 + 8));
+    out.push({
+      id: 'ship-fast',
+      mode: 'ship',
+      title: `쾌속선 · 고속페리 (${shipKm.toFixed(1)}km)`,
+      summary: `쾌속선 (${shipKm.toFixed(1)}km)`,
+      detail: `${from.name} → ${to.name} · 고속선 예상 ${formatMinutes(fastMin)}`,
+      min: fastMin,
+      info: {
+        serviceKind: '쾌속선',
+        lineName: `${from.name} → ${to.name}`,
+        vehicleLabel: '쾌속선',
+        lineColor: '#0ea5e9',
+        mainMin: fastMin,
+        board,
+        alight,
+        durationText: `예상 ${formatMinutes(fastMin)} (해상 ${shipKm.toFixed(1)}km)`,
+        hasTimetable: false,
+      },
+    });
+  }
+  return out;
+}
+
+async function recommendWalk(
+  from: RouteEndpoint,
+  to: RouteEndpoint,
+  directKm: number,
+  cc: 'kr' | 'jp' | 'tw' | 'th' | null,
+): Promise<TransitRecommendation[]> {
+  const osrmRoutes =
+    hasCoords(from) && hasCoords(to)
+      ? await fetchOsrmWalkingRoutes({ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng })
+      : null;
+  const primary = osrmRoutes?.[0];
+  const alt = osrmRoutes?.[1];
+  const walkKm = primary ? primary.distanceKm : Math.max(0.1, directKm * 1.2);
+  const walkMin = primary ? Math.max(1, primary.durationMin) : Math.max(2, Math.round((walkKm / 4.3) * 60));
+  const distTxt = walkKm < 1 ? `${Math.round(walkKm * 1000)}m` : `${walkKm.toFixed(1)}km`;
+  const routeUrl = cc === 'kr' ? kakaoRouteUrl(from, to) : googleTransitUrl(from, to);
+  const board: TransitStopInfo = { name: from.name, lat: from.lat, lng: from.lng, accessNote: '출발지' };
+  const alight: TransitStopInfo = { name: to.name, lat: to.lat, lng: to.lng, accessNote: '도착지' };
+  const out: TransitRecommendation[] = [
+    {
+      id: 'walk-fast',
+      mode: 'walk',
+      title: `도보 추천 경로 (${distTxt})`,
+      summary: `도보 (${distTxt})`,
+      detail: `${from.name} → ${to.name} · 예상 ${formatMinutes(walkMin)}`,
+      min: walkMin,
+      info: {
+        serviceKind: '도보 (최단 경로)',
+        lineName: `${from.name} → ${to.name}`,
+        vehicleLabel: '도보',
+        lineColor: '#475569',
+        mainMin: walkMin,
+        board,
+        alight,
+        ...(primary?.pts ? { roadPts: primary.pts } : {}),
+        durationText: `예상 ${formatMinutes(walkMin)} (${distTxt})`,
+        hasTimetable: false,
+        lookupUrl: routeUrl || undefined,
+        lookupLabel: cc === 'kr' ? '카카오맵 도보 길찾기' : '구글 지도 도보 길찾기',
+      },
+    },
+  ];
+  if (alt) {
+    const altDistTxt = alt.distanceKm < 1 ? `${Math.round(alt.distanceKm * 1000)}m` : `${alt.distanceKm.toFixed(1)}km`;
+    const altMin = Math.max(1, alt.durationMin);
+    out.push({
+      id: 'walk-alt',
+      mode: 'walk',
+      title: `도보 대안 경로 (${altDistTxt})`,
+      summary: `도보 · 대안 (${altDistTxt})`,
+      detail: `${from.name} → ${to.name} · 예상 ${formatMinutes(altMin)}`,
+      min: altMin,
+      info: {
+        serviceKind: '도보 (대안 경로)',
+        lineName: `${from.name} → ${to.name}`,
+        vehicleLabel: '도보',
+        lineColor: '#64748b',
+        mainMin: altMin,
+        board,
+        alight,
+        roadPts: alt.pts,
+        durationText: `예상 ${formatMinutes(altMin)} (${altDistTxt})`,
+        hasTimetable: false,
+        lookupUrl: routeUrl || undefined,
+        lookupLabel: cc === 'kr' ? '카카오맵 도보 길찾기' : '구글 지도 도보 길찾기',
+      },
+    });
+  }
+  return out;
+}
+
 export async function recommendTransitRoutes(opts: {
   mode: TransitMode;
   from: RouteEndpoint;
@@ -2977,8 +3161,10 @@ export async function recommendTransitRoutes(opts: {
   const directKm = hasCoords(from) && hasCoords(to) ? distanceKm([from.lat, from.lng], [to.lat, to.lng]) : 10;
   const cc = hasCoords(from) ? transitCountryAt([from.lat, from.lng]) : 'kr';
 
+  if (mode === 'walk') return recommendWalk(from, to, directKm, cc);
   if (mode === 'car') return recommendCar(from, to, directKm, cc);
   if (mode === 'bus') return recommendBus(from, to, directKm, cc);
   if (mode === 'train') return recommendTrain(from, to, directKm, cc);
+  if (mode === 'ship') return recommendShip(from, to, directKm);
   return recommendPlane(from, to, directKm, cc);
 }

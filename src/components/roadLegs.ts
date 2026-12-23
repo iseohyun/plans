@@ -8,26 +8,39 @@
 import { useEffect, useMemo, useState } from 'react';
 import { hasPoint, type PlanEntry } from '../types/plan';
 import { roadPath, type Pt } from '../services/roads';
-import { fetchOsrmDrivingPath } from '../services/osrmRoute';
+import { fetchOsrmDrivingPath, fetchOsrmWalkingPath } from '../services/osrmRoute';
 import { stopsOf } from './planFocus';
 
 /** 이동 수단 글에 이 말이 있으면 길이 아닌 철길 · 하늘길 · 뱃길이라 곧은 선 */
-const NOT_ROAD = /KTX|SRT|ITX|JR|기차|열차|철도|무궁화|새마을|지하철|전철|호선|신칸센|新幹線|電車|비행|항공|배편|페리|선박|여객선|도보|걸어|train|flight|ferry|walk/i;
+const NOT_ROAD = /KTX|SRT|ITX|JR|기차|열차|철도|무궁화|새마을|지하철|전철|호선|신칸센|新幹線|電車|비행|항공|배편|페리|선박|여객선|유람선|도선|크루즈|보트|요트|train|flight|ferry|ship|boat|cruise/i;
+/** 도보 이동 여부 (OSRM foot 프로필 사용) */
+const IS_WALK = /도보|걸어|걷기|산책|walk/i;
+/** 일정 제목 · 메모에 선박/유람선 이동이 명시된 경우 (섬↔선착장 구간 차도 라우팅 차단) */
+const SHIP_HINT = /유람선|선박|배편|페리|여객선|도선|크루즈|선착장|귀항|승선|ferry|cruise/i;
 
-/** 이웃한 약속 쌍(위치 있는 것). 비행기 · 기차로 떠나는 구간과 이동 수단이 철길 · 뱃길 · 도보인 구간은 뺀다 */
+/** 이웃한 약속 쌍(위치 있는 것). 비행기 · 기차로 떠나는 구간과 이동 수단이 철길 · 뱃길인 구간은 뺀다 */
 export function roadLegPairs(entries: PlanEntry[]) {
   const placed = stopsOf(entries).filter((s) => hasPoint(s.root));
-  const out: { key: string; a: Pt; b: Pt; saved?: Pt[] }[] = [];
+  const out: { key: string; a: Pt; b: Pt; walk?: boolean; saved?: Pt[] }[] = [];
   placed.slice(1).forEach((sb, i) => {
     const a = placed[i].root;
     const b = sb.root;
     if (a.transport && a.transport.kind !== 'bus') return;
     const by = `${b.move?.by ?? ''} ${a.moveAfter?.by ?? ''}`;
     if (NOT_ROAD.test(by)) return;
+    // 이동 메모가 없더라도 출발/도착 제목·메모에 유람선·선박 이동이 명시되면 해상 구간으로 보고 차도 라우팅 제외
+    if (!by.trim()) {
+      const aTxt = `${a.name} ${a.memo ?? ''}`;
+      const bTxt = `${b.name} ${b.memo ?? ''}`;
+      if ((SHIP_HINT.test(aTxt) && SHIP_HINT.test(bTxt)) || /유람선.*이동|선박.*이동|유람선.*귀항|배편/.test(bTxt)) {
+        return;
+      }
+    }
+    const walk = b.move?.mode === 'walk' || a.moveAfter?.mode === 'walk' || IS_WALK.test(by);
     const saved =
       (b.move?.info?.roadPts && b.move.info.roadPts.length >= 2 ? b.move.info.roadPts : undefined) ??
       (a.moveAfter?.info?.roadPts && a.moveAfter.info.roadPts.length >= 2 ? a.moveAfter.info.roadPts : undefined);
-    out.push({ key: `${a.id}>${b.id}`, a: { lat: a.lat!, lng: a.lng! }, b: { lat: b.lat!, lng: b.lng! }, saved });
+    out.push({ key: `${a.id}>${b.id}`, a: { lat: a.lat!, lng: a.lng! }, b: { lat: b.lat!, lng: b.lng! }, walk, saved });
   });
   return out;
 }
@@ -38,7 +51,7 @@ export function roadLegPairs(entries: PlanEntry[]) {
  */
 export function useRoadLegs(entries: PlanEntry[], enabled = true): Map<string, Pt[]> {
   const pairs = useMemo(() => roadLegPairs(entries), [entries]);
-  const sig = pairs.map((p) => `${p.key}@${p.a.lat},${p.a.lng}>${p.b.lat},${p.b.lng}:${p.saved?.length ?? 0}`).join('|');
+  const sig = pairs.map((p) => `${p.key}@${p.a.lat},${p.a.lng}>${p.b.lat},${p.b.lng}:${p.walk ? 'w' : 'd'}:${p.saved?.length ?? 0}`).join('|');
   const [legs, setLegs] = useState<Map<string, Pt[]>>(() => new Map());
   useEffect(() => {
     if (!enabled || !pairs.length) {
@@ -59,9 +72,9 @@ export function useRoadLegs(entries: PlanEntry[], enabled = true): Map<string, P
       let shownAt = performance.now();
       for (const p of pairs) {
         if (out.has(p.key)) continue;
-        const osrm = await fetchOsrmDrivingPath(p.a, p.b);
+        const osrm = p.walk ? await fetchOsrmWalkingPath(p.a, p.b) : await fetchOsrmDrivingPath(p.a, p.b);
         if (!alive) return;
-        const path = osrm ?? (await roadPath(p.a, p.b));
+        const path = osrm ?? (p.walk ? null : await roadPath(p.a, p.b));
         if (!alive) return;
         if (path && path.length >= 2) out.set(p.key, path.slice(1, -1));
         if (performance.now() - shownAt > 300) {

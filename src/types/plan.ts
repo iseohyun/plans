@@ -219,7 +219,7 @@ export interface TransitSubwayLeg {
 
 /** 이동 서랍 · 집중 지도 표시용 세부 구간 한 줄 (교통수단 · 출발/도착지 · 시간 · 정거장 수 · 경로 좌표) */
 export interface TransitStep {
-  kind: 'walk' | 'bus' | 'subway' | 'transfer' | 'train' | 'plane' | 'taxi' | 'car';
+  kind: 'walk' | 'bus' | 'subway' | 'transfer' | 'train' | 'plane' | 'taxi' | 'car' | 'ship';
   transport: string;
   fromName?: string;
   fromLat?: number;
@@ -355,7 +355,7 @@ export interface TransitInfo {
 export type Move = {
   min?: number;
   by?: string;
-  mode?: 'car' | 'bus' | 'train' | 'plane';
+  mode?: 'walk' | 'car' | 'bus' | 'train' | 'plane' | 'ship';
   detail?: string;
   info?: TransitInfo;
 };

@@ -647,7 +647,7 @@ export function PlanTimeline({
                 <span className={styles.moveLine} aria-hidden="true" />
                 {mv.mode && (
                   <svg className={`ico ico-14 ${styles.moveIco}`} aria-hidden="true">
-                    <use href={`/icons.svg#i-${mv.mode}`} />
+                    <use href={`/icons.svg#i-${mv.mode === 'walk' ? 'steps' : mv.mode}`} />
                   </svg>
                 )}
                 <span className={styles.moveBy}>{mv.by}</span>

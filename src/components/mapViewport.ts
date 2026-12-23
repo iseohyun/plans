@@ -123,7 +123,10 @@ export function buildLegSegments(
   const info = move?.info;
   const mainLabel = shortBadgeText(info?.vehicleLabel || move?.by);
   const mainColor = info?.lineColor || legColor;
-  const mainDash = move?.mode === 'plane' ? '8 5' : undefined;
+  const isShip = move?.mode === 'ship' || /배편|페리|여객선|유람선|도선|크루즈|선박|보트|요트|ferry|ship|boat|cruise/i.test(
+    `${move?.by ?? ''} ${info?.serviceKind ?? ''} ${info?.vehicleLabel ?? ''}`,
+  );
+  const mainDash = move?.mode === 'plane' ? '8 5' : isShip ? '6 5' : move?.mode === 'walk' ? '2 5' : undefined;
 
   const board =
     info?.board && typeof info.board.lat === 'number' && typeof info.board.lng === 'number'
@@ -143,9 +146,11 @@ export function buildLegSegments(
     const pts =
       move?.mode === 'plane'
         ? buildArcPoints(from, to)
-        : effectiveVia && effectiveVia.length >= 2
-          ? [from, ...effectiveVia, to]
-          : [from, ...(effectiveVia ?? []), to];
+        : isShip
+          ? buildArcPoints(from, to, 18)
+          : effectiveVia && effectiveVia.length >= 2
+            ? [from, ...effectiveVia, to]
+            : [from, ...(effectiveVia ?? []), to];
     return [
       {
         key: `leg-${legIdx}-main`,
@@ -409,7 +414,8 @@ export function buildFocusedStepParts(
           ? spec.move.info.roadPts
           : spec.viaPath;
       if (step.kind === 'plane') pts = buildArcPoints(a, b, 24);
-      else if (step.kind === 'bus' || step.kind === 'taxi' || step.kind === 'car') pts = sliceViaBetween(effectiveVia, a, b);
+      else if (step.kind === 'ship') pts = buildArcPoints(a, b, 18);
+      else if (step.kind === 'bus' || step.kind === 'taxi' || step.kind === 'car' || step.kind === 'walk') pts = sliceViaBetween(effectiveVia, a, b);
       else pts = [a, b];
       if (step.kind === 'bus') stopMarkers = step.rideStops ?? pts;
     }
@@ -463,7 +469,7 @@ export function buildFocusedStepParts(
           : step.min
             ? `${shortMode} · ${formatMinutes(weightMin)}`
             : shortMode;
-    const dash = step.kind === 'walk' ? '2 5' : step.kind === 'taxi' ? '8 4' : step.kind === 'plane' ? '8 6' : undefined;
+    const dash = step.kind === 'walk' ? '2 5' : step.kind === 'taxi' ? '8 4' : step.kind === 'plane' ? '8 6' : step.kind === 'ship' ? '6 5' : undefined;
 
     out.push({
       idx,
@@ -689,13 +695,14 @@ export type MoverIconId = 'i-steps' | 'i-bike' | 'i-bus' | 'i-train' | 'i-plane'
 export function moverIconFor(kind?: TransitStep['kind'], move?: Move | null, fallbackText?: string): MoverIconId {
   if (kind === 'walk') return 'i-steps';
   if (kind === 'plane') return 'i-plane';
+  if (kind === 'ship') return 'i-ship';
   if (kind === 'train' || kind === 'subway' || kind === 'transfer') return 'i-train';
   if (kind === 'bus') return 'i-bus';
   if (kind === 'car' || kind === 'taxi') return 'i-car';
   const txt = `${move?.by ?? ''} ${move?.info?.serviceKind ?? ''} ${move?.info?.lineName ?? ''} ${fallbackText ?? ''}`;
   if (/자전거|따릉이|bike|cycle/i.test(txt)) return 'i-bike';
   if (/도보|걷기|산책|walk/i.test(txt)) return 'i-steps';
-  if (/배|페리|여객선|크루즈|선박|ferry|ship/i.test(txt)) return 'i-ship';
+  if (/배|페리|여객선|유람선|도선|크루즈|선박|보트|요트|ferry|ship|boat|cruise/i.test(txt)) return 'i-ship';
   if (move?.mode === 'plane' || /비행기|항공|공항|flight|air/i.test(txt)) return 'i-plane';
   if (move?.mode === 'train' || /KTX|SRT|ITX|무궁화|기차|열차|지하철|호선|전철|신칸센|철도|train|subway/i.test(txt)) return 'i-train';
   if (move?.mode === 'bus' || /버스|bus/i.test(txt)) return 'i-bus';

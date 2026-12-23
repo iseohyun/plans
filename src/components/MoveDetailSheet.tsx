@@ -29,6 +29,7 @@ interface Props {
   onFocusMap?: () => void;
   onUpdateMove?: (next: Move) => void;
   onEditMemo?: () => void;
+  onDeleteMove?: () => void;
   onClose: () => void;
 }
 
@@ -47,6 +48,7 @@ export function MoveDetailSheet({
   onFocusMap,
   onUpdateMove,
   onEditMemo,
+  onDeleteMove,
   onClose,
 }: Props) {
   const [extraOpen, setExtraOpen] = useState(false);
@@ -179,10 +181,25 @@ export function MoveDetailSheet({
           <p className={stayStyles.moveDetailNote}>{move.detail}</p>
         ) : null}
 
-        <div className={stayStyles.moveFooter} style={{ gridTemplateColumns: onEditMemo ? '1fr 1fr' : '1fr' }}>
+        <div
+          className={stayStyles.moveFooter}
+          style={{ gridTemplateColumns: onEditMemo && onDeleteMove ? '1.3fr 0.8fr 0.8fr' : onEditMemo ? '1fr 1fr' : '1fr' }}
+        >
           {onEditMemo && (
             <button type="button" className={page.btnPrimary} onClick={onEditMemo}>
               교통편 다시 고르기
+            </button>
+          )}
+          {onDeleteMove && (
+            <button
+              type="button"
+              className={page.btnDanger}
+              onClick={() => {
+                if (!confirm('이 이동 교통편을 삭제할까요?')) return;
+                onDeleteMove();
+              }}
+            >
+              삭제
             </button>
           )}
           <button type="button" className={page.btn} onClick={onClose}>

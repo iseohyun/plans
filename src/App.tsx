@@ -429,6 +429,18 @@ export default function App() {
                   closeOverlays();
                   go('settings');
                 }}
+                movesToggle={
+                  currentPlan
+                    ? {
+                        on: settings.showMoves,
+                        onToggle: () => {
+                          const next = !settings.showMoves;
+                          patchSettings({ showMoves: next });
+                          showToast(next ? '이동 수단 표시' : '이동 수단 생략');
+                        },
+                      }
+                    : undefined
+                }
                 onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
                 editActive={editMode}
                 showShare={showShare}

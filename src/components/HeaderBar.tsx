@@ -19,6 +19,8 @@ interface Props {
   onSettingsPage: () => void;
   /** 현재 화면에만 해당하는 설정 */
   screenSettings?: ReactNode;
+  /** 플랜 출력 시 헤더 발자취 아이콘(i-trail): 켜면 이동 수단 출력, 끄면 이동 수단 생략 (표준) */
+  movesToggle?: { on: boolean; onToggle: () => void };
   /** 편집 모드 켜고 끄기. 주면(플랜 화면) 연필 아이콘이 보인다 */
   onEdit?: () => void;
   editActive?: boolean;
@@ -75,6 +77,7 @@ export function HeaderBar({
   onTheme,
   onSettingsPage,
   screenSettings,
+  movesToggle,
   onEdit,
   editActive,
   onHome,
@@ -141,6 +144,17 @@ export function HeaderBar({
             onClick={mapPin.onToggle}
           >
             <Icon name="map" />
+          </button>
+        )}
+        {movesToggle && (
+          <button
+            className="cg-icon-btn"
+            title={movesToggle.on ? '이동 수단 표시 중 (누르면 생략)' : '이동 수단 생략 중 (누르면 표시)'}
+            aria-label="이동 수단 표시 전환"
+            aria-pressed={movesToggle.on}
+            onClick={movesToggle.onToggle}
+          >
+            <Icon name="trail" />
           </button>
         )}
         {onEdit && (
