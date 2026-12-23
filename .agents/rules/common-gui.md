@@ -37,6 +37,8 @@
 
 | 항목 ID | 판 | 결정 | 날짜 | 메모 |
 | :--- | :--- | :--- | :--- | :--- |
+| stay-form-preset-fav-choseong-and-settings-sync | 다음 판(미정) | 적용 | 2026-12-23 | `stayHistory.ts`(이전 숙소 수집 · 한글 초성 검색 · 즐겨찾기 ★) · `StayForm.tsx`(`상호명(별명)` · 드롭다운 · ★ 토글) · `byosSettings.ts` · `byosStorage.ts`(`iseohyun-data/settings/plans.settings.json` 항목별 `updatedAt` 기준 다중 기기 양방향 동기화) |
+| timeline-more-menu-details-and-plan-b | 다음 판(미정) | 적용 | 2026-12-23 | `PlanTimeline.tsx`(일정 줄 클릭=선택, 제목 오른쪽 `Plan B` 배지, 선택/호버 시 오른쪽 `…` 메뉴: 지도·상세·이동수단·B·전화기) · `EntryDetailSheet.tsx`(JSON 상세 표시/편집) · `ScenarioSheet.tsx`(Plan A/B/C/D 추가·편집·삭제·확정) · `PlanPage.tsx`(지도 `[이전 → 후보 → 다음]` 시나리오 비교) · `public/icons.svg`(`i-more`·`i-phone`) |
 | header-title-owner-updated-meta | 다음 판(미정) | 적용 | 2026-12-23 | `types/plan.ts`(`formatCompactUpdatedAt`/`formatPlanHeaderMeta`) · `HeaderBar.tsx` · `App.tsx` · `SharedPlanPage.tsx`: 헤더 제목 옆 괄호로 원본 소유자 이름 · 간결 업데이트 시각(해/월/일 생략, 최소 `HH:MM`) 표시 |
 | drawer-shadow-content-side-only | 다음 판(미정) | 적용 | 2026-12-23 | `RightSidebar.tsx` · `RightSidebar.module.css`: 반쪽 화면(601~1279px) 덮개 패널 그림자를 본문 방향(`±12px 0 24px -8px`)으로만 드리우고 레일(`.railBox`)을 패널 그림자 위층(`z-index: calc(var(--z-drawer) + 1)`)에 배치 |
 | byos-event-sync-and-list-refresh | 다음 판(미정) | 적용 | 2026-12-23 | `firebase.ts`(`localStorage` `uid` 포함 토큰 공유) · `byosStorage.ts`(`pendingCount`) · `planStore.ts`(저장 시 토큰 만료 안내 · `refreshPlansFromDrive`) · `RightSidebar.tsx`(목록 헤더 `i-refresh` 1클릭 재인증+동기화 · 배지) · `PlanPage.tsx`(누락 플랜 URL 복구 버튼) |

@@ -52,6 +52,8 @@ import {
   type StoredDocRow,
 } from './byosStorage';
 import { auth, connectGoogleDrive, getDriveAccessToken } from './firebase';
+import { onByosSettingsDirty } from './byosSettings';
+import { refreshPendingCount } from './byosStorage';
 import { showToast } from './toast';
 import type { ByosEnvelope, ByosPlanData, ByosShareScope } from './byos';
 
@@ -131,6 +133,12 @@ function scheduleDriveSync() {
     });
   }, 450);
 }
+
+// 앱 설정 · 즐겨찾기 숙소 변경 시에도 BYOS Google Drive 동기화를 예약한다
+onByosSettingsDirty(() => {
+  void refreshPendingCount();
+  scheduleDriveSync();
+});
 
 /**
  * 목록 새로고침(수동 동기화):
@@ -383,7 +391,7 @@ async function mutateEntries(_uid: string, planId: string, change: (entries: Pla
   await writePlanRow({ ...plan, entries: next }, row);
 }
 
-const KEEP_KEYS = ['move', 'moveAfter', 'meal', 'end', 'memo', 'branch', 'src'] as const;
+const KEEP_KEYS = ['move', 'moveAfter', 'meal', 'end', 'memo', 'branch', 'src', 'details', 'alternatives'] as const;
 
 export function saveEntry(uid: string, planId: string, input: EntryInput, entryId?: string) {
   return mutateEntries(uid, planId, (entries) => {

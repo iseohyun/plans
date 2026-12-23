@@ -16,7 +16,9 @@ import {
   compareEntries,
   compareStays,
   type ActualTrack,
+  type EntryDetails,
   type Plan,
+  type PlanAlternative,
   type PlanEntry,
   type Stay,
   type Transport,
@@ -125,6 +127,28 @@ export function planToByos(
         ...(Object.keys(priv).length ? { private: priv } : {}),
       };
       out.transport = tr;
+    }
+    if (e.details && Object.keys(e.details).length > 0) {
+      out.details = { ...e.details };
+    }
+    if (e.alternatives?.length) {
+      out.alternatives = e.alternatives.map((alt, aIdx) => ({
+        id: alt.id || `alt-${aIdx + 1}`,
+        name: alt.name,
+        ...(compactObj({
+          label: alt.label,
+          place: alt.place,
+          address: alt.address,
+          lat: alt.lat,
+          lng: alt.lng,
+          scope: alt.scope,
+          regionCode: alt.regionCode,
+          sigunguCode: alt.sigunguCode,
+          country: alt.country,
+          memo: alt.memo,
+        })),
+        ...(alt.details && Object.keys(alt.details).length > 0 ? { details: { ...alt.details } } : {}),
+      }));
     }
     return out;
   });
@@ -280,6 +304,39 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           }) as Partial<Transport>),
         };
         entry.transport = tr;
+      }
+      if (e.details && typeof e.details === 'object' && !Array.isArray(e.details) && Object.keys(e.details).length > 0) {
+        entry.details = { ...(e.details as EntryDetails) };
+      }
+      if (Array.isArray(e.alternatives) && e.alternatives.length > 0) {
+        const alts: PlanAlternative[] = [];
+        e.alternatives.forEach((raw, aIdx) => {
+          if (!raw || typeof raw !== 'object') return;
+          const a = raw as Record<string, unknown>;
+          const name = typeof a.name === 'string' ? a.name : typeof a.place === 'string' ? a.place : '';
+          if (!name) return;
+          const alt: PlanAlternative = {
+            id: typeof a.id === 'string' && a.id ? a.id : `alt-${aIdx + 1}`,
+            name,
+            ...(compactObj({
+              label: typeof a.label === 'string' ? a.label : undefined,
+              place: typeof a.place === 'string' ? a.place : undefined,
+              address: typeof a.address === 'string' ? a.address : undefined,
+              lat: typeof a.lat === 'number' ? a.lat : undefined,
+              lng: typeof a.lng === 'number' ? a.lng : undefined,
+              scope: a.scope === 'domestic' || a.scope === 'overseas' ? a.scope : undefined,
+              regionCode: typeof a.regionCode === 'string' ? a.regionCode : undefined,
+              sigunguCode: typeof a.sigunguCode === 'string' ? a.sigunguCode : undefined,
+              country: typeof a.country === 'string' ? a.country : undefined,
+              memo: typeof a.memo === 'string' ? a.memo : undefined,
+            }) as Partial<PlanAlternative>),
+          };
+          if (a.details && typeof a.details === 'object' && !Array.isArray(a.details) && Object.keys(a.details as object).length > 0) {
+            alt.details = { ...(a.details as EntryDetails) };
+          }
+          alts.push(alt);
+        });
+        if (alts.length) entry.alternatives = alts;
       }
       return entry;
     })

@@ -1,5 +1,14 @@
 import type { ByosEnvelope, ByosPlanData } from './byos';
 import { getDriveAccessToken, setDriveAccessToken } from './firebase';
+import {
+  SETTINGS_FILENAME,
+  buildByosSettingsDoc,
+  isByosSettingsDirty,
+  loadByosSettingsMeta,
+  mergeRemoteByosSettings,
+  saveByosSettingsMeta,
+  type ByosSettingsEnvelope,
+} from './byosSettings';
 
 /**
  * SH BYOS Local-First 저장소 + Google Drive(drive.file) 어댑터 + 자산(assets/) 저장소.
@@ -69,7 +78,7 @@ function setSyncState(patch: Partial<SyncState>) {
 export async function refreshPendingCount(): Promise<number> {
   try {
     const rows = await localListAllRows();
-    const count = rows.filter((r) => r.dirty).length;
+    const count = rows.filter((r) => r.dirty).length + (isByosSettingsDirty() ? 1 : 0);
     if (count !== syncState.pendingCount) setSyncState({ pendingCount: count });
     return count;
   } catch {
@@ -273,6 +282,7 @@ interface DriveFolders {
   plansId: string;
   assetsId: string;
   sharedId: string;
+  settingsId: string;
 }
 
 let cachedFolders: { token: string; folders: DriveFolders } | null = null;
@@ -328,12 +338,13 @@ async function ensureFolder(token: string, parentId: string | null, name: string
 async function ensureDriveFolders(token: string): Promise<DriveFolders> {
   if (cachedFolders && cachedFolders.token === token) return cachedFolders.folders;
   const rootId = await ensureFolder(token, null, 'iseohyun-data');
-  const [plansId, sharedId] = await Promise.all([
+  const [plansId, sharedId, settingsId] = await Promise.all([
     ensureFolder(token, rootId, 'plans'),
     ensureFolder(token, rootId, 'shared'),
+    ensureFolder(token, rootId, 'settings'),
   ]);
   const assetsId = await ensureFolder(token, plansId, 'assets');
-  const folders: DriveFolders = { rootId, plansId, assetsId, sharedId };
+  const folders: DriveFolders = { rootId, plansId, assetsId, sharedId, settingsId };
   cachedFolders = { token, folders };
   return folders;
 }
@@ -570,6 +581,58 @@ export async function syncWithGoogleDrive(opts?: {
         );
         const tx = db.transaction(STORE_ASSETS, 'readwrite');
         await idbReq(tx.objectStore(STORE_ASSETS).put({ ...a, dirty: false, remoteFileId: uploaded.id } satisfies StoredAssetRow));
+      }
+
+      // 4-2) 앱별 설정 · 즐겨찾기 숙소(settings/plans.settings.json) 양방향 동기화
+      try {
+        const localSettingsMeta = loadByosSettingsMeta();
+        const remoteSettingsFile = await findDriveFile(token, folders.settingsId, SETTINGS_FILENAME);
+        let shouldPushSettings = localSettingsMeta.dirty;
+        let settingsFileId = remoteSettingsFile?.id || localSettingsMeta.remoteFileId;
+
+        if (remoteSettingsFile) {
+          const sameRemote =
+            localSettingsMeta.remoteFileId === remoteSettingsFile.id &&
+            localSettingsMeta.remoteModifiedTime === remoteSettingsFile.modifiedTime &&
+            !localSettingsMeta.dirty;
+          if (!sameRemote) {
+            const remoteDoc = await downloadDriveJson<ByosSettingsEnvelope>(token, remoteSettingsFile.id);
+            if (remoteDoc && remoteDoc.spec === 'sh-byos/1.0' && remoteDoc.kind === 'settings') {
+              const merged = mergeRemoteByosSettings(remoteDoc, remoteSettingsFile.id, remoteSettingsFile.modifiedTime);
+              if (merged.pulled) pulled++;
+              shouldPushSettings = merged.needsPush;
+            }
+          }
+        } else if (!localSettingsMeta.updatedAt) {
+          // 원격에 아직 설정 파일이 없고 로컬에도 저장된 설정이 있으면 최초 1회 업로드
+          shouldPushSettings = true;
+        }
+
+        if (shouldPushSettings) {
+          const docToUpload = buildByosSettingsDoc();
+          const uploaded = await uploadDriveMultipart(
+            token,
+            settingsFileId ? {} : { name: SETTINGS_FILENAME, parents: [folders.settingsId] },
+            JSON.stringify(docToUpload, null, 2),
+            'application/json',
+            settingsFileId,
+          );
+          const curMeta = loadByosSettingsMeta();
+          saveByosSettingsMeta({
+            ...curMeta,
+            rev: docToUpload.meta.rev,
+            createdAt: docToUpload.meta.createdAt,
+            updatedAt: docToUpload.meta.updatedAt,
+            settingsUpdatedAt: docToUpload.data.settingsUpdatedAt,
+            favoriteStaysUpdatedAt: docToUpload.data.favoriteStaysUpdatedAt,
+            dirty: false,
+            remoteFileId: uploaded.id,
+            remoteModifiedTime: uploaded.modifiedTime,
+          });
+          pushed++;
+        }
+      } catch (err) {
+        console.warn('[plans] BYOS 설정 · 즐겨찾기 동기화 건너뜀', err);
       }
 
       // 5) index.json 경량 색인 갱신

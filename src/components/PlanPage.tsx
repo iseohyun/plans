@@ -7,8 +7,10 @@ import { showToast } from '../services/toast';
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
 import { MoveSheet } from './MoveSheet';
 import { MoveDetailSheet } from './MoveDetailSheet';
+import { EntryDetailSheet } from './EntryDetailSheet';
+import { ScenarioSheet } from './ScenarioSheet';
 import type { GeoResult } from '../services/geocode';
-import { MEAL_LABEL, abroadOf, hasPoint, mapEntriesOf, mealAt, type ActualTrack, type ActualVisit, type Plan, type PlanEntry, type Stay } from '../types/plan';
+import { MEAL_LABEL, abroadOf, hasPoint, mapEntriesOf, mealAt, planAltLabel, type ActualTrack, type ActualVisit, type EntryDetails, type Plan, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
 import { JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
 import { prefetchWants, type PrefetchState } from '../services/mapPrefetch';
 import { isJapanRegion } from '../constants/regions';
@@ -137,7 +139,7 @@ export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, o
   if (!plan) {
     return loaded ? <PlanNotFound uid={uid} onBack={onBack} /> : <p className={page.muted}>불러오는 중…</p>;
   }
-  return <PlanEditor key={plan.id} uid={uid} plan={plan} editMode={editMode} view={view} onBack={onBack} prefetch={prefetch} />;
+  return <PlanEditor key={plan.id} uid={uid} plan={plan} allPlans={plans} editMode={editMode} view={view} onBack={onBack} prefetch={prefetch} />;
 }
 
 function PlanNotFound({ uid, onBack }: { uid: string; onBack: () => void }) {
@@ -257,9 +259,10 @@ type MapMode = 'street' | 'region';
  * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도로 화면을 가득 채운다(리모컨의 「원래 크기로」 · Esc · 뒤로 가기로 닫음).
  * 타임라인 · 지도에서 일정이나 날짜에 마우스를 올리거나 고르면 양쪽에서 같이 진하게 보인다.
  */
-function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefetch }: {
+function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly = false, prefetch }: {
   uid: string;
   plan: Plan;
+  allPlans?: Plan[];
   editMode: boolean;
   view: PlanView;
   onBack: () => void;
@@ -416,8 +419,131 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
     });
   /** 실제 보기: 실제 동선이 있는 플랜에서 레일의 「실제」를 골랐을 때 */
   const actualView = view === 'actual' && !!plan.actual && !!actualMatch;
-  /** 지도(거리 · 행정구역) · 재생에 쓸 일정: 해외 여행이면 국내 공항(출발 · 도착)은 빼고 그린다 */
-  const mapEntries = useMemo(() => mapEntriesOf(plan.entries), [plan.entries]);
+  /** 상세 정보(JSON) 서랍 대상 (altIndex가 있으면 Plan B/C/D 후보 상세) */
+  const [detailTarget, setDetailTarget] = useState<{ entryId: string; altIndex?: number; fromScenario?: boolean } | null>(null);
+  /** 시나리오 검토(Plan B/C/D) 서랍 대상 일정 id */
+  const [scenarioEntryId, setScenarioEntryId] = useState<string | null>(null);
+  /** 지도 시나리오 검토 프리뷰: altIndex === -1이면 Plan A, 0 이상이면 alternatives[altIndex] */
+  const [scenarioPreview, setScenarioPreview] = useState<{ entryId: string; altIndex: number } | null>(null);
+
+  /** 지도(거리 · 행정구역) · 재생에 쓸 일정:
+   *  - 시나리오 검토 중이면 [이전 위치 일정 → 선택한 후보지(Plan A/B/C/D) → 다음 위치 일정]만 한눈에 보이게 구성
+   *  - 일반 보기에서는 해외 여행이면 국내 공항(출발 · 도착)은 빼고 그린다 */
+  const mapEntries = useMemo(() => {
+    const base = mapEntriesOf(plan.entries);
+    if (!scenarioPreview) return base;
+    const idx = plan.entries.findIndex((x) => x.id === scenarioPreview.entryId);
+    if (idx < 0) return base;
+    const target = plan.entries[idx];
+    const alt = scenarioPreview.altIndex >= 0 ? target.alternatives?.[scenarioPreview.altIndex] : undefined;
+    const candidate: PlanEntry = alt
+      ? {
+          ...target,
+          name: `[${planAltLabel(scenarioPreview.altIndex, alt.label)}] ${alt.name}`,
+          place: alt.place || alt.name,
+          address: alt.address,
+          lat: alt.lat,
+          lng: alt.lng,
+          scope: alt.scope ?? target.scope,
+          regionCode: alt.regionCode ?? target.regionCode,
+          sigunguCode: alt.sigunguCode ?? target.sigunguCode,
+          country: alt.country ?? target.country,
+        }
+      : { ...target, name: `[Plan A] ${target.name}` };
+    let prev: PlanEntry | undefined;
+    for (let i = idx - 1; i >= 0; i--) {
+      if (hasPoint(plan.entries[i])) {
+        prev = plan.entries[i];
+        break;
+      }
+    }
+    let next: PlanEntry | undefined;
+    for (let i = idx + 1; i < plan.entries.length; i++) {
+      if (hasPoint(plan.entries[i])) {
+        next = plan.entries[i];
+        break;
+      }
+    }
+    return [prev, candidate, next].filter((x): x is PlanEntry => !!x);
+  }, [plan.entries, scenarioPreview]);
+
+  /** 일정(Plan A 또는 Plan B/C/D)의 상세 JSON 정보 저장 */
+  const saveEntryDetails = async (
+    entryId: string,
+    altIndex: number | undefined,
+    details: EntryDetails,
+    patch?: { place?: string; address?: string; memo?: string },
+  ) => {
+    const target = plan.entries.find((x) => x.id === entryId);
+    if (!target) return;
+    if (altIndex === undefined) {
+      await patchEntry(uid, plan.id, entryId, {
+        details: Object.keys(details).length ? details : undefined,
+        ...(patch?.place !== undefined ? { place: patch.place } : {}),
+        ...(patch?.address !== undefined ? { address: patch.address } : {}),
+        ...(patch?.memo !== undefined ? { memo: patch.memo } : {}),
+      });
+      showToast('상세 정보를 저장했습니다');
+      return;
+    }
+    const alts = (target.alternatives ?? []).slice();
+    if (!alts[altIndex]) return;
+    alts[altIndex] = {
+      ...alts[altIndex],
+      details: Object.keys(details).length ? details : undefined,
+      ...(patch?.place !== undefined ? { place: patch.place } : {}),
+      ...(patch?.address !== undefined ? { address: patch.address } : {}),
+      ...(patch?.memo !== undefined ? { memo: patch.memo } : {}),
+    };
+    await patchEntry(uid, plan.id, entryId, { alternatives: alts });
+    showToast(`${planAltLabel(altIndex, alts[altIndex].label)} 상세 정보를 저장했습니다`);
+  };
+
+  /** 일정의 대안 시나리오 목록(Plan B, C, D…) 저장 */
+  const saveEntryAlternatives = async (entryId: string, alts: PlanAlternative[]) => {
+    await patchEntry(uid, plan.id, entryId, { alternatives: alts.length ? alts : undefined });
+    showToast('시나리오 목록을 저장했습니다');
+  };
+
+  /** Plan B/C/D 후보를 Plan A(대표 일정)와 교체 */
+  const promoteAlternative = async (entryId: string, altIndex: number) => {
+    const target = plan.entries.find((x) => x.id === entryId);
+    const alts = (target?.alternatives ?? []).slice();
+    const chosen = alts[altIndex];
+    if (!target || !chosen) return;
+    const demoted: PlanAlternative = {
+      id: target.id + '-prev-' + Date.now().toString(36),
+      name: target.name,
+      ...(target.place ? { place: target.place } : {}),
+      ...(target.address ? { address: target.address } : {}),
+      ...(target.lat !== undefined ? { lat: target.lat } : {}),
+      ...(target.lng !== undefined ? { lng: target.lng } : {}),
+      ...(target.scope ? { scope: target.scope } : {}),
+      ...(target.regionCode ? { regionCode: target.regionCode } : {}),
+      ...(target.sigunguCode ? { sigunguCode: target.sigunguCode } : {}),
+      ...(target.country ? { country: target.country } : {}),
+      ...(target.memo ? { memo: target.memo } : {}),
+      ...(target.details ? { details: target.details } : {}),
+    };
+    alts[altIndex] = demoted;
+    await patchEntry(uid, plan.id, entryId, {
+      name: chosen.name,
+      place: chosen.place,
+      address: chosen.address,
+      lat: chosen.lat,
+      lng: chosen.lng,
+      scope: chosen.scope,
+      regionCode: chosen.regionCode,
+      sigunguCode: chosen.sigunguCode,
+      country: chosen.country,
+      memo: chosen.memo,
+      details: chosen.details,
+      alternatives: alts,
+    });
+    setScenarioPreview({ entryId, altIndex: -1 });
+    setDetailTarget(null);
+    showToast(`「${chosen.name}」을(를) 대표 일정(Plan A)으로 확정했습니다`);
+  };
   /** 약속 사이 구간 중 실제로 지나간 길로 맞춘 것. 계획 보기는 선으로 그리고, 실제 보기는 재생 점만 이 길로 간다 */
   const legs = useMemo(() => legsOf(mapEntries, actualMatch, plan.actual), [mapEntries, actualMatch, plan.actual]);
   /** 약속 사이 큰길 경로(실제로 지나간 길이 없는 구간). 계획 보기는 선으로 그리고, 실제 보기는 재생 점만 이 길로 간다 */
@@ -1179,6 +1305,42 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
             />
           )}
         </div>
+        {scenarioPreview && (() => {
+          const se = plan.entries.find((x) => x.id === scenarioPreview.entryId);
+          if (!se) return null;
+          const alts = se.alternatives ?? [];
+          return (
+            <div className={styles.scenarioBar} role="region" aria-label="시나리오 지도 검토">
+              <span className={styles.scenarioBarLabel}>시나리오 검토</span>
+              <div className={styles.scenarioChips}>
+                <button
+                  type="button"
+                  className={`${styles.scenarioChip} ${scenarioPreview.altIndex === -1 ? styles.scenarioChipOn : ''}`}
+                  onClick={() => setScenarioPreview({ entryId: se.id, altIndex: -1 })}
+                >
+                  Plan A · {se.place || se.name}
+                </button>
+                {alts.map((a, idx) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    className={`${styles.scenarioChip} ${scenarioPreview.altIndex === idx ? styles.scenarioChipOn : ''}`}
+                    onClick={() => setScenarioPreview({ entryId: se.id, altIndex: idx })}
+                  >
+                    {planAltLabel(idx, a.label)} · {a.place || a.name}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className={styles.scenarioExit}
+                onClick={() => setScenarioPreview(null)}
+              >
+                전체 경로
+              </button>
+            </div>
+          );
+        })()}
         {mapMode === 'region' && formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
         {mapMode === 'region' && overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
         {!large && prefetch && (prefetch.state?.running || prefetchHere) && (
@@ -1381,6 +1543,8 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
           onVisitLabel={actualView && !readOnly ? setVisitLabel : undefined}
           onEntryActual={actualView && !readOnly ? setEntryActual : undefined}
           readOnly={readOnly}
+          onOpenDetails={(e) => setDetailTarget({ entryId: e.id })}
+          onOpenScenarios={(e) => setScenarioEntryId(e.id)}
         />
       </section>
 
@@ -1400,6 +1564,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
               if (st) void deleteStay(st);
             }}
             onClose={() => setStayForm(null)}
+            allPlans={allPlans}
           />
         </div>
       )}
@@ -1415,6 +1580,71 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
           }}
         />
       )}
+      {scenarioEntryId && (() => {
+        const idx = plan.entries.findIndex((x) => x.id === scenarioEntryId);
+        const se = idx >= 0 ? plan.entries[idx] : undefined;
+        if (!se) return null;
+        return (
+          <ScenarioSheet
+            entry={se}
+            prevEntry={plan.entries[idx - 1]}
+            nextEntry={plan.entries[idx + 1]}
+            activeAltIndex={scenarioPreview?.entryId === se.id ? scenarioPreview.altIndex : null}
+            readOnly={readOnly}
+            onClose={() => setScenarioEntryId(null)}
+            onPreview={(altIndex) => setScenarioPreview(altIndex === null ? null : { entryId: se.id, altIndex })}
+            onSelectForDetail={(altIndex) => {
+              setScenarioPreview({ entryId: se.id, altIndex: altIndex ?? -1 });
+              setScenarioEntryId(null);
+              setDetailTarget({ entryId: se.id, altIndex, fromScenario: true });
+            }}
+            onSaveAlternatives={(alts) => saveEntryAlternatives(se.id, alts)}
+            onPromoteAlt={(altIdx) => promoteAlternative(se.id, altIdx)}
+          />
+        );
+      })()}
+      {detailTarget && (() => {
+        const de = plan.entries.find((x) => x.id === detailTarget.entryId);
+        if (!de) return null;
+        const altIdx = detailTarget.altIndex;
+        const alt = altIdx !== undefined ? de.alternatives?.[altIdx] : undefined;
+        const badgeLabel =
+          altIdx !== undefined
+            ? planAltLabel(altIdx, alt?.label)
+            : (de.alternatives?.length ?? 0) > 0
+              ? 'Plan A'
+              : undefined;
+        return (
+          <EntryDetailSheet
+            entry={de}
+            altIndex={altIdx}
+            badgeLabel={badgeLabel}
+            overseas={de.scope ? de.scope === 'overseas' : !!abroad}
+            readOnly={readOnly}
+            onClose={() => setDetailTarget(null)}
+            onSaveDetails={readOnly ? undefined : (d, p) => saveEntryDetails(de.id, altIdx, d, p)}
+            onPromoteToMain={readOnly || altIdx === undefined ? undefined : () => promoteAlternative(de.id, altIdx)}
+            onDeleteAlt={
+              readOnly || altIdx === undefined
+                ? undefined
+                : async () => {
+                    const next = (de.alternatives ?? []).filter((_, i) => i !== altIdx);
+                    await saveEntryAlternatives(de.id, next);
+                    if (scenarioPreview?.entryId === de.id && scenarioPreview.altIndex === altIdx) setScenarioPreview(null);
+                    setDetailTarget(null);
+                  }
+            }
+            onBackToScenarios={
+              detailTarget.fromScenario
+                ? () => {
+                    setDetailTarget(null);
+                    setScenarioEntryId(de.id);
+                  }
+                : undefined
+            }
+          />
+        );
+      })()}
       {moveDetail && (() => {
         const curIdx = plan.entries.findIndex((x) => x.id === moveDetail.entry.id);
         const curEntry = curIdx >= 0 ? plan.entries[curIdx] : undefined;

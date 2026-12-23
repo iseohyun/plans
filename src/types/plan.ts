@@ -54,6 +54,62 @@ export interface PlanEntry {
   branch?: Branch;
   /** 다른 곳(출처)에서 가져온 일정이면 그 표시(services/feedMerge.ts) */
   src?: ItemSrc;
+  /**
+   * 일정(식당 · 장소 등) 확장 상세 정보(JSON).
+   * 메뉴명, 메뉴설명, 방문일, 끼니, 추천여부, 상호, 주소, 운영시간, 휴무일, 전화번호 등 자유 확장 필드를 그대로 보존한다.
+   */
+  details?: EntryDetails;
+  /** 대안 시나리오 후보지 목록(0번 = Plan B, 1번 = Plan C, 2번 = Plan D …) */
+  alternatives?: PlanAlternative[];
+}
+
+/** 식당 · 장소 등 일정 확장 상세 JSON 필드 (영문 · 한글 키 모두 수용) */
+export interface EntryDetails {
+  menuName?: string;
+  menuDesc?: string;
+  visitDate?: string;
+  meal?: string;
+  recommended?: boolean | string;
+  shopName?: string;
+  address?: string;
+  hours?: string;
+  closedDays?: string;
+  phone?: string;
+  [key: string]: unknown;
+}
+
+/** 일정의 대안 시나리오 후보지(Plan B, C, D …) */
+export interface PlanAlternative {
+  id: string;
+  /** 표시 라벨(미지정 시 순서대로 Plan B, Plan C, Plan D…) */
+  label?: string;
+  name: string;
+  place?: string;
+  address?: string;
+  lat?: number;
+  lng?: number;
+  scope?: Scope;
+  regionCode?: string;
+  sigunguCode?: string;
+  country?: string;
+  memo?: string;
+  details?: EntryDetails;
+}
+
+/** 0 → 'Plan B', 1 → 'Plan C', 2 → 'Plan D' ... */
+export function planAltLabel(index: number, custom?: string): string {
+  if (custom?.trim()) return custom.trim();
+  const code = 66 + index; // 'B' = 66
+  return code <= 90 ? `Plan ${String.fromCharCode(code)}` : `Plan B${index + 1}`;
+}
+
+/** 일정 또는 후보지의 details에서 전화번호 추출(phone · 전화번호 · tel 키 지원) */
+export function entryPhoneOf(details?: EntryDetails): string | undefined {
+  if (!details) return undefined;
+  const raw = details.phone ?? details['전화번호'] ?? details['tel'];
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed || undefined;
 }
 
 /** 나뉜 구간의 갈래: L 왼쪽 · R 오른쪽 */

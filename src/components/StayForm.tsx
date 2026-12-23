@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { shrinkImage } from '../services/image';
 import { safeUrl } from '../constants/platforms';
 import { Icon } from './Icon';
-import { CURRENCIES, nightsOf, type StayInput, type StayPayment } from '../types/plan';
+import { CURRENCIES, nightsOf, type Plan, type Stay, type StayInput, type StayPayment } from '../types/plan';
+import { onByosFavoritesSynced } from '../services/byosSettings';
+import { collectStayPresets, loadFavoriteStays, matchesStayQuery, toggleFavoriteStay } from '../services/stayHistory';
 import { dayLabel } from './planFocus';
 import page from './Page.module.css';
 import { AssetImg } from './AssetImg';
 import styles from './PlanPage.module.css';
+import s from './StayForm.module.css';
 
 /** 입력 중인 숙박. 숫자 · 선택 값도 입력 칸 그대로 글로 둔다 */
 export interface StayDraft {
@@ -61,7 +64,7 @@ export function stayDraftFrom(s: StayInput): StayDraft {
 /** 빈 칸은 빼고 저장할 모양으로. 맞지 않으면 까닭을 던진다 */
 export function stayInputFrom(d: StayDraft): StayInput {
   const t = (v: string) => v.trim() || undefined;
-  if (!d.name.trim()) throw new Error('상호명을 적어 주세요.');
+  if (!d.name.trim()) throw new Error('상호명(별명)을 적어 주세요.');
   if (!d.checkIn || !d.checkOut) throw new Error('체크인 · 체크아웃 날짜를 골라 주세요.');
   if (d.checkOut <= d.checkIn) throw new Error('체크아웃은 체크인 다음 날 이후여야 합니다.');
   const price = d.price.trim() ? Number(d.price.replace(/,/g, '')) : undefined;
@@ -103,6 +106,8 @@ interface Props {
   onSubmit: () => void;
   onRemove?: () => void;
   onClose: () => void;
+  /** 이전 숙박 자동 완성 · 초성 검색 · 즐겨찾기 추천용 전체 플랜 목록 */
+  allPlans?: Plan[];
 }
 
 /** 날짜 칸 옆에 붙이는 요일: 2026-12-11 → (금) */
@@ -112,14 +117,91 @@ const weekday = (date: string) => (date ? dayLabel(date).slice(5) : '');
  * 숙박 예약 상자: 상호 · 주소 · 체크인/아웃 · 가격 · 예약번호 · 예약자 · 기타.
  * 예약번호 PIN은 가려 두고 「보기」로 보인다. 모든 값은 본인만 읽는 플랜 문서에만 저장한다.
  */
-export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose }: Props) {
+export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose, allPlans = [] }: Props) {
   const [showPin, setShowPin] = useState(false);
   const [imgBusy, setImgBusy] = useState(false);
   const [imgError, setImgError] = useState<string | null>(null);
+  const [favs, setFavs] = useState<Set<string>>(() => loadFavoriteStays());
+  useEffect(() => onByosFavoritesSynced(setFavs), []);
+  const [dropOpen, setDropOpen] = useState(false);
+  const [hiIdx, setHiIdx] = useState(0);
+  const nameBoxRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+
+  const presets = useMemo(() => collectStayPresets(allPlans, favs), [allPlans, favs]);
+  const filteredPresets = useMemo(
+    () => presets.filter((p) => matchesStayQuery(`${p.name} ${p.stay.address ?? ''}`, draft.name)),
+    [presets, draft.name],
+  );
+  const trimmedName = draft.name.trim();
+  const isCurrentFav = !!trimmedName && favs.has(trimmedName);
+
+  useEffect(() => {
+    setHiIdx(0);
+  }, [draft.name, dropOpen]);
+
+  useEffect(() => {
+    if (!dropOpen) return;
+    const onDown = (ev: MouseEvent) => {
+      if (nameBoxRef.current?.contains(ev.target as Node)) return;
+      setDropOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [dropOpen]);
+
+  const applyPreset = (st: Stay) => {
+    onChange({
+      ...draft,
+      name: st.name,
+      address: st.address ?? draft.address,
+      addressEn: st.addressEn ?? draft.addressEn,
+      checkInFrom: st.checkInFrom ?? draft.checkInFrom,
+      checkInTo: st.checkInTo ?? draft.checkInTo,
+      checkOutBy: st.checkOutBy ?? draft.checkOutBy,
+      currency: st.currency ?? draft.currency,
+      vatIncluded: st.vatIncluded ?? draft.vatIncluded,
+      payment: st.payment ?? draft.payment,
+      site: st.site ?? draft.site,
+      bookingUrl: st.bookingUrl ?? draft.bookingUrl,
+      guestName: st.guestName ?? draft.guestName,
+      guestNameEn: st.guestNameEn ?? draft.guestNameEn,
+      email: st.email ?? draft.email,
+      phone: st.phone ?? draft.phone,
+      room: st.room ?? draft.room,
+      breakfast: st.breakfast ?? draft.breakfast,
+      cancelPolicy: st.cancelPolicy ?? draft.cancelPolicy,
+    });
+    setDropOpen(false);
+  };
+
+  const onToggleFav = (name: string) => {
+    if (!name.trim()) return;
+    setFavs(toggleFavoriteStay(name));
+  };
+
+  const onNameKeyDown = (ev: KeyboardEvent<HTMLInputElement>) => {
+    if (!dropOpen || !filteredPresets.length) return;
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      setHiIdx((i) => (i + 1) % filteredPresets.length);
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      setHiIdx((i) => (i - 1 + filteredPresets.length) % filteredPresets.length);
+    } else if (ev.key === 'Enter') {
+      const picked = filteredPresets[hiIdx];
+      if (picked && picked.name !== draft.name.trim()) {
+        ev.preventDefault();
+        applyPreset(picked.stay);
+      }
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      setDropOpen(false);
+    }
+  };
   const pickCapture = async (file: File | undefined) => {
     if (!file) return;
     setImgBusy(true);
@@ -151,10 +233,99 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
         </button>
       </div>
       <div className={styles.form}>
-        <label className={styles.wide}>
-          <span>상호명 <span className={styles.req}>(꼭)</span></span>
-          <input value={draft.name} onChange={(e) => set('name', e.target.value)} maxLength={120} required />
-        </label>
+        <div ref={nameBoxRef} className={`${styles.wide} ${s.nameField}`}>
+          <label>
+            <span>상호명(별명) <span className={styles.req}>(꼭)</span></span>
+            <div className={s.nameRow}>
+              <input
+                className={s.nameInput}
+                value={draft.name}
+                onChange={(e) => {
+                  set('name', e.target.value);
+                  if (presets.length > 0) setDropOpen(true);
+                }}
+                onFocus={() => {
+                  if (presets.length > 0) setDropOpen(true);
+                }}
+                onKeyDown={onNameKeyDown}
+                maxLength={120}
+                placeholder="숙소 이름 · 별명 또는 초성(예: ㅅㄹ) 입력"
+                autoComplete="off"
+                required
+              />
+              <button
+                type="button"
+                className={`${s.starBtn} ${isCurrentFav ? s.starOn : ''}`}
+                disabled={!trimmedName}
+                title={isCurrentFav ? '즐겨찾기 해제' : '즐겨찾기 추가 (다음 입력 시 상단 우선 노출)'}
+                aria-label={isCurrentFav ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+                aria-pressed={isCurrentFav}
+                onClick={() => onToggleFav(draft.name)}
+              >
+                {isCurrentFav ? '★' : '☆'}
+              </button>
+              {presets.length > 0 && (
+                <button
+                  type="button"
+                  className={s.dropBtn}
+                  title="이전 숙박 목록 열기/닫기"
+                  aria-label="이전 숙박 목록"
+                  aria-expanded={dropOpen}
+                  onClick={() => setDropOpen((v) => !v)}
+                >
+                  {dropOpen ? '▴' : '▾'}
+                </button>
+              )}
+            </div>
+          </label>
+          {dropOpen && presets.length > 0 && (
+            <ul className={s.dropdown} role="listbox" aria-label="이전 숙박 추천 목록">
+              {filteredPresets.length === 0 ? (
+                <li className={s.dropEmpty}>일치하는 이전 숙소가 없습니다.</li>
+              ) : (
+                filteredPresets.map((item, idx) => (
+                  <li
+                    key={item.name}
+                    role="option"
+                    aria-selected={idx === hiIdx}
+                    className={`${s.dropItem} ${idx === hiIdx ? s.dropItemOn : ''}`}
+                    onMouseEnter={() => setHiIdx(idx)}
+                  >
+                    <button
+                      type="button"
+                      className={`${s.dropStar} ${item.favorite ? s.dropStarOn : ''}`}
+                      title={item.favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+                      aria-label={`${item.name} 즐겨찾기 ${item.favorite ? '해제' : '추가'}`}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        onToggleFav(item.name);
+                      }}
+                    >
+                      {item.favorite ? '★' : '☆'}
+                    </button>
+                    <button
+                      type="button"
+                      className={s.dropMain}
+                      onClick={() => applyPreset(item.stay)}
+                    >
+                      <span className={s.dropText}>
+                        <span className={s.dropName}>{item.name}</span>
+                        {(item.stay.address || item.stay.site) && (
+                          <span className={s.dropSub}>
+                            {[item.stay.address, item.stay.site].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </span>
+                      {item.stay.checkIn && (
+                        <span className={s.dropDate}>{item.stay.checkIn.slice(2, 7).replace('-', '/')}</span>
+                      )}
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+          )}
+        </div>
         <label className={styles.wide}>
           주소
           <input value={draft.address} onChange={(e) => set('address', e.target.value)} maxLength={200} />

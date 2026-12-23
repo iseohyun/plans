@@ -158,3 +158,22 @@
   .nearBox { padding: 8px 0; border-width: 1px 0; border-style: dashed; border-radius: 0; background: none; }
 }
 .mapBar > :first-child { flex: 1; min-width: 0; }
+/* 시나리오 지도 검토 바: 이전 → 후보(Plan A/B/C/D) → 다음 비교 전환 */
+.scenarioBar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 10px; border-top: 1px solid var(--line); background: var(--sunken);
+  font-size: 0.78rem;
+}
+.scenarioBarLabel { font-weight: 700; color: var(--accent); flex: none; }
+.scenarioChips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.scenarioChip {
+  padding: 3px 9px; border-radius: var(--r-pill); border: 1px solid var(--line);
+  background: var(--surface); color: var(--fg); font: inherit; font-size: 0.76rem; cursor: pointer;
+}
+.scenarioChip:hover { background: var(--active); }
+.scenarioChipOn { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 700; }
+.scenarioExit {
+  flex: none; padding: 3px 9px; border-radius: var(--r-md); border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font: inherit; font-size: 0.76rem; cursor: pointer;
+}
+.scenarioExit:hover { background: var(--active); color: var(--fg); }

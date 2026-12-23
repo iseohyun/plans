@@ -1,7 +1,7 @@
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { TRANSPORT_LABEL, type MealKind, type Move, abroadOf, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
+import { TRANSPORT_LABEL, entryPhoneOf, type MealKind, type Move, abroadOf, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
 import { areaGroups, stayAreaOf, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
 import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
@@ -129,6 +129,10 @@ interface Props {
   onEntryActual?: (entryId: string, value: { key: string; label: string } | 'cancel' | 'accept' | 'plan' | null) => void;
   /** 공유받은 플랜(받은 사람 화면): 연필 · 「!」처럼 고치는 단추를 모두 숨긴다 */
   readOnly?: boolean;
+  /** … → 상세설정 아이콘 클릭 시 일정 확장 상세(JSON) 서랍 열기 */
+  onOpenDetails?: (e: PlanEntry) => void;
+  /** Plan B 배지 또는 … → B 아이콘 클릭 시 시나리오(Plan B/C/D) 서랍 열기 */
+  onOpenScenarios?: (e: PlanEntry) => void;
 }
 
 type Row =
@@ -200,7 +204,7 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onAddMeal, onSetMeal, onEditMove, onSaveQuickMove, onPreviewQuickMove, onSelectMove, focusedMoveKey, onOpenMoveDetail, inline, actual, actualTrack, onVisitLabel, onEntryActual, readOnly,
+  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onAddMeal, onSetMeal, onEditMove, onSaveQuickMove, onPreviewQuickMove, onSelectMove, focusedMoveKey, onOpenMoveDetail, inline, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios,
 }: Props) {
   // 숙박 상호를 줄여 쓰지 않고 다 보이려고, 타임라인 너비를 재서 줄 수를 정한다.
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -250,6 +254,25 @@ export function PlanTimeline({
   })();
   /** 읽기 모드: 연필을 눌러 펼친 줄(고치기 · 식사 넣기) */
   const [menuId, setMenuId] = useState<string | null>(null);
+  /** 읽기 모드: 오른쪽 …(더보기) 액션 팝오버가 열린 일정 id */
+  const [moreId, setMoreId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!moreId) return;
+    const onDocDown = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('[data-more-menu]')) return;
+      setMoreId(null);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setMoreId(null);
+    };
+    document.addEventListener('mousedown', onDocDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreId]);
   /** 펼친 상자의 높이(재어서 아래 줄들을 그만큼 내린다) */
   // 상자 요소가 바뀔 때마다(같은 일정이라도 다시 그려지면) 새로 재고 지켜본다. 높이가 모자라면 아래(지도)와 겹친다
   const [editorH, setEditorH] = useState(420);
@@ -772,23 +795,14 @@ export function PlanTimeline({
           <div key={e.id} data-entry={e.id} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter }}>
             <button
               className={styles.entryBtn}
-              onClick={(ev) => {
+              onClick={() => {
+                setMoreId(null);
                 if (e.transport && !editable && onOpenTransport) {
                   setTrPop(null);
                   onOpenTransport(e);
                   return;
                 }
-                if (!readOnly && onSaveQuickMove && !e.transport) {
-                  const rowEl = ev.currentTarget.closest<HTMLElement>('[data-entry]') ?? ev.currentTarget;
-                  if (trPop?.id === e.id) {
-                    setTrPop(null);
-                    toggle(f);
-                  } else {
-                    onSelect(f);
-                    setTrPop({ id: e.id, anchorEl: rowEl });
-                  }
-                  return;
-                }
+                setTrPop(null);
                 toggle(f);
               }}
               title={[entryTitle(e), e.memo, e.address].filter(Boolean).join(' · ')}
@@ -888,6 +902,22 @@ export function PlanTimeline({
                 ) : null;
               })()}
             </button>
+            {/* 대안 시나리오(Plan B/C/D…)가 있으면 제목 오른쪽에 Plan B 배지 표시 */}
+            {!e.transport && (e.alternatives?.length ?? 0) > 0 && onOpenScenarios && (
+              <button
+                type="button"
+                className={styles.planBBadge}
+                title="대안 시나리오(Plan B · C · D…) 검토"
+                aria-label={`${e.name} Plan B 시나리오 검토`}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  setMoreId(null);
+                  onOpenScenarios(e);
+                }}
+              >
+                Plan B
+              </button>
+            )}
             {/* 실제 보기: 계획과 다르면 「!」. 누르면 아래에 실제로 반영 · 수정 */}
             {check && !readOnly && (
               <button className={`${styles.bang} ${decideId === e.id ? styles.bangOn : ''}`} title="계획과 다릅니다: 실제로 반영할지 수정할지 정하기"
@@ -915,19 +945,114 @@ export function PlanTimeline({
                 </button>
               </span>
             )}
-            {/* 읽기 모드: 각 일정 오른쪽에 편집 버튼은 노출하지 않고, 위치가 있을 때 지도 앱 열기(i-pin)만 표시 */}
-            {isSel && !editable && (
-              <span className={styles.actions}>
-                {onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
+            {/* 읽기 모드: 선택 또는 호버 시 오른쪽에 …(더보기) 버튼 표시 → 지도 · 상세설정 · 이동수단 · Plan B · 전화기 */}
+            {!editable && (isSel || isOn(e) || moreId === e.id) && (
+              <span className={styles.actions} data-more-menu>
+                {isSel && onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
                     onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>
                 )}
-                {!e.transport && (hasPoint(e) || e.address) && (
-                  <button className={styles.pen} title="지도 앱으로 열기" aria-label={`${e.place || e.name} 지도 앱으로 열기`}
-                    onClick={() => openInMap({ name: e.place || e.name, lat: e.lat, lng: e.lng, address: e.address, overseas: e.scope ? e.scope === 'overseas' : !!abroad })}>
-                    <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
-                  </button>
-                )}
+                {!e.transport && (() => {
+                  const phone = entryPhoneOf(e.details);
+                  const canMap = hasPoint(e) || !!e.address;
+                  const open = moreId === e.id;
+                  return (
+                    <span className={styles.moreWrap}>
+                      <button
+                        type="button"
+                        className={`${styles.pen} ${open ? styles.penOn : ''}`}
+                        title="더보기 (지도 · 상세 · 이동수단 · Plan B)"
+                        aria-label={`${e.name} 더보기`}
+                        aria-expanded={open}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          onSelect(f);
+                          setMoreId(open ? null : e.id);
+                        }}
+                      >
+                        <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-more" /></svg>
+                      </button>
+                      {open && (
+                        <div className={styles.moreMenu} role="menu" aria-label={`${e.name} 빠른 동작`}>
+                          {canMap && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={styles.moreIconBtn}
+                              title="지도 앱으로 열기"
+                              aria-label="지도 앱으로 열기"
+                              onClick={() => {
+                                setMoreId(null);
+                                openInMap({ name: e.place || e.name, lat: e.lat, lng: e.lng, address: e.address, overseas: e.scope ? e.scope === 'overseas' : !!abroad });
+                              }}
+                            >
+                              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
+                            </button>
+                          )}
+                          {onOpenDetails && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={styles.moreIconBtn}
+                              title="상세 정보 (메뉴 · 운영시간 · 전화번호 등)"
+                              aria-label="상세 정보"
+                              onClick={() => {
+                                setMoreId(null);
+                                onOpenDetails(e);
+                              }}
+                            >
+                              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-info" /></svg>
+                            </button>
+                          )}
+                          {!readOnly && onSaveQuickMove && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={styles.moreIconBtn}
+                              title="이동수단 선택 · 추천"
+                              aria-label="이동수단 선택"
+                              onClick={(ev) => {
+                                const rowEl = ev.currentTarget.closest<HTMLElement>('[data-entry]') ?? ev.currentTarget;
+                                setMoreId(null);
+                                onSelect(f);
+                                setTrPop({ id: e.id, anchorEl: rowEl });
+                              }}
+                            >
+                              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bus" /></svg>
+                            </button>
+                          )}
+                          {onOpenScenarios && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={styles.moreIconBtn}
+                              title="Plan B 시나리오 검토 · 추가 · 편집"
+                              aria-label="Plan B 시나리오"
+                              onClick={() => {
+                                setMoreId(null);
+                                onOpenScenarios(e);
+                              }}
+                            >
+                              <span className={styles.planBIconText}>B</span>
+                            </button>
+                          )}
+                          {phone && (
+                            <a
+                              role="menuitem"
+                              className={styles.moreIconBtn}
+                              href={`tel:${phone.replace(/[^0-9+*#]/g, '')}`}
+                              title={`전화 걸기 (${phone})`}
+                              aria-label={`전화 걸기 ${phone}`}
+                              onClick={() => setMoreId(null)}
+                            >
+                              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-phone" /></svg>
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </span>
+                  );
+                })()}
               </span>
             )}
           </div>

@@ -1,0 +1,48 @@
+.head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+}
+.headTitleWrap { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.badge {
+  flex: none; padding: 2px 7px; border-radius: var(--r-pill);
+  background: var(--accent); color: var(--bg); font-size: 0.72rem; font-weight: 700;
+}
+.title {
+  margin: 0; font-size: 1rem; font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.headActions { display: flex; align-items: center; gap: 2px; flex: none; }
+.editOn { background: var(--fg); color: var(--bg); }
+
+.body { display: grid; gap: 14px; }
+.kv { margin: 0; display: grid; gap: 8px; }
+.kvRow {
+  display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line); align-items: baseline;
+}
+.kvRow:last-child { border-bottom: 0; padding-bottom: 0; }
+.kvRow dt { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+.kvRow dd { margin: 0; font-size: 0.9rem; color: var(--fg); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+
+.phoneLink { color: var(--accent); font-weight: 700; text-decoration: none; }
+.phoneLink:hover { text-decoration: underline; }
+.recBadge {
+  display: inline-block; padding: 1px 8px; border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
+  font-size: 0.8rem; font-weight: 700;
+}
+
+.form { display: grid; gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.field { display: grid; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+.field input, .field select, .field textarea {
+  width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: var(--r-md);
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 0.88rem;
+}
+.full { grid-column: 1 / -1; }
+
+.footRow { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; padding-top: 4px; }
+.dangerBtn {
+  padding: 7px 14px; border-radius: var(--r-md); border: 1px solid var(--danger);
+  background: transparent; color: var(--danger); font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer;
+}
+.dangerBtn:hover { background: var(--danger); color: var(--on-danger); }

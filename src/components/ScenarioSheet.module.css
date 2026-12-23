@@ -1,0 +1,82 @@
+.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.headLeft { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.headBadge {
+  flex: none; padding: 2px 7px; border-radius: var(--r-pill);
+  background: var(--accent); color: var(--bg); font-size: 0.72rem; font-weight: 700;
+}
+.title {
+  margin: 0; font-size: 0.96rem; font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.headRight { display: flex; align-items: center; gap: 4px; flex: none; }
+.addBtn {
+  padding: 5px 10px; border-radius: var(--r-md); border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent);
+  font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.addBtn:hover { background: var(--accent); color: var(--bg); }
+
+.listWrap { display: grid; gap: 10px; }
+.contextLine {
+  margin: 0; padding: 6px 10px; border-radius: var(--r-md);
+  background: var(--sunken); font-size: 0.78rem; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.contextLine strong { color: var(--fg); }
+
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.card {
+  display: flex; align-items: center; gap: 6px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  transition: border-color var(--t-fast) ease, background var(--t-fast) ease;
+}
+.cardOn { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.cardMain {
+  flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px;
+  padding: 10px 10px; border: 0; background: transparent; text-align: left; cursor: pointer; color: inherit; font: inherit;
+}
+.tag {
+  flex: none; padding: 2px 7px; border-radius: var(--r-pill); margin-top: 1px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent);
+  font-size: 0.72rem; font-weight: 700; white-space: nowrap;
+}
+.tagA { background: var(--fg); color: var(--bg); }
+.cardInfo { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.cardTitleRow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.recChip {
+  padding: 0 6px; border-radius: var(--r-pill); font-size: 0.7rem; font-weight: 700;
+  background: color-mix(in srgb, var(--alert) 15%, transparent); color: var(--alert);
+}
+.cardSub {
+  font-size: 0.8rem; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dist { font-size: 0.74rem; color: var(--accent); font-variant-numeric: tabular-nums; }
+.cardActs { display: flex; align-items: center; gap: 2px; padding-right: 6px; flex: none; }
+
+.form { display: grid; gap: 10px; }
+.formHead { font-size: 0.9rem; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.field { display: grid; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+.field input {
+  width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: var(--r-md);
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 0.86rem;
+}
+.full { grid-column: 1 / -1; }
+.searchRow { display: flex; gap: 6px; }
+.searchRow input { flex: 1; min-width: 0; }
+.coordHint { font-size: 0.74rem; color: var(--accent); }
+.errText { font-size: 0.76rem; color: var(--danger); }
+.results {
+  list-style: none; margin: 4px 0 0; padding: 4px; border: 1px solid var(--line);
+  border-radius: var(--r-md); background: var(--surface); display: grid; gap: 2px;
+}
+.resultBtn {
+  width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--fg); cursor: pointer; display: grid; gap: 1px; font: inherit;
+}
+.resultBtn:hover { background: var(--active); }
+.resultBtn strong { font-size: 0.84rem; }
+.resultBtn span { font-size: 0.74rem; color: var(--muted); }
+.credit { padding: 4px 8px; font-size: 0.7rem; color: var(--muted); }
+.footRow { display: flex; gap: 8px; justify-content: flex-end; padding-top: 4px; }

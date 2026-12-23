@@ -26,6 +26,7 @@ import {
 } from './services/settings';
 import { HomeScreenSettings, PlanScreenSettings } from './components/SettingsParts';
 import { useLayer } from './services/layers';
+import { markByosSettingsChanged, onByosSettingsSynced } from './services/byosSettings';
 import { SettingsPage } from './components/SettingsPage';
 import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
 import { loadJapaneseFont } from './services/fonts';
@@ -102,6 +103,7 @@ export default function App() {
   }, []);
   useEffect(() => applyLook(settings), [settings]);
   useEffect(() => saveSettings(settings), [settings]);
+  useEffect(() => onByosSettingsSynced((synced) => setSettings(synced)), []);
   useEffect(() => {
     const onHash = () => setRoute((prev) => readHash(prev.sel));
     window.addEventListener('hashchange', onHash);
@@ -114,7 +116,14 @@ export default function App() {
     if (axis !== 'half') setHalfPanel(false);
   }, [axis]);
 
-  const patchSettings = useCallback((patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch })), []);
+  const patchSettings = useCallback((patch: Partial<Settings>) => {
+    setSettings((s) => {
+      const next = { ...s, ...patch };
+      saveSettings(next);
+      return next;
+    });
+    markByosSettingsChanged();
+  }, []);
 
   const go = (p: 'home' | SidePage, sel: ViewSel = route.sel) => {
     const hash = `#${p}${sel.kind === 'all' ? '' : `/${selId(sel)}`}`;

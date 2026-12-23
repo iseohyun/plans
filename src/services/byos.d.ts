@@ -96,6 +96,8 @@ export interface ByosEntry {
   move?: { min?: number; by?: string };
   moveAfter?: { min?: number; by?: string };
   transport?: ByosTransport;
+  details?: Record<string, unknown>;
+  alternatives?: Array<Record<string, unknown>>;
 }
 
 export interface ByosStayPublic {
