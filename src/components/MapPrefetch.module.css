@@ -1,6 +1,20 @@
 /* 지도 미리 받기(WebApp 「지도」 「미리 받기」): 지도 아래 「지금 받기」 줄, 한 번 묻는 서랍, 설정의 저장한 지도 자료 표 */
 
-.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
+.bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-top: 8px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); font-size: 0.84rem; color: var(--muted);
+}
+.askText { flex: 1 1 auto; min-width: 0; line-height: 1.4; }
+.barActions { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.accept {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 12px;
+  border: 1px solid var(--fg); border-radius: var(--r-pill); background: var(--fg); color: var(--bg);
+  font-size: 0.82rem; font-weight: 600;
+}
+.accept:hover { opacity: 0.88; }
+.accept :global(.ico) { width: 15px; height: 15px; }
 .now {
   display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px;
   border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font-size: 0.85rem;
@@ -11,8 +25,8 @@
 .meter > i { display: block; height: 100%; background: var(--accent); transition: width var(--t-fast) ease; }
 .count { font-variant-numeric: tabular-nums; }
 .stop {
-  min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-pill);
-  background: transparent; color: var(--fg); font-size: 0.85rem;
+  min-height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: transparent; color: var(--fg); font-size: 0.82rem; font-weight: 600;
 }
 .stop:hover { background: var(--active); }
 

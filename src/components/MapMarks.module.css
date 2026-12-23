@@ -100,23 +100,23 @@
 }
 .focusExit:hover { background: var(--fg); color: var(--bg); }
 .simBar {
-  position: absolute;
-  left: 10px;
-  right: 162px;
-  bottom: 10px;
-  z-index: 22;
-  max-width: 360px;
-  display: flex;
-  flex-direction: column;
+  width: min(360px, calc(100% - 176px));
   gap: 4px;
-  padding: 6px 9px;
-  border-radius: 12px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
 }
 @media (max-width: 600px) {
-  .simBar { right: 10px; max-width: none; }
+  .simBar { width: auto; }
+}
+.playHudBar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--active);
+  overflow: hidden;
+}
+.playHudFill {
+  height: 100%;
+  background: var(--alert);
+  border-radius: 999px;
+  transition: width 0.25s ease;
 }
 .simTop { display: flex; align-items: center; gap: 6px; font-size: 0.76rem; }
 .simBtn {

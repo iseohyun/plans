@@ -12,6 +12,7 @@ import {
   buildLegSegments,
   buildRouteDays,
   checkpointFracForStep,
+  moverIconFor,
   nextStepIndexForFocus,
   prevStepIndexForFocus,
   resolveLiveTransitFromGps,
@@ -27,7 +28,24 @@ import type { Move } from '../types/plan';
 import markStyles from './MapMarks.module.css';
 import { isLegendShown } from './SettingsParts';
 import { useSettings } from '../services/settings';
-import { clipRing, contains, coveredCountry, inRing, loadGeo, loadWorld, pickFeature, polygonsOf, type GeoFeature } from '../services/geo';
+import {
+  NEIGHBOR_MAX_LAT_DEG,
+  NEIGHBOR_MAX_LNG_DEG,
+  NEIGHBOR_MIN_PX_PER_DEG,
+  cachedNeighborAdmins,
+  clipRing,
+  contains,
+  coveredCountry,
+  featuresNear,
+  inRing,
+  loadGeo,
+  loadNeighborAdmin,
+  loadWorld,
+  pickFeature,
+  pickVisibleNeighbors,
+  polygonsOf,
+  type GeoFeature,
+} from '../services/geo';
 import { loadRoadArea, roadLinesIn } from '../services/roads';
 import styles from './RegionMap.module.css';
 
@@ -163,7 +181,6 @@ interface Props {
   onToggleFullscreen?: () => void;
   onToggleLayer?: () => void;
   playing?: boolean;
-  canPlay?: boolean;
   onTogglePlay?: () => void;
   onResetExtra?: () => void;
   /** 레이어 전환 시 이어받을 중심 좌표 · 축척 (Common GUI map-layer-view-sync) */
@@ -374,7 +391,6 @@ export function RegionMap({
   onToggleFullscreen,
   onToggleLayer,
   playing,
-  canPlay,
   onTogglePlay,
   onResetExtra,
   initialView,
@@ -447,13 +463,15 @@ export function RegionMap({
   useEffect(() => setError(null), [mainKey, detailKey]);
   const retry = useRetry(!!error);
   useEffect(() => {
+    appliedInitialRef.current = false;
+  }, [initialView]);
+  useEffect(() => {
     let alive = true;
     setGeo(null);
     setHover(null);
     setView(HOME);
     setHome(HOME);
     setDrawn([HOME]);
-    appliedInitialRef.current = false;
     const detail = detailKey ? detailKey.split('|').map((k) => loadGeo(k).catch(() => [] as GeoFeature[])) : [];
     Promise.all([Promise.all(mainKey.split('|').map((k) => loadGeo(k))), Promise.all(detail)])
       .then(([main, sub]) => {
@@ -554,10 +572,17 @@ export function RegionMap({
     setDrawn([nextView]);
   }, [focusBounds, shapes]);
 
-  // 주변국 · 세계지도 (1배 미만 축소 시 동아시아·세계까지 조망할 수 있도록 전체 범위 유지)
+  // 주변국 · 세계지도 자세한 판 + 일정 축척(≥ 36 px/deg · 경도 ≤ 24° · 위도 ≤ 20°)에서 화면에 드러난 이웃 나라 1단계 행정구역 동적 수신
   const [world, setWorld] = useState<GeoFeature[]>([]);
   const [worldFailed, setWorldFailed] = useState(false);
   const worldRetry = useRetry(worldFailed);
+  const [neighborAdmins, setNeighborAdmins] = useState<Record<string, GeoFeature[]>>(() => cachedNeighborAdmins());
+  const [neighborOnlineVer, setNeighborOnlineVer] = useState(0);
+  useEffect(() => {
+    const onOnline = () => setNeighborOnlineVer((n) => n + 1);
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
   useEffect(() => {
     let alive = true;
     loadWorld()
@@ -575,6 +600,87 @@ export function RegionMap({
     };
   }, [worldRetry]);
 
+  const primaryCountries = useMemo(
+    () => new Set(mainKey.split('|').map(coveredCountry).filter((c): c is string => Boolean(c))),
+    [mainKey],
+  );
+
+  // 가시 영역의 이웃 나라 행정구역 동적 다운로드 (디바운스 180ms · 가시 면적 순 최대 6개국 · saveData 존중)
+  const neighborLoadKey = (() => {
+    if (!shapes || !world.length) return '';
+    const rv = drawn[drawn.length - 1];
+    const r = visibleRect(rv, size);
+    const pxPerDeg = shapes.scale * r.ppu;
+    const [wLng, nLat] = shapes.unpt([r.x0, r.y0]);
+    const [eLng, sLat] = shapes.unpt([r.x1, r.y1]);
+    if (pxPerDeg < NEIGHBOR_MIN_PX_PER_DEG || eLng - wLng > NEIGHBOR_MAX_LNG_DEG || nLat - sLat > NEIGHBOR_MAX_LAT_DEG) {
+      return '';
+    }
+    return `${wLng.toFixed(2)},${sLat.toFixed(2)},${eLng.toFixed(2)},${nLat.toFixed(2)}`;
+  })();
+
+  useEffect(() => {
+    if (!neighborLoadKey || !world.length) return;
+    const navConn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (navConn?.saveData) return;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      const [wLng, sLat, eLng, nLat] = neighborLoadKey.split(',').map(Number);
+      const exclude = new Set<string>([...primaryCountries, ...Object.keys(neighborAdmins)]);
+      const picked = pickVisibleNeighbors(world, [wLng, sLat, eLng, nLat], exclude);
+      if (!picked.length) return;
+      void Promise.allSettled(picked.map((cc) => loadNeighborAdmin(cc))).then((res) => {
+        if (!alive) return;
+        const next: Record<string, GeoFeature[]> = {};
+        let added = 0;
+        res.forEach((r, idx) => {
+          if (r.status === 'fulfilled' && r.value?.length) {
+            next[picked[idx]] = r.value;
+            added++;
+          }
+        });
+        if (added > 0) setNeighborAdmins((prev) => ({ ...prev, ...next }));
+      });
+    }, 180);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [neighborLoadKey, world, mainKey, neighborOnlineVer]);
+
+  const neighborKeys = Object.keys(neighborAdmins)
+    .filter((cc) => !primaryCountries.has(cc) && neighborAdmins[cc]?.length)
+    .sort()
+    .join('|');
+
+  const neighborTopos = useMemo(() => {
+    if (!shapes || !neighborKeys) return [];
+    return neighborKeys.split('|').map((code) => {
+      const features = neighborAdmins[code];
+      const list = features.map((f) => {
+        const [bw, bs, be, bn] = f.properties.bbox;
+        const [x0b, y0b] = shapes.pt([bw, bn]);
+        const [x1b, y1b] = shapes.pt([be, bs]);
+        return { f, c: shapes.pt(f.properties.center), box: [x0b, y0b, x1b, y1b] as Bounds };
+      });
+      return { code, features, list, topo: buildEdges(features, shapes.pt) };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shapes, neighborKeys]);
+
+  const neighborDrawn = useMemo(() => {
+    if (!neighborTopos.length) return [];
+    return neighborTopos.map((nb) => {
+      const drawnNb = drawEdges(nb.topo, drawFrame);
+      return {
+        code: nb.code,
+        fills: drawnNb.fills.map((d, i) => ({ code: nb.features[i].properties.code, d })).filter((x) => Boolean(x.d)),
+        edges: drawnNb.edges,
+      };
+    });
+  }, [neighborTopos, drawFrame]);
+
   const seamMask = `seam${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const worldLayer = useMemo(() => {
     if (!shapes || !geo || !world.length) return null;
@@ -583,12 +689,9 @@ export function RegionMap({
       r.map((c, i) => { const [x, y] = pt(c); return `${i ? 'L' : 'M'}${x.toFixed(digits)},${y.toFixed(digits)}`; }).join('') + 'Z';
     // 0.06배 축소 시 주변국 전체(아시아·유라시아·태평양 등)가 끊기지 않도록 넉넉한 경위도 범위로 자름
     const reach = [-179.5, -80, 179.5, 82];
-    const covered = new Set(mainKey.split('|').map(coveredCountry).filter(Boolean));
-    const near = world.filter((f) => covered.has(f.properties.code)).map((f) => f.properties.bbox.map((v, i) => v + (i < 2 ? -0.2 : 0.2)));
+    const detailed = new Set<string>([...primaryCountries, ...(neighborKeys ? neighborKeys.split('|') : [])]);
     const meets = (b: number[], r: number[]) => b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1];
-    let foreign = '';
-    let border = '';
-    let seam = '';
+    const byCode: Array<{ code: string; f: GeoFeature; d: string }> = [];
     const outlines: { code: string; text: string; rings: number[][][] }[] = [];
     for (const f of world) {
       const { code, bbox } = f.properties;
@@ -596,18 +699,30 @@ export function RegionMap({
       const polys = polygonsOf(f);
       const d = polys.map((p) => p.map((r) => clipRing(r, reach)).filter((r) => r.length > 2).map(ring).join('')).join('');
       if (!d) continue;
-      if (covered.has(code)) {
-        seam += d;
-        continue;
+      byCode.push({ code, f, d });
+      if (!primaryCountries.has(code)) {
+        const rings = polys.map((p) => clipRing(p[0], reach).map(pt)).filter((r) => r.length > 2);
+        if (rings.length) outlines.push({ code, text: f.properties.shortName ?? f.properties.name, rings });
       }
-      foreign += d;
-      if (near.some((b) => meets(bbox, b))) border += d;
-      const rings = polys.map((p) => clipRing(p[0], reach).map(pt)).filter((r) => r.length > 2);
-      if (rings.length) outlines.push({ code, text: f.properties.shortName ?? f.properties.name, rings });
     }
-    return { foreign, seam: border ? seam : '', border, band: ((2 * 10) / 111.2) * shapes.scale, outlines };
+    let foreign = '';
+    for (const item of byCode) {
+      if (!detailed.has(item.code)) foreign += item.d;
+    }
+    // 양측 국경 ±10km 이음새 마스크: 주 나라와 동적 수신된 이웃 나라 각각의 인접 육지 경계 틈을 밀봉(바다로 번지지 않음)
+    const seams: Array<{ code: string; fillD: string; maskD: string }> = [];
+    for (const item of byCode) {
+      if (!detailed.has(item.code)) continue;
+      let maskD = '';
+      for (const other of byCode) {
+        if (other.code === item.code || !featuresNear(item.f, other.f, 0.2)) continue;
+        maskD += other.d;
+      }
+      if (maskD) seams.push({ code: item.code, fillD: item.d, maskD });
+    }
+    return { foreign, seams, band: ((2 * 10) / 111.2) * shapes.scale, outlines };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shapes, world]);
+  }, [shapes, world, primaryCountries, neighborKeys]);
 
   const stopKey = route?.map((r) => `${r.id}@${r.lat},${r.lng}@${r.regionCode ?? ''}`).join('|') ?? '';
   const stopDetail = useMemo(() => {
@@ -1229,6 +1344,17 @@ export function RegionMap({
             code: f.properties.code, text: f.properties.shortName ?? f.properties.name, level: shapes.labelLevel(f, true), c, box,
             visited: visited.has(f.properties.code),
           })),
+          ...neighborTopos.flatMap((nb) =>
+            nb.list.map(({ f, c, box }) => ({
+              code: `nb-${nb.code}-${f.properties.code}`,
+              text: f.properties.shortName ?? f.properties.name,
+              level: 2,
+              c,
+              box,
+              visited: false,
+              foreign: true,
+            })),
+          ),
           ...foreignLabels,
         ],
         vis,
@@ -1348,9 +1474,6 @@ export function RegionMap({
         onToggleLayer={onToggleLayer}
         showRoadSetting
         showLegendSetting
-        playing={playing}
-        canPlay={canPlay || !!focusedMove}
-        onTogglePlay={onTogglePlay}
       />
       {focusedMove && (
         <div className={markStyles.focusPill}>
@@ -1370,7 +1493,7 @@ export function RegionMap({
         </div>
       )}
       {focusedMove && focusedParts.length > 0 && (
-        <div className={markStyles.simBar}>
+        <div className={`cg-map-play-hud ${markStyles.simBar}`}>
           <div className={markStyles.simTop}>
             <button
               type="button"
@@ -1435,6 +1558,30 @@ export function RegionMap({
           />
         </div>
       )}
+      {!focusedMove && playing && cur >= 0 && route && route.length > 0 && (() => {
+        const curStop = route[cur];
+        const prevStop = cur > 0 ? route[cur - 1] : null;
+        const hudIcon = moverIconFor(liveOverlay?.stepPart.step.kind, curStop.move, curStop.title);
+        const pct = Math.round(((cur + (playLegProgress?.frac ?? 1)) / Math.max(1, route.length)) * 100);
+        return (
+          <div className={`cg-map-play-hud ${markStyles.simBar}`} role="status" aria-label="경로 재생 보조 정보">
+            <div className={markStyles.simTop}>
+              <svg className="ico ico-14" aria-hidden="true"><use href={`/icons.svg#${hudIcon}`} /></svg>
+              <span className={markStyles.simStatus}>
+                {liveOverlay?.liveLabel
+                  ? liveOverlay.liveLabel
+                  : prevStop
+                    ? `${prevStop.label} → ${curStop.label}${curStop.move?.by ? ` · ${curStop.move.by}` : ''}`
+                    : curStop.label}
+              </span>
+              <span style={{ color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{cur + 1}/{route.length}</span>
+            </div>
+            <div className={markStyles.playHudBar}>
+              <div className={markStyles.playHudFill} style={{ width: `${Math.max(4, Math.min(100, pct))}%` }} />
+            </div>
+          </div>
+        );
+      })()}
       <LockToast toast={lock.toast} onUnlock={lock.unlock} />
       <svg
         ref={svgRef}
@@ -1456,17 +1603,31 @@ export function RegionMap({
           if (u) setView((v) => zoomAt(v, e.shiftKey ? 1 / 2 : 2, u.x, u.y, zoomCap));
         }}
       >
-        {worldLayer?.foreign && (
+        {(worldLayer?.foreign || worldLayer?.seams.length || neighborDrawn.length > 0) && (
           <g aria-hidden="true">
-            {worldLayer.seam && (
-              <defs>
-                <mask id={seamMask}>
-                  <path d={worldLayer.border} fill="none" stroke="#fff" strokeWidth={worldLayer.band} strokeLinejoin="round" />
-                </mask>
-              </defs>
+            {worldLayer && worldLayer.seams.length > 0 && (
+              <>
+                <defs>
+                  {worldLayer.seams.map((sm) => (
+                    <mask key={sm.code} id={`${seamMask}-${sm.code}`}>
+                      <path d={sm.maskD} fill="none" stroke="#fff" strokeWidth={worldLayer.band} strokeLinejoin="round" />
+                    </mask>
+                  ))}
+                </defs>
+                {worldLayer.seams.map((sm) => (
+                  <path key={`seam-${sm.code}`} d={sm.fillD} className="cg-map-seam" mask={`url(#${seamMask}-${sm.code})`} />
+                ))}
+              </>
             )}
-            <path d={worldLayer.foreign} className="cg-map-foreign" />
-            {worldLayer.seam && <path d={worldLayer.seam} className="cg-map-seam" mask={`url(#${seamMask})`} />}
+            {worldLayer?.foreign && <path d={worldLayer.foreign} className="cg-map-foreign" />}
+            {neighborDrawn.map((nb) => (
+              <g key={`nb-${nb.code}`} data-neighbor-country={nb.code}>
+                {nb.fills.map((item) => (
+                  <path key={item.code} d={item.d} className="cg-map-foreign-area" />
+                ))}
+                {nb.edges && <path d={nb.edges} className="cg-map-foreign-edge" />}
+              </g>
+            ))}
           </g>
         )}
         {areas.list.map(({ f, d }) => {
@@ -2010,10 +2171,15 @@ export function RegionMap({
         {(() => {
           const liveMover = liveOverlay?.source === 'sim' ? shapes.pt([liveOverlay.pt.lng, liveOverlay.pt.lat]) : mover;
           const mFill = liveOverlay?.stepPart.step.kind === 'walk' ? '#0f172a' : liveOverlay?.stepPart.color;
+          const activeMove = liveOverlay ? null : cur >= 0 && route ? route[cur]?.move : null;
+          const iconId = moverIconFor(liveOverlay?.stepPart.step.kind, activeMove, cur >= 0 && route ? route[cur]?.title : undefined);
           return liveMover ? (
-            <g>
-              <circle cx={liveMover[0]} cy={liveMover[1]} r={11.5 / ppu} fill="none" stroke={mFill || 'var(--alert)'} strokeWidth={2.5 / ppu} opacity={0.62} />
-              <circle cx={liveMover[0]} cy={liveMover[1]} r={7 / ppu} className="cg-map-mover" style={mFill ? { fill: mFill } : undefined} />
+            <g transform={`translate(${liveMover[0]} ${liveMover[1]}) scale(${1 / ppu})`} pointerEvents="none">
+              <circle r={15.5} fill="none" stroke={mFill || 'var(--alert)'} strokeWidth={2.5} opacity={0.55} />
+              <circle r={12.5} className="cg-map-mover" style={mFill ? { fill: mFill } : undefined} />
+              <svg x={-7.5} y={-7.5} width={15} height={15} viewBox="0 0 24 24" className="cg-map-mover-ico">
+                <use href={`/icons.svg#${iconId}`} />
+              </svg>
             </g>
           ) : null;
         })()}

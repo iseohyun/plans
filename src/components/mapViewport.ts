@@ -674,6 +674,26 @@ export function resolveLiveTransitFromProgress(parts: FocusedStepPart[], frac: n
   return buildOverlayForStep('sim', part, stepFrac, pt);
 }
 
+/** Common GUI 이동 수단별 통일 선형 아이콘 ID (map-titlebar-play-hud-and-mode-mover 표준) */
+export type MoverIconId = 'i-steps' | 'i-bike' | 'i-bus' | 'i-train' | 'i-plane' | 'i-car' | 'i-ship';
+
+export function moverIconFor(kind?: TransitStep['kind'], move?: Move | null, fallbackText?: string): MoverIconId {
+  if (kind === 'walk') return 'i-steps';
+  if (kind === 'plane') return 'i-plane';
+  if (kind === 'train' || kind === 'subway' || kind === 'transfer') return 'i-train';
+  if (kind === 'bus') return 'i-bus';
+  if (kind === 'car' || kind === 'taxi') return 'i-car';
+  const txt = `${move?.by ?? ''} ${move?.info?.serviceKind ?? ''} ${move?.info?.lineName ?? ''} ${fallbackText ?? ''}`;
+  if (/자전거|따릉이|bike|cycle/i.test(txt)) return 'i-bike';
+  if (/도보|걷기|산책|walk/i.test(txt)) return 'i-steps';
+  if (/배|페리|여객선|크루즈|선박|ferry|ship/i.test(txt)) return 'i-ship';
+  if (move?.mode === 'plane' || /비행기|항공|공항|flight|air/i.test(txt)) return 'i-plane';
+  if (move?.mode === 'train' || /KTX|SRT|ITX|무궁화|기차|열차|지하철|호선|전철|신칸센|철도|train|subway/i.test(txt)) return 'i-train';
+  if (move?.mode === 'bus' || /버스|bus/i.test(txt)) return 'i-bus';
+  if (move?.mode === 'car' || /자차|승용차|택시|렌터카|자동차|드라이브|car|taxi/i.test(txt)) return 'i-car';
+  return 'i-steps';
+}
+
 export function resolveLiveTransitFromGps(
   parts: FocusedStepPart[],
   gps: { lat: number; lng: number },

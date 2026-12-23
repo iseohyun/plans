@@ -22,17 +22,13 @@ interface Props {
   showRoadSetting?: boolean;
   /** 범례 켜기/끄기 팝오버 표시 여부 */
   showLegendSetting?: boolean;
-  /** 경로 재생 (없으면 구분선 · 재생 버튼 숨김) */
-  playing?: boolean;
-  canPlay?: boolean;
-  onTogglePlay?: () => void;
 }
 
 /**
- * WebApp Common GUI 표준 지도 리모컨 (map-display-standard · map-remote-my-location):
+ * WebApp Common GUI 표준 지도 리모컨 (map-display-standard · map-remote-my-location · map-titlebar-play-hud-and-mode-mover):
  * 현재 지도 잠금(i-lock/i-unlock) → 크게보기(i-maximize/i-minimize) → 구분선
- * → 초기화(i-reset) → 내 위치(i-locate) → 레이어 표시(i-layers, 즉시 전환) → 설정(i-gear: 도로 0/1/2 원형 버튼 · 범례)
- * → 구분선 → 재생(i-play/i-pause). 확대 · 축소 버튼은 두지 않는다.
+ * → 초기화(i-reset) → 내 위치(i-locate) → 레이어 표시(i-layers, 즉시 전환) → 설정(i-gear: 도로 0/1/2 원형 버튼 · 범례).
+ * 확대 · 축소 버튼과 재생 버튼은 리모컨에 두지 않는다(재생은 지도 타이틀바 맨 오른쪽 `|` 뒤에 배치).
  */
 export function MapRemote({
   locked,
@@ -47,9 +43,6 @@ export function MapRemote({
   onToggleLayer,
   showRoadSetting = true,
   showLegendSetting = true,
-  playing = false,
-  canPlay = false,
-  onTogglePlay,
 }: Props) {
   const settings = useSettings();
   const patchSettings = usePatchSettings();
@@ -144,24 +137,6 @@ export function MapRemote({
           >
             <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-gear" /></svg>
           </button>
-        )}
-        {onTogglePlay && (
-          <>
-            <hr className="cg-map-ctl-sep" />
-            <button
-              type="button"
-              className={`cg-map-ctl ${playing ? 'is-on' : ''}`}
-              disabled={!canPlay}
-              onClick={onTogglePlay}
-              aria-pressed={playing}
-              title={playing ? '일시 정지' : '경로 재생'}
-              aria-label={playing ? '경로 재생 일시 정지' : '경로 재생'}
-            >
-              <svg className="ico" aria-hidden="true">
-                <use href={`/icons.svg#${playing ? 'i-pause' : 'i-play'}`} />
-              </svg>
-            </button>
-          </>
         )}
       </div>
       {hasPop && (

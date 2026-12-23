@@ -14,8 +14,18 @@
   background: var(--fg); color: var(--bg); border: 1.5px solid var(--sunken);
   display: grid; place-items: center; font-size: 9px; font-weight: 800; line-height: 1;
 }
-/* 리스트 보기 머리: 이름 · (오른쪽 정렬) + · 닫기 */
-.headPlus { margin-left: auto; }
+/* 리스트 보기 머리: 이름 · (오른쪽 정렬) 새로고침 · + · 닫기 */
+.headActions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.syncBtn { position: relative; }
+.syncBtn:disabled { opacity: 0.6; cursor: default; }
+.spin { display: inline-flex; animation: syncSpin 0.9s linear infinite; }
+@keyframes syncSpin { to { transform: rotate(360deg); } }
+.syncDot {
+  position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
+  border-radius: var(--r-pill); border: 1.5px solid var(--surface);
+}
+.syncDotAlert { background: var(--alert); }
+.syncDotPending { background: var(--accent); }
 .list { list-style: none; margin: 0; padding: 0; }
 .item {
   width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px;
@@ -64,6 +74,13 @@
 }
 /* 리사이저 드래그 중에는 폭 transition을 꺼서 즉시 따라오게 */
 .panelResizing { transition: none; }
+/* 반쪽(601 ~ 1279px): 덮어 열리는 패널 그림자가 레일 위로 번지지 않게 본문 방향으로만 드리우고 레일을 위층에 둔다 */
+@media (min-width: 601px) and (max-width: 1279px) {
+  .railBox { position: relative; z-index: calc(var(--z-drawer) + 1); }
+  :global(.cg-shell[data-panel="open"]) .panelBox { box-shadow: 12px 0 24px -8px var(--scrim); }
+  :global(.cg-shell[data-side="right"][data-panel="open"]) .panelBox { box-shadow: -12px 0 24px -8px var(--scrim); }
+  :global(.cg-shell:not([data-panel="open"])) .panelBox { box-shadow: none; }
+}
 /* 모바일(BP.phone) 서랍에서는 패널을 닫지 않는다(서랍째 닫음): 닫기 자리만 남긴다.
    데스크톱에서 패널 폭(--panel-w)을 크게 늘렸더라도 모바일 화면을 넘치지 않게 제한 */
 @media (max-width: 600px) {

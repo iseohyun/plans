@@ -5,6 +5,8 @@ import { planRange, type Plan } from '../types/plan';
 import { APP_VERSION_DISPLAY, BUILD_TAG } from '../version';
 import { useInstall } from '../services/install';
 import { signInWithGoogle, signOutUser, type User } from '../services/firebase';
+import { useByosSyncState } from '../services/hooks';
+import { refreshPlansFromDrive } from '../services/planStore';
 import { checkUpdate, type UpdateResult } from '../services/update';
 import { showToast } from '../services/toast';
 import { PANEL_W_MAX, PANEL_W_MIN, type PlanView, type RailSide } from '../services/settings';
@@ -54,8 +56,28 @@ export function RightSidebar(p: Props) {
   const [loginErr, setLoginErr] = useState<string | null>(null);
   const [updBusy, setUpdBusy] = useState(false);
   const [updRes, setUpdRes] = useState<UpdateResult | { kind: 'error'; message: string } | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const syncState = useByosSyncState();
   const [resizing, setResizing] = useState(false);
   const dragRef = useRef<{ startX: number; startW: number; width: number } | null>(null);
+
+  const doRefreshPlans = async () => {
+    if (syncBusy || syncState.status === 'syncing') return;
+    setSyncBusy(true);
+    try {
+      const res = await refreshPlansFromDrive();
+      if (res.cancelled) return;
+      if (res.error) {
+        showToast(`동기화 실패: ${res.error}`);
+      } else if (res.pulled > 0 || res.pushed > 0) {
+        showToast(`최신 목록 동기화 완료 (받음 ${res.pulled} · 올림 ${res.pushed})`);
+      } else {
+        showToast('이미 최신 상태입니다');
+      }
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   useEffect(() => setAvatarBroken(false), [p.user?.photoURL]);
 
@@ -155,7 +177,7 @@ export function RightSidebar(p: Props) {
   return (
     <>
       <aside className="cg-sidebar" aria-label="사이드바">
-        <nav className="cg-rail" aria-label="주 메뉴">
+        <nav className={`cg-rail ${styles.railBox}`} aria-label="주 메뉴">
           <div className="cg-rail-group">
             {/* 레일 최상단: 앱 대표 아이콘 → 홈으로 이동 (Common GUI rail-top-home) */}
             <button
@@ -276,16 +298,49 @@ export function RightSidebar(p: Props) {
           <div className="cg-panel-head">
             <strong>{panelTitle}</strong>
             {p.panelTab === 'list' && (
-              <button
-                className={`cg-icon-btn ${styles.headPlus}`}
-                aria-label="새 플랜 만들기"
-                title="새 플랜 만들기"
-                aria-current={p.newPlanActive ? 'page' : undefined}
-                aria-pressed={p.newPlanActive}
-                onClick={p.onNewPlan}
-              >
-                <Icon name="plus" />
-              </button>
+              <div className={styles.headActions}>
+                {p.user && (() => {
+                  const spinning = syncBusy || syncState.status === 'syncing';
+                  const needAuth = syncState.status === 'need-auth' || syncState.status === 'error';
+                  const hasPending = syncState.pendingCount > 0;
+                  const title = spinning
+                    ? 'Google Drive 동기화 중…'
+                    : needAuth
+                      ? 'Drive 연결 만료 · 눌러서 다시 받아오기'
+                      : hasPending
+                        ? `미동기화 ${syncState.pendingCount}건 · 눌러서 동기화`
+                        : 'Google Drive에서 목록 새로고침';
+                  return (
+                    <button
+                      className={`cg-icon-btn ${styles.syncBtn}`}
+                      aria-label={title}
+                      title={title}
+                      disabled={spinning}
+                      onClick={doRefreshPlans}
+                    >
+                      <span className={spinning ? styles.spin : undefined}>
+                        <Icon name="refresh" />
+                      </span>
+                      {!spinning && (needAuth || hasPending) && (
+                        <span
+                          className={`${styles.syncDot} ${needAuth ? styles.syncDotAlert : styles.syncDotPending}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })()}
+                <button
+                  className="cg-icon-btn"
+                  aria-label="새 플랜 만들기"
+                  title="새 플랜 만들기"
+                  aria-current={p.newPlanActive ? 'page' : undefined}
+                  aria-pressed={p.newPlanActive}
+                  onClick={p.onNewPlan}
+                >
+                  <Icon name="plus" />
+                </button>
+              </div>
             )}
             <button className={`cg-icon-btn ${styles.closeBtn}`} aria-label="패널 닫기" title="패널 닫기" onClick={p.onClosePanel}>
               <Icon name="x" />

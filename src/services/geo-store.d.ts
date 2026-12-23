@@ -121,7 +121,9 @@ export interface GeoStore {
    * 나라의 행정경계. 같은 단계(2단계는 든 광역도 같은) 파일 가운데 판이 맞는 것 → 자세한 판 → 처음 것.
    * 「준비 안 됨」인 나라는 GeoNotReady로 거절하고, 맞는 파일이 없으면 null
    */
-  admin(country: string, options?: { level?: number; parent?: string; lod?: string }): Promise<GeoCollection | null>;
+  admin(country: string, options?: { level?: number; parent?: string; lod?: string; maxDetailGz?: number }): Promise<GeoCollection | null>;
+  /** 주변국 1단계(없으면 0단계) 행정경계: 준비되지 않은 나라는 예외 없이 null, 대용량 나라는 maxDetailGz 기준으로 lite 자동 선택 */
+  neighborAdmin(country: string, options?: { maxDetailGz?: number }): Promise<GeoCollection | null>;
   /** 경계 상자 [서, 남, 동, 북]에 걸친 큰길 칸. 받지 못한 칸은 { cell, error } */
   roads(bbox: [number, number, number, number]): Promise<Array<{ cell: string; data: unknown } | { cell: string; error: string }>>;
   /** 미리 받을 것을 알린다(바꿀 때마다 통째로) */

@@ -37,6 +37,10 @@
 
 | 항목 ID | 판 | 결정 | 날짜 | 메모 |
 | :--- | :--- | :--- | :--- | :--- |
+| map-neighbor-admin-dynamic | 다음 판(미정) | 적용 | 2026-12-22 | `services/geo-store.js`(`neighborAdmin`) · `services/geo.ts`(`loadNeighborAdmin`/`pickVisibleNeighbors`) · `RegionMap.tsx` · `styles/map.css`(`v0.7.2`): 축척 ≥ 36 px/deg · 화면 경도 폭 ≤ 24°(위도 ≤ 20°) 시 가시 이웃 나라 1단계 행정구역(대용량 > 900KB lite, 소국 adm0) 동적 수신 → `.cg-map-foreign-area`/`.cg-map-foreign-edge` 대체 + 양측 국경 ±10km `.cg-map-seam` 밀봉 |
+| map-titlebar-play-hud-and-mode-mover | 다음 판(미정) | 적용 | 2026-12-22 | `MapRemote.tsx` 재생 버튼 제거, `PlanPage.tsx` `.cg-map-titlebar` 맨 오른쪽 `|`(`.cg-map-tb-sep`) 뒤 재생 버튼 배치, `RegionMap.tsx`/`PlanMap.tsx` 좌하단 `.cg-map-play-hud` 동시 재생 및 이동 수단별 선형 아이콘 마커(`i-steps`·`i-bike`·`i-bus`·`i-train`·`i-plane`·`i-car`·`i-ship`) 적용 |
+| map-world-detail-and-seam | 다음 판(미정) | 적용 | 2026-12-22 | 이미 있음(`RegionMap.tsx`: `world('detail')` + `.cg-map-seam` 국경 ±10km `<mask>`) |
+| map-remote-no-border | 다음 판(미정) | 적용 | 2026-12-22 | 이미 있음(`MapRemote.tsx` 표준 `.cg-map-ctl` border 0) |
 | share-sheet-owner-and-mode | 다음 판(미정) | 적용 | 2026-12-22 | `ShareSheet.tsx`/`ShareSheet.module.css`: 타이틀 원본 사용자(`meta.owner` / 비로그인 `사용자: 이름없음` 로그인 유도) + 업링크 새로고침(`i-refresh`)/연결 끊기(`i-link`/`i-unlink`), 첫 항목 `공유방식`(`링크`/`파일복사`, `파일복사` 시 기간·받는 사람 숨김), 하단 100% 폭 `공유`/`취소` 버튼 |
 | settings-drawer-fit-and-footer-link | 다음 판(미정) | 적용 | 2026-12-22 | `Settings.module.css` `.panel`: `max-height: calc(100dvh - var(--header-h) - 12px)` + `overflow-y: auto`, `QuickSettings.tsx` 가장 아래 단독 행 「상세 설정으로 →」(중복 버튼 없음) |
 | share-sheet-and-byos-settings | 다음 판(미정) | 적용 | 2026-12-22 | `ShareSheet.tsx` 2열 폼·만든 링크 목록·이 화면 주소 + `SettingsPage.tsx` 일정·잔디 세팅 · BYOS 저장소 · BYOS JSON 입출력 |

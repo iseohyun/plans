@@ -31,18 +31,26 @@ const firebaseConfig = {
 export const GDRIVE_PUBLIC_API_KEY: string =
   (import.meta.env.VITE_GDRIVE_API_KEY as string | undefined) || firebaseConfig.apiKey;
 
-/** Google Drive OAuth 액세스 토큰(세션 저장 · 55분 유효). 만료 시 connectGoogleDrive()로 재발급 */
+/** Google Drive OAuth 액세스 토큰(localStorage · 55분 유효 · 같은 출처 탭 간 공유). 만료 시 connectGoogleDrive()로 재발급 */
 const DRIVE_TOKEN_KEY = 'plans_gdrive_token_v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const driveListeners = new Set<() => void>();
 const notifyDrive = () => driveListeners.forEach((fn) => fn());
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === DRIVE_TOKEN_KEY) notifyDrive();
+  });
+}
+
 export function getDriveAccessToken(): string | null {
   try {
-    const raw = sessionStorage.getItem(DRIVE_TOKEN_KEY);
+    const raw = localStorage.getItem(DRIVE_TOKEN_KEY) ?? sessionStorage.getItem(DRIVE_TOKEN_KEY);
     if (!raw) return null;
-    const { token, exp } = JSON.parse(raw) as { token?: string; exp?: number };
-    if (!token || !exp || Date.now() >= exp) {
+    const { token, exp, uid } = JSON.parse(raw) as { token?: string; exp?: number; uid?: string };
+    const curUid = auth.currentUser?.uid;
+    if (!token || !exp || Date.now() >= exp || (uid && curUid && uid !== curUid)) {
+      localStorage.removeItem(DRIVE_TOKEN_KEY);
       sessionStorage.removeItem(DRIVE_TOKEN_KEY);
       return null;
     }
@@ -52,12 +60,17 @@ export function getDriveAccessToken(): string | null {
   }
 }
 
-export function setDriveAccessToken(token: string | null, ttlMs = 55 * 60_000) {
+export function setDriveAccessToken(token: string | null, ttlMs = 55 * 60_000, uid?: string) {
   try {
-    if (!token) sessionStorage.removeItem(DRIVE_TOKEN_KEY);
-    else sessionStorage.setItem(DRIVE_TOKEN_KEY, JSON.stringify({ token, exp: Date.now() + ttlMs }));
+    sessionStorage.removeItem(DRIVE_TOKEN_KEY);
+    if (!token) {
+      localStorage.removeItem(DRIVE_TOKEN_KEY);
+    } else {
+      const owner = uid ?? auth.currentUser?.uid;
+      localStorage.setItem(DRIVE_TOKEN_KEY, JSON.stringify({ token, exp: Date.now() + ttlMs, ...(owner ? { uid: owner } : {}) }));
+    }
   } catch {
-    // sessionStorage 불가 환경 무시
+    // localStorage 불가 환경 무시
   }
   notifyDrive();
 }
@@ -102,6 +115,7 @@ export function watchAuth(cb: (user: User | null) => void) {
       localStorage.setItem(LAST_UID_KEY, user.uid);
       if (last && last !== user.uid) {
         // 지운 뒤 Firestore를 다시 열어야 하므로 페이지를 새로 연다.
+        setDriveAccessToken(null);
         await clearLocalCache();
         location.reload();
         return;
@@ -118,7 +132,7 @@ export async function signInWithGoogle(withDrive = true): Promise<string | null>
     const res = await signInWithPopup(auth, provider);
     const cred = GoogleAuthProvider.credentialFromResult(res);
     if (cred?.accessToken) {
-      setDriveAccessToken(cred.accessToken);
+      setDriveAccessToken(cred.accessToken, 55 * 60_000, res.user.uid);
       return cred.accessToken;
     }
     return null;

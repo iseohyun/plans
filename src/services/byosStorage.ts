@@ -42,6 +42,8 @@ export interface SyncState {
   lastSyncedAt: string | null;
   error: string | null;
   driveConnected: boolean;
+  /** 로컬에 저장됐으나 아직 Google Drive에 올라가지 않은 변경(dirty) 문서 수 */
+  pendingCount: number;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -52,6 +54,7 @@ let syncState: SyncState = {
   lastSyncedAt: null,
   error: null,
   driveConnected: false,
+  pendingCount: 0,
 };
 
 function notifyDocs() {
@@ -61,6 +64,17 @@ function notifyDocs() {
 function setSyncState(patch: Partial<SyncState>) {
   syncState = { ...syncState, ...patch };
   syncListeners.forEach((fn) => fn());
+}
+
+export async function refreshPendingCount(): Promise<number> {
+  try {
+    const rows = await localListAllRows();
+    const count = rows.filter((r) => r.dirty).length;
+    if (count !== syncState.pendingCount) setSyncState({ pendingCount: count });
+    return count;
+  } catch {
+    return syncState.pendingCount;
+  }
 }
 
 export function getSyncState(): SyncState {
@@ -132,7 +146,10 @@ export async function localPutDoc(row: StoredDocRow, silent = false): Promise<vo
   const db = await openDb();
   const tx = db.transaction(STORE_DOCS, 'readwrite');
   await idbReq(tx.objectStore(STORE_DOCS).put(row));
-  if (!silent) notifyDocs();
+  if (!silent) {
+    notifyDocs();
+    void refreshPendingCount();
+  }
 }
 
 export async function localMarkDeleted(id: string): Promise<void> {
@@ -147,6 +164,7 @@ export async function localMarkDeleted(id: string): Promise<void> {
     await idbReq(store.delete(id));
   }
   notifyDocs();
+  void refreshPendingCount();
 }
 
 export async function localHardDelete(id: string): Promise<void> {
@@ -154,6 +172,7 @@ export async function localHardDelete(id: string): Promise<void> {
   const tx = db.transaction(STORE_DOCS, 'readwrite');
   await idbReq(tx.objectStore(STORE_DOCS).delete(id));
   notifyDocs();
+  void refreshPendingCount();
 }
 
 // ── KV 저장소 (외부 피드 비밀 URL 등 비공개 로컬 메타) ──────────────────────
@@ -432,6 +451,7 @@ export async function syncWithGoogleDrive(opts?: {
 }): Promise<{ pulled: number; pushed: number; llmUpdated: string[] }> {
   const token = getDriveAccessToken();
   if (!token) {
+    await refreshPendingCount();
     setSyncState({ status: 'need-auth', driveConnected: false });
     return { pulled: 0, pushed: 0, llmUpdated: [] };
   }
@@ -581,6 +601,7 @@ export async function syncWithGoogleDrive(opts?: {
         notifyDocs();
       }
 
+      await refreshPendingCount();
       setSyncState({
         status: 'synced',
         lastSyncedAt: new Date().toISOString(),
@@ -591,6 +612,7 @@ export async function syncWithGoogleDrive(opts?: {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn('[plans] Google Drive 동기화 실패', err);
+      await refreshPendingCount();
       setSyncState({
         status: getDriveAccessToken() ? 'error' : 'need-auth',
         error: message,
@@ -607,4 +629,9 @@ export async function syncWithGoogleDrive(opts?: {
 
 export function setLocalOnlySyncState() {
   setSyncState({ status: 'local-only', driveConnected: false, error: null });
+}
+
+export function setNeedAuthSyncState() {
+  void refreshPendingCount();
+  setSyncState({ status: 'need-auth', driveConnected: false });
 }

@@ -1,7 +1,8 @@
 import { usePatchSettings, useSettings, type PlanView } from '../services/settings';
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
-import { createPlan, deletePlan, describeError, patchEntry, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setPlanHidden, patchActual } from '../services/planStore';
+import { createPlan, deletePlan, describeError, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setPlanHidden, patchActual } from '../services/planStore';
+import { useByosSyncState } from '../services/hooks';
 import { showToast } from '../services/toast';
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
 import { MoveSheet } from './MoveSheet';
@@ -134,17 +135,58 @@ export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, o
   if (planId === 'new') return <NewPlan uid={uid} onCreated={(id) => onOpen(id, true)} />;
   const plan = plans.find((p) => p.id === planId);
   if (!plan) {
-    return loaded ? (
-      <div className={page.page}>
-        <h2>플랜을 찾지 못했습니다</h2>
-        <p className={page.muted}>지워졌거나 주소가 잘못되었을 수 있습니다.</p>
-        <button className={page.btn} onClick={onBack}>목록으로</button>
-      </div>
-    ) : (
-      <p className={page.muted}>불러오는 중…</p>
-    );
+    return loaded ? <PlanNotFound uid={uid} onBack={onBack} /> : <p className={page.muted}>불러오는 중…</p>;
   }
   return <PlanEditor key={plan.id} uid={uid} plan={plan} editMode={editMode} view={view} onBack={onBack} prefetch={prefetch} />;
+}
+
+function PlanNotFound({ uid, onBack }: { uid: string; onBack: () => void }) {
+  const syncState = useByosSyncState();
+  const [busy, setBusy] = useState(false);
+  const signedIn = !!uid && uid !== 'local';
+  const syncing = busy || syncState.status === 'syncing';
+  const needAuth = syncState.status === 'need-auth' || syncState.status === 'error';
+
+  const onRefresh = async () => {
+    if (syncing) return;
+    setBusy(true);
+    try {
+      const res = await refreshPlansFromDrive();
+      if (res.cancelled) return;
+      if (res.error) showToast(`동기화 실패: ${res.error}`);
+      else if (res.pulled > 0 || res.pushed > 0) showToast(`최신 목록을 불러왔습니다 (받음 ${res.pulled} · 올림 ${res.pushed})`);
+      else showToast('Google Drive에도 해당 플랜이 없습니다');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (syncing) {
+    return (
+      <div className={page.page}>
+        <p className={page.muted}>Google Drive에서 최신 플랜을 불러오는 중…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={page.page}>
+      <h2>플랜을 찾지 못했습니다</h2>
+      <p className={page.muted}>
+        {signedIn && needAuth
+          ? 'Google Drive 연결이 만료되어 최신 목록을 아직 불러오지 못했을 수 있습니다.'
+          : '지워졌거나 주소가 잘못되었을 수 있습니다.'}
+      </p>
+      <div className={page.row}>
+        {signedIn && (
+          <button className={page.btnPrimary} onClick={onRefresh} disabled={syncing}>
+            Drive에서 새로고침
+          </button>
+        )}
+        <button className={page.btn} onClick={onBack}>목록으로</button>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -1027,7 +1069,7 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
         aria-modal={large || undefined}
         aria-label={large ? '지도 크게 보기' : undefined}
       >
-        {/* 지도 타이틀바(.cg-map-titlebar): 현재 일정 + 앞/뒤로 가기 버튼, 상단·상세 설정에서 켜고 끔(기본 켜기) */}
+        {/* 지도 타이틀바(.cg-map-titlebar): 현재 일정 + 앞/뒤로 가기 버튼 + | 구분선 + 맨 오른쪽 재생 버튼(표준) */}
         <div className="cg-map-titlebar" hidden={!mapShowTitlebar}>
           <button
             type="button"
@@ -1056,6 +1098,18 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
           >
             <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-chevr" /></svg>
           </button>
+          <span className="cg-map-tb-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`cg-map-tb-btn ${playing ? 'is-on' : ''}`}
+            onClick={togglePlay}
+            disabled={!playStops.length && !activeFocusedMove}
+            aria-pressed={playing}
+            title={playing ? '일시 정지' : '경로 재생'}
+            aria-label={playing ? '경로 재생 일시 정지' : '경로 재생'}
+          >
+            <svg className="ico" aria-hidden="true"><use href={`/icons.svg#i-${playing ? 'pause' : 'play'}`} /></svg>
+          </button>
         </div>
         <div className="cg-map-body">
           {mapMode === 'street' ? (
@@ -1078,7 +1132,6 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
               onToggleFullscreen={toggleFullscreen}
               onToggleLayer={toggleLayer}
               playing={playing}
-              canPlay={playStops.length > 0}
               onTogglePlay={togglePlay}
               onResetExtra={resetMapExtra}
               initialView={syncedGeoView}
@@ -1113,7 +1166,6 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
               onToggleFullscreen={toggleFullscreen}
               onToggleLayer={toggleLayer}
               playing={playing}
-              canPlay={playStops.length > 0}
               onTogglePlay={togglePlay}
               onResetExtra={resetMapExtra}
               initialView={syncedGeoView}
@@ -1129,7 +1181,9 @@ function PlanEditor({ uid, plan, editMode, view, onBack, readOnly = false, prefe
         </div>
         {mapMode === 'region' && formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
         {mapMode === 'region' && overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
-        {!large && prefetchHere && prefetch && <PrefetchNow state={prefetch.state} progress={prefetch.progress} />}
+        {!large && prefetch && (prefetch.state?.running || prefetchHere) && (
+          <PrefetchNow state={prefetch.state} progress={prefetch.progress} />
+        )}
       </div>
     );
   };

@@ -10,6 +10,7 @@ import {
   buildLegSegments,
   buildRouteDays,
   checkpointFracForStep,
+  moverIconFor,
   nextStepIndexForFocus,
   prevStepIndexForFocus,
   resolveLiveTransitFromGps,
@@ -18,6 +19,7 @@ import {
   type FocusedMoveSpec,
   type FocusedStepPart,
   type GeoViewport,
+  type MoverIconId,
 } from './mapViewport';
 import { formatMinutes, hydrateMoveSubway, loadSubwayRegionMap, type SubwayRegionMap } from '../services/transitRecommend';
 import { isLegendShown } from './SettingsParts';
@@ -42,7 +44,6 @@ interface Props {
   onToggleFullscreen?: () => void;
   onToggleLayer?: () => void;
   playing?: boolean;
-  canPlay?: boolean;
   onTogglePlay?: () => void;
   onResetExtra?: () => void;
   /** 레이어 전환 시 이어받을 중심 좌표 · 축척 (Common GUI map-layer-view-sync) */
@@ -87,6 +88,13 @@ const numberIcon = (n: number, dayColor?: string) =>
     iconAnchor: [12, 12],
   });
 const pickIcon = L.divIcon({ className: styles.pick, html: '<span></span>', iconSize: [22, 22], iconAnchor: [11, 11] });
+const moverDivIcon = (iconId: MoverIconId, color = 'var(--alert)') =>
+  L.divIcon({
+    className: 'cg-map-mover-icon',
+    html: `<span style="--mover-color:${color}"><svg class="ico ico-14" aria-hidden="true"><use href="/icons.svg#${iconId}"/></svg></span>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+  });
 
 type Drawn = {
   markers: { s: Stop; m: L.Marker; k: number }[];
@@ -121,7 +129,6 @@ export function PlanMap({
   onToggleFullscreen,
   onToggleLayer,
   playing,
-  canPlay,
   onTogglePlay,
   onResetExtra,
   initialView,
@@ -562,21 +569,20 @@ export function PlanMap({
     }
     if (liveOverlay.source === 'sim') {
       const mColor = liveOverlay.stepPart.step.kind === 'walk' ? '#0f172a' : liveOverlay.stepPart.color;
+      const iconId = moverIconFor(liveOverlay.stepPart.step.kind, focusedMove?.move);
       L.circleMarker([liveOverlay.pt.lat, liveOverlay.pt.lng], {
-        radius: 11.5,
+        radius: 17,
         color: mColor,
-        weight: 2.5,
+        weight: 2.2,
         fillColor: mColor,
-        fillOpacity: 0.16,
+        fillOpacity: 0.14,
         interactive: false,
       }).addTo(grp);
-      L.circleMarker([liveOverlay.pt.lat, liveOverlay.pt.lng], {
-        radius: 7,
-        color: '#ffffff',
-        weight: 2.5,
-        fillColor: mColor,
-        fillOpacity: 1,
+      L.marker([liveOverlay.pt.lat, liveOverlay.pt.lng], {
+        icon: moverDivIcon(iconId, mColor),
         interactive: false,
+        keyboard: false,
+        zIndexOffset: 1200,
       }).addTo(grp);
     }
     if (liveOverlay.liveLabel) {
@@ -659,7 +665,7 @@ export function PlanMap({
     const seg = before ? segs.find((x) => x.b.root.id === playId && x.a.root.id === before) : undefined;
     let raf = 0;
     let timer = 0;
-    let dot: L.CircleMarker | null = null;
+    let dot: L.Marker | null = null;
     let started = false;
     const move = () => {
       if (started) return;
@@ -669,7 +675,8 @@ export function PlanMap({
       const at = alongPath(lls.map(([lat, lng]) => [lng * Math.cos((lat * Math.PI) / 180), lat]));
       if (!at) return;
       const k = Math.cos((lls[0][0] * Math.PI) / 180);
-      const d = L.circleMarker(lls[0], { radius: 7, weight: 2.5, className: styles.mover, interactive: false }).addTo(map);
+      const iconId = moverIconFor(undefined, seg.b.root.move, seg.b.root.name);
+      const d = L.marker(lls[0], { icon: moverDivIcon(iconId, 'var(--alert)'), interactive: false, keyboard: false, zIndexOffset: 1200 }).addTo(map);
       dot = d;
       const dur = moveDuration(seg.a.root as LatLng, seg.b.root as LatLng);
       const t0 = performance.now();
@@ -861,9 +868,6 @@ export function PlanMap({
         onToggleLayer={onToggleLayer}
         showRoadSetting={false}
         showLegendSetting
-        playing={playing}
-        canPlay={canPlay || !!focusedMove}
-        onTogglePlay={onTogglePlay}
       />
       {focusedMove && (
         <div className={styles.focusPill}>
@@ -883,7 +887,7 @@ export function PlanMap({
         </div>
       )}
       {focusedMove && focusedParts.length > 0 && (
-        <div className={styles.simBar}>
+        <div className={`cg-map-play-hud ${styles.simBar}`}>
           <div className={styles.simTop}>
             <button
               type="button"
@@ -948,6 +952,31 @@ export function PlanMap({
           />
         </div>
       )}
+      {!focusedMove && playing && playId && (() => {
+        const stops = stopsOf(entries);
+        const curIdx = stops.findIndex((s) => s.root.id === playId);
+        if (curIdx < 0) return null;
+        const curStop = stops[curIdx];
+        const prevStop = curIdx > 0 ? stops[curIdx - 1] : null;
+        const hudIcon = moverIconFor(undefined, curStop.root.move, curStop.root.name);
+        const pct = Math.round(((curIdx + 1) / Math.max(1, stops.length)) * 100);
+        return (
+          <div className={`cg-map-play-hud ${styles.simBar}`} role="status" aria-label="경로 재생 보조 정보">
+            <div className={styles.simTop}>
+              <svg className="ico ico-14" aria-hidden="true"><use href={`/icons.svg#${hudIcon}`} /></svg>
+              <span className={styles.simStatus}>
+                {prevStop
+                  ? `${prevStop.root.name} → ${curStop.root.name}${curStop.root.move?.by ? ` · ${curStop.root.move.by}` : ''}`
+                  : curStop.root.name}
+              </span>
+              <span style={{ color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{curIdx + 1}/{stops.length}</span>
+            </div>
+            <div className={styles.playHudBar}>
+              <div className={styles.playHudFill} style={{ width: `${Math.max(4, Math.min(100, pct))}%` }} />
+            </div>
+          </div>
+        );
+      })()}
       <LockToast toast={lock.toast} onUnlock={lock.unlock} />
       {showLegend && ((focusedMove && focusedParts.length > 0) || routeDays.length > 0) && (
         <div className="cg-map-corner">

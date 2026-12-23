@@ -454,6 +454,7 @@ export function exportPlanAsByosFile(plan: Plan): { filename: string; strippedIm
 export function byosRefLabel(type: ByosShareRef['type']): string {
   if (type === 'gd') return 'Google Drive';
   if (type === 'od') return 'OneDrive';
+  if (type === 'gh') return 'GitHub';
   if (type === 'url') return '공개 URL';
   return '압축 링크';
 }

@@ -17,28 +17,55 @@ import styles from './MapPrefetch.module.css';
 
 type Progress = { done: number; total: number } | null;
 
+function prefetchPromptText(reason: string, gz: number) {
+  const sizeTxt = fmtBytes(gz);
+  if (reason === 'metered') return `모바일 데이터 연결 중입니다. 지도 · 교통 자료(약 ${sizeTxt})를 다운받을까요?`;
+  if (reason === 'unknown-wifi' || reason === 'unknown') return `Wi-Fi 연결을 확인할 수 없습니다. 지도 · 교통 자료(약 ${sizeTxt})를 다운받을까요?`;
+  if (reason === 'save-data') return `데이터 절약 모드입니다. 지도 · 교통 자료(약 ${sizeTxt})를 다운받을까요?`;
+  return `지도 · 교통 자료(약 ${sizeTxt})를 다운받을까요?`;
+}
+
 /**
- * 「지금 받기 · 약 3.4MB」(WebApp 「지도」 「미리 받기」): 미리 받을 것이 남았고 저절로 받지 않을 때 지도 아래와 설정에 보인다.
+ * 지도 아래 다운로드 진행률(Wi-Fi 자동 · 수동) · 확인 묻기(그 외 연결) 표준 바(WebApp Common GUI 「지도」 「미리 받기」).
  */
 export function PrefetchNow({ state, progress, always = false }: { state: PrefetchState | null; progress: Progress; always?: boolean }) {
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    if (state?.auto) setDismissed(false);
+  }, [state?.auto, state?.reason]);
+
   if (!state) return null;
-  if (state.running && state.forced) {
-    const p = progress ?? { done: state.progress.done, total: state.progress.total };
-    const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+  if (state.running) {
+    const p = progress && progress.total > 0 ? progress : { done: state.progress.done, total: state.progress.total };
+    const total = Math.max(1, p.total || state.pending.files || 1);
+    const done = Math.min(total, p.done);
+    const pct = Math.min(100, Math.round((done / total) * 100));
     return (
-      <div className={styles.bar} role="status">
+      <div className={styles.bar} role="status" aria-live="polite" data-state="downloading">
         <span className={styles.meter} aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
-        <span className={styles.count}>지도 받는 중 {p.done} / {p.total}</span>
+        <span className={styles.count}>지도 · 교통 자료 받는 중 {done} / {total} ({pct}%)</span>
         <button type="button" className={styles.stop} onClick={stopDownload}>멈추기</button>
       </div>
     );
   }
-  if (state.pending.files === 0 || (!state.offer && !always) || state.running) return null;
+  if (state.pending.files === 0 || (!state.offer && !always)) return null;
+  if (!always && dismissed) return null;
   return (
-    <div className={styles.bar}>
-      <button type="button" className={styles.now} onClick={() => void downloadNow()} title={POLICY_TEXT[state.reason] ?? ''}>
-        <Icon name="install" /> 지금 받기 · 약 {fmtBytes(state.pending.gz)}
-      </button>
+    <div className={styles.bar} role="status" aria-live="polite" data-state="prompt">
+      <span className={styles.askText} title={POLICY_TEXT[state.reason] ?? ''}>
+        {prefetchPromptText(state.reason, state.pending.gz)}
+      </span>
+      <span className={styles.barActions}>
+        <button type="button" className={styles.accept} onClick={() => void downloadNow()}>
+          <Icon name="install" /> 받기
+        </button>
+        {!always && (
+          <button type="button" className={styles.stop} onClick={() => setDismissed(true)}>
+            나중에
+          </button>
+        )}
+      </span>
     </div>
   );
 }
@@ -108,24 +135,168 @@ function countryLabel(cc: string) {
   return cc.toUpperCase();
 }
 
-function countryOfRoadCell(cell: string): string {
-  const [lat, lng] = cell.split('_').map(Number);
-  if (lat >= 33 && lat <= 38 && lng >= 124 && lng <= 130) return 'kr';
-  if (lat >= 24 && lat <= 45 && lng >= 122 && lng <= 146) return 'jp';
-  return 'cn';
+interface WorldFeatLite {
+  properties?: { code?: string; bbox?: number[] };
+  geometry?: { type?: string; coordinates?: unknown };
 }
 
-function classifyGeoUrl(url: string): { country: string; kind: 'admin' | 'roads' } | null {
+function inRing(x: number, y: number, ring: number[][]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function hitWorldFeature(f: WorldFeatLite, x: number, y: number) {
+  const b = f.properties?.bbox;
+  if (b && (x < b[0] || x > b[2] || y < b[1] || y > b[3])) return false;
+  const g = f.geometry;
+  if (!g?.coordinates) return false;
+  const polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates) as number[][][][];
+  return polys.some((p) => inRing(x, y, p[0]) && !p.slice(1).some((h) => inRing(x, y, h)));
+}
+
+async function buildRoadCountryResolver(c: Cache, catalog: Record<string, unknown> | null) {
+  const cellToCc = new Map<string, string>();
+  let roadCountrySet: Set<string> | null = null;
+  const rmHit = await c.match(`${GEO_BASE}roads/manifest.json`);
+  if (rmHit) {
+    try {
+      const rm = (await rmHit.json()) as {
+        countries?: Array<string | { country?: string }>;
+        files?: Array<{ cell?: string; cc?: string }>;
+      };
+      if (Array.isArray(rm.countries)) {
+        roadCountrySet = new Set(
+          rm.countries.map((item) => (typeof item === 'string' ? item : item?.country ?? '')).filter(Boolean),
+        );
+      }
+      for (const f of rm.files ?? []) {
+        if (f?.cell && f.cc) cellToCc.set(f.cell, f.cc);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  const catRoadCcs = (catalog?.roads as { countries?: string[] } | undefined)?.countries;
+  if (!roadCountrySet && Array.isArray(catRoadCcs)) {
+    roadCountrySet = new Set(catRoadCcs);
+  }
+
+  let worldFeatures: WorldFeatLite[] | null = null;
+  for (const wp of ['world/countries.json', 'world/countries-lite.json']) {
+    const wh = await c.match(`${GEO_BASE}${wp}`);
+    if (wh) {
+      try {
+        const wd = (await wh.json()) as { features?: WorldFeatLite[] };
+        if (Array.isArray(wd?.features) && wd.features.length) {
+          worldFeatures = wd.features;
+          break;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+  const roadFeatures = worldFeatures
+    ? roadCountrySet && roadCountrySet.size
+      ? worldFeatures.filter((f) => f.properties?.code && roadCountrySet!.has(f.properties.code))
+      : worldFeatures
+    : null;
+
+  const fallbackRoadCountry = (cell: string): string => {
+    const [lat, lng] = cell.split('_').map(Number);
+    if (
+      (lat >= 34 && lat <= 38 && lng >= 125 && lng <= 128) ||
+      (lat === 33 && lng >= 126 && lng <= 127) ||
+      (lat >= 35 && lat <= 37 && lng === 129) ||
+      (lat === 37 && lng === 130)
+    ) return 'kr';
+    if ((lat >= 24 && lat <= 45 && lng >= 129 && lng <= 146) || (lat >= 24 && lat <= 28 && lng >= 123 && lng <= 128)) return 'jp';
+    if (lat >= 22 && lat <= 25 && lng >= 120 && lng <= 122) return 'tw';
+    if (lat >= 42 && lat <= 51 && lng >= -5 && lng <= 8) return 'fr';
+    if (lat >= 35 && lat <= 41 && lng >= 19 && lng <= 28) return 'gr';
+    if (lat >= 47 && lat <= 55 && lng >= 6 && lng <= 15) return 'de';
+    if (lat >= 36 && lat <= 47 && lng >= 6 && lng <= 18) return 'it';
+    if (lat >= 36 && lat <= 43 && lng >= -9 && lng <= 3) return 'es';
+    if (lat >= 50 && lat <= 60 && lng >= -8 && lng <= 2) return 'gb';
+    if (lat >= 25 && lat <= 49 && lng >= -125 && lng <= -66) return 'us';
+    if (lat >= -44 && lat <= -10 && lng >= 112 && lng <= 154) return 'au';
+    if (lat >= 18 && lat <= 53 && lng >= 73 && lng <= 135) return 'cn';
+    return 'world';
+  };
+
+  return function resolveRoadCountry(cell: string): string {
+    const known = cellToCc.get(cell);
+    if (known) return known;
+    if (roadFeatures?.length) {
+      const [lat, lng] = cell.split('_').map(Number);
+      const votes = new Map<string, number>();
+      for (let dy = 0.1; dy <= 0.9; dy += 0.2) {
+        for (let dx = 0.1; dx <= 0.9; dx += 0.2) {
+          const x = lng + dx;
+          const y = lat + dy;
+          for (const f of roadFeatures) {
+            if (hitWorldFeature(f, x, y)) {
+              const cc = f.properties!.code!;
+              votes.set(cc, (votes.get(cc) ?? 0) + 1);
+              break;
+            }
+          }
+        }
+      }
+      if (votes.size) {
+        const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0][0];
+        cellToCc.set(cell, best);
+        return best;
+      }
+      const cx = lng + 0.5;
+      const cy = lat + 0.5;
+      const nearest = (pad: number) => {
+        let best: string | null = null;
+        let bestD = Infinity;
+        for (const f of roadFeatures) {
+          const b = f.properties?.bbox;
+          if (pad !== Infinity && b && (cx < b[0] - pad || cx > b[2] + pad || cy < b[1] - pad || cy > b[3] + pad)) continue;
+          const g = f.geometry;
+          if (!g?.coordinates) continue;
+          const polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates) as number[][][][];
+          for (const p of polys) {
+            for (const pt of p[0]) {
+              const d = (pt[0] - cx) * (pt[0] - cx) + (pt[1] - cy) * (pt[1] - cy);
+              if (d < bestD) {
+                bestD = d;
+                best = f.properties!.code!;
+              }
+            }
+          }
+        }
+        return best;
+      };
+      const near = nearest(4) ?? nearest(Infinity);
+      if (near) {
+        cellToCc.set(cell, near);
+        return near;
+      }
+    }
+    return fallbackRoadCountry(cell);
+  };
+}
+
+function classifyGeoUrl(url: string, resolveRoadCountry: (cell: string) => string): { country: string; kind: 'admin' | 'roads' } | null {
   const rel = url.startsWith(GEO_BASE)
     ? url.slice(GEO_BASE.length).replace(/\?.*$/, '')
-    : url.replace(/^https?:\/\/[^/]+\//, '').replace(/\?.*$/, '');
-  if (rel === 'catalog.json' || /(?:^|\/)manifest\.json$/.test(rel)) return null;
+    : url.replace(/^https?:\/\/[^/]+\//, '').replace(/^geo\//, '').replace(/\?.*$/, '');
+  if (rel === 'catalog.json' || /(?:^|\/)manifest\.json$/.test(rel) || /(?:^|\/)roads\/index\.json$/.test(rel)) return null;
   const mCountries = rel.match(/(?:^|\/)(?:countries|admin)\/([a-z]{2})\//);
   if (mCountries) return { country: mCountries[1], kind: 'admin' };
   const mRootCc = rel.match(/^([a-z]{2})\//);
   if (mRootCc) return { country: mRootCc[1], kind: 'admin' };
   const mRoad = rel.match(/(?:^|\/)roads\/(-?\d+_-?\d+)\.json$/);
-  if (mRoad) return { country: countryOfRoadCell(mRoad[1]), kind: 'roads' };
+  if (mRoad) return { country: resolveRoadCountry(mRoad[1]), kind: 'roads' };
   if (/(?:^|\/)world\//.test(rel)) return { country: 'world', kind: 'admin' };
   return null;
 }
@@ -187,7 +358,13 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
           // ignore
         }
       }
-      const transitCatalog = await transitStore().catalog().catch(() => null);
+      if (!catalog) {
+        catalog = (await geoStore().catalog().catch(() => null)) as Record<string, unknown> | null;
+      }
+      const [transitCatalog, resolveRoadCountry] = await Promise.all([
+        transitStore().catalog().catch(() => null),
+        buildRoadCountryResolver(c, catalog),
+      ]);
 
       const groups = new Map<string, CountryRow>();
       const ensure = (cc: string) => {
@@ -210,7 +387,7 @@ export function SavedMapData({ state, progress }: { state: PrefetchState | null;
       const roadsVer = (catalog?.roads as { ver?: string } | undefined)?.ver;
 
       for (const req of keys) {
-        const info = classifyGeoUrl(req.url);
+        const info = classifyGeoUrl(req.url, resolveRoadCountry);
         if (!info) continue;
         const res = await c.match(req);
         if (!res) continue;

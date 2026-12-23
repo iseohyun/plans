@@ -36,6 +36,7 @@ import {
 import {
   createDriveShareFile,
   deleteDriveShareFile,
+  getSyncState,
   localDeleteKv,
   localGetDoc,
   localGetKv,
@@ -44,12 +45,14 @@ import {
   localPutDoc,
   localPutKv,
   saveAssetDataUrl,
+  setNeedAuthSyncState,
   subscribeDocsChange,
   syncWithGoogleDrive,
   updateDriveShareFile,
   type StoredDocRow,
 } from './byosStorage';
-import { getDriveAccessToken } from './firebase';
+import { auth, connectGoogleDrive, getDriveAccessToken } from './firebase';
+import { showToast } from './toast';
 import type { ByosEnvelope, ByosPlanData, ByosShareScope } from './byos';
 
 /**
@@ -96,20 +99,74 @@ async function externalizeAssets(planId: string, entries: PlanEntry[], stays: St
   return { entries: nextEntries, stays: nextStays };
 }
 
-/** Google Drive 연결 시 백그라운드 동기화 예약(디바운스) */
+async function hydrateRemoteDoc(doc: ByosEnvelope<ByosPlanData>): Promise<ByosEnvelope<ByosPlanData>> {
+  const { plan } = await hydrateByosPlan(doc);
+  return planToByos(plan, { rev: doc.meta.rev, updatedBy: doc.meta.updatedBy }).doc;
+}
+
+/** 토큰 만료 안내 토스트 쿨다운(연속 편집 시 중복 알림 방지) */
+let lastExpiredNoticeAt = 0;
+function notifyDriveTokenExpired() {
+  setNeedAuthSyncState();
+  const now = Date.now();
+  if (now - lastExpiredNoticeAt < 60_000) return;
+  lastExpiredNoticeAt = now;
+  showToast('이 기기에 저장됨 · Drive 연결이 만료되어 목록의 새로고침으로 동기화해 주세요');
+}
+
+/** Google Drive 연결 시 백그라운드 동기화 예약(디바운스). 로그인 상태에서 토큰이 만료됐으면 안내한다. */
 let syncTimer: number | null = null;
 function scheduleDriveSync() {
-  if (!getDriveAccessToken()) return;
+  if (!getDriveAccessToken()) {
+    if (auth.currentUser) notifyDriveTokenExpired();
+    return;
+  }
   if (syncTimer !== null) window.clearTimeout(syncTimer);
   syncTimer = window.setTimeout(() => {
     syncTimer = null;
-    void syncWithGoogleDrive({
-      onHydrate: async (doc) => {
-        const { plan } = await hydrateByosPlan(doc);
-        return planToByos(plan, { rev: doc.meta.rev, updatedBy: doc.meta.updatedBy }).doc;
-      },
+    void syncWithGoogleDrive({ onHydrate: hydrateRemoteDoc }).then(() => {
+      if (auth.currentUser && getSyncState().status === 'need-auth') {
+        notifyDriveTokenExpired();
+      }
     });
   }, 450);
+}
+
+/**
+ * 목록 새로고침(수동 동기화):
+ * - Drive 토큰이 만료·미연결이면 재인증(connectGoogleDrive) 후 즉시 양방향 동기화한다.
+ * - 토큰이 유효하면 바로 Google Drive에서 최신 플랜을 받고 로컬 미동기화분을 올린다.
+ */
+export async function refreshPlansFromDrive(): Promise<{
+  pulled: number;
+  pushed: number;
+  llmUpdated: string[];
+  cancelled?: boolean;
+  error?: string;
+}> {
+  if (!getDriveAccessToken()) {
+    try {
+      const token = await connectGoogleDrive();
+      if (!token) return { pulled: 0, pushed: 0, llmUpdated: [], cancelled: true };
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return { pulled: 0, pushed: 0, llmUpdated: [], cancelled: true };
+      }
+      return {
+        pulled: 0,
+        pushed: 0,
+        llmUpdated: [],
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+  const res = await syncWithGoogleDrive({ onHydrate: hydrateRemoteDoc });
+  const st = getSyncState();
+  if (st.status === 'error' && st.error) {
+    return { ...res, error: st.error };
+  }
+  return res;
 }
 
 /** 원본이 바뀌었을 때 연결된 BYOS Google Drive 공유 사본(shared/*.share.json)을 자동 최신화 */

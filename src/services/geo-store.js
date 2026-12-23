@@ -236,9 +236,13 @@ export function createGeoStore({
   }
 
   const dirOf = (entry) => entry.manifest.replace(/manifest\.json$/, '');
-  const pickFile = (files, { level, parent, lod }) => {
-    const same = files.filter((f) => f.level === level && (level < 2 || parent === undefined || f.parent === parent));
-    return same.find((f) => f.lod === lod) ?? same.find((f) => f.lod === 'detail') ?? same[0] ?? null;
+  const pickFile = (files, { level, parent, lod, maxDetailGz }) => {
+    let same = files.filter((f) => f.level === level && (level < 2 || parent === undefined || f.parent === parent));
+    if (!same.length && level === 1 && parent === undefined) same = files.filter((f) => f.level === 0);
+    const detail = same.find((f) => f.lod === 'detail');
+    const lite = same.find((f) => f.lod === 'lite');
+    if (maxDetailGz && lod === 'detail' && detail && lite && (detail.gz ?? detail.bytes ?? 0) > maxDetailGz) return lite;
+    return same.find((f) => f.lod === lod) ?? detail ?? same[0] ?? null;
   };
   const cellsIn = (m, [x0, y0, x1, y1]) => {
     const t = m.tile || 1;
@@ -262,10 +266,19 @@ export function createGeoStore({
     const f = cat.world.files.find((x) => x.lod === lod) ?? cat.world.files[0];
     return load(f.path, f.hash);
   }
-  async function admin(cc, { level = 1, parent, lod = 'detail' } = {}) {
+  async function admin(cc, { level = 1, parent, lod = 'detail', maxDetailGz } = {}) {
     const e = await adminEntry(cc);
     const m = await manifestOf(e);
-    const f = pickFile(m.files, { level, parent, lod });
+    const f = pickFile(m.files, { level, parent, lod, maxDetailGz });
+    return f ? load(dirOf(e) + f.file, f.hash) : null;
+  }
+  /** 주변국 1단계(없으면 0단계) 행정경계: 준비되지 않은 나라는 예외 없이 null, 대용량 나라는 maxDetailGz 기준으로 lite 자동 선택 */
+  async function neighborAdmin(cc, { maxDetailGz = 900 * 1024 } = {}) {
+    const cat = await getCatalog();
+    const e = cat.countries[cc]?.admin;
+    if (!e || e.status !== 'ready') return null;
+    const m = await manifestOf(e);
+    const f = pickFile(m.files, { level: 1, lod: 'detail', maxDetailGz });
     return f ? load(dirOf(e) + f.file, f.hash) : null;
   }
   /** 경계 상자에 걸친 큰길 칸. 받지 못한 칸은 { cell, error }로 알려 앱이 나머지로 그리게 한다 */
@@ -419,7 +432,7 @@ export function createGeoStore({
       const res = await c.match(req);
       const g = groups.get(key) ?? { key, files: 0, bytes: 0 };
       g.files++;
-      g.bytes += Number(res?.headers.get(H_BYTES) || 0);
+      g.bytes += Number(res?.headers.get(H_BYTES)) || (res ? (await res.clone().arrayBuffer()).byteLength : 0);
       groups.set(key, g);
     }
     const label = { world: '세계지도', roads: '큰길', catalog: '자료 목록' };
@@ -446,5 +459,5 @@ export function createGeoStore({
     return ok;
   }
 
-  return { catalog: getCatalog, world, admin, roads, want, plan, prefetchState, downloadNow, run, stop, usage, remove, clear, policy };
+  return { catalog: getCatalog, world, admin, neighborAdmin, roads, want, plan, prefetchState, downloadNow, run, stop, usage, remove, clear, policy };
 }

@@ -174,6 +174,141 @@ export function loadWorld(): Promise<GeoFeature[]> {
   return geoStore().world(WORLD_LOD).then((g) => g.features as GeoFeature[]);
 }
 
+/** 주변국 행정구역 동적 수신 표준 임계치 (Common GUI map-neighbor-admin-dynamic) */
+export const NEIGHBOR_MIN_PX_PER_DEG = 36;
+export const NEIGHBOR_MAX_LNG_DEG = 24;
+export const NEIGHBOR_MAX_LAT_DEG = 20;
+export const NEIGHBOR_MAX_DETAIL_GZ = 900 * 1024;
+export const NEIGHBOR_MAX_PER_VIEW = 6;
+const NEIGHBOR_RETRY_MS = 30_000;
+
+const neighborMemo = new Map<string, GeoFeature[] | null>();
+const neighborInFlight = new Map<string, Promise<GeoFeature[] | null>>();
+const neighborFailedAt = new Map<string, number>();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => neighborFailedAt.clear());
+}
+
+/**
+ * 화면에 일정 축척 이상으로 드러난 이웃 나라의 1단계(소국은 0단계) 행정구역을 동적 수신한다.
+ * 대용량 나라(캐나다 · 러시아 등 > 900KB)는 lite로 자동 전환하고, 준비 안 된 나라는 예외 없이 null을 돌려준다.
+ */
+export function loadNeighborAdmin(cc: string): Promise<GeoFeature[] | null> {
+  const code = cc.toLowerCase();
+  if (neighborMemo.has(code)) return Promise.resolve(neighborMemo.get(code) ?? null);
+  const failedAt = neighborFailedAt.get(code);
+  if (failedAt && Date.now() - failedAt < NEIGHBOR_RETRY_MS) return Promise.resolve(null);
+  const running = neighborInFlight.get(code);
+  if (running) return running;
+  const p = geoStore()
+    .neighborAdmin(code, { maxDetailGz: NEIGHBOR_MAX_DETAIL_GZ })
+    .then((g) => {
+      const feats = (g?.features as GeoFeature[] | undefined) ?? null;
+      if (feats && feats.length) {
+        neighborMemo.set(code, feats);
+        neighborFailedAt.delete(code);
+        return feats;
+      }
+      // catalog에 준비되지 않은 나라(status: none)는 세션 동안 다시 묻지 않는다
+      neighborMemo.set(code, null);
+      return null;
+    })
+    .catch(() => {
+      neighborFailedAt.set(code, Date.now());
+      return null;
+    })
+    .finally(() => {
+      neighborInFlight.delete(code);
+    });
+  neighborInFlight.set(code, p);
+  return p;
+}
+
+/** 이미 메모리에 받아 둔 주변국 행정구역 스냅샷(새 마운트 시 즉시 표시용) */
+export function cachedNeighborAdmins(): Record<string, GeoFeature[]> {
+  const out: Record<string, GeoFeature[]> = {};
+  for (const [k, v] of neighborMemo.entries()) if (v?.length) out[k] = v;
+  return out;
+}
+
+const polyBoxCache = new WeakMap<GeoFeature, [number, number, number, number][]>();
+
+/** 각 외곽 다각형 고리별 경계 상자 [w, s, e, n] (날짜변경선·해외영토를 낀 나라의 거짓 교차 방지) */
+export function polyBoxesOf(f: GeoFeature): [number, number, number, number][] {
+  let boxes = polyBoxCache.get(f);
+  if (!boxes) {
+    boxes = [];
+    for (const poly of polygonsOf(f)) {
+      const ring = poly[0];
+      if (!ring || ring.length < 3) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of ring) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+      if (x1 > x0 && y1 > y0) boxes.push([x0, y0, x1, y1]);
+    }
+    polyBoxCache.set(f, boxes);
+  }
+  return boxes;
+}
+
+/** 개별 외곽 다각형 경계 상자 기준으로 사각형 [w, s, e, n]과 겹치는 면적 합 */
+export function featureOverlapArea(f: GeoFeature, [vw, vs, ve, vn]: [number, number, number, number]): number {
+  const [fw, fs, fe, fn] = f.properties.bbox;
+  if (fe <= vw || fw >= ve || fn <= vs || fs >= vn) return 0;
+  let area = 0;
+  for (const [x0, y0, x1, y1] of polyBoxesOf(f)) {
+    const ix0 = Math.max(x0, vw);
+    const ix1 = Math.min(x1, ve);
+    const iy0 = Math.max(y0, vs);
+    const iy1 = Math.min(y1, vn);
+    if (ix1 > ix0 && iy1 > iy0) area += (ix1 - ix0) * (iy1 - iy0);
+  }
+  return area;
+}
+
+/** 두 나라의 개별 외곽 다각형 경계 상자가 pad(도) 이내로 맞닿거나 겹치는지 판정 */
+export function featuresNear(a: GeoFeature, b: GeoFeature, pad = 0.2): boolean {
+  const [aw, as, ae, an] = a.properties.bbox;
+  const [bw, bs, be, bn] = b.properties.bbox;
+  if (ae + pad < bw || aw - pad > be || an + pad < bs || as - pad > bn) return false;
+  const aBoxes = polyBoxesOf(a);
+  const bBoxes = polyBoxesOf(b);
+  for (const [ax0, ay0, ax1, ay1] of aBoxes) {
+    const ew0 = ax0 - pad, es0 = ay0 - pad, ee0 = ax1 + pad, en0 = ay1 + pad;
+    for (const [bx0, by0, bx1, by1] of bBoxes) {
+      if (bx0 < ee0 && bx1 > ew0 && by0 < en0 && by1 > es0) return true;
+    }
+  }
+  return false;
+}
+
+/** 현재 가시 영역(+15% 여유)과 실제로 겹치는 이웃 나라 코드를 가시 면적 큰 순으로 최대 limit개 고른다 */
+export function pickVisibleNeighbors(
+  world: GeoFeature[],
+  [wLng, sLat, eLng, nLat]: [number, number, number, number],
+  exclude: Set<string>,
+  limit = NEIGHBOR_MAX_PER_VIEW,
+): string[] {
+  const padLng = Math.max(0.15, (eLng - wLng) * 0.15);
+  const padLat = Math.max(0.15, (nLat - sLat) * 0.15);
+  const box: [number, number, number, number] = [wLng - padLng, sLat - padLat, eLng + padLng, nLat + padLat];
+  const cands: Array<{ code: string; area: number }> = [];
+  for (const f of world) {
+    const code = f.properties.code;
+    if (!code || exclude.has(code)) continue;
+    const area = featureOverlapArea(f, box);
+    if (area <= 0) continue;
+    cands.push({ code, area });
+  }
+  cands.sort((a, b) => b.area - a.area);
+  return cands.slice(0, limit).map((c) => c.code);
+}
+
 /**
  * 경계 자료(열쇠 하나)의 구역들. 받은 자료는 받기 모듈이 메모리에 두고 함께 쓰므로 고치지 않는다.
  * 받지 못하면(처음인데 연결이 없음 · 자료 저장소에 닿지 않음) 원인은 콘솔에 남기고 읽기 쉬운 오류를 던진다.

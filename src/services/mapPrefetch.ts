@@ -29,8 +29,8 @@ export function onGeoEvent(f: (e: GeoEvent) => void) {
 
 /** 설정 「지도 미리 받기」의 지금 값(App이 setPrefetchMode로 알림). 받기 모듈(geo · transit)이 받을 때마다 묻는다 */
 let mode: PrefetchMode = null;
-connectGeoPrefetch({ getMode: () => mode, onChange: emit });
-connectTransitPrefetch({ getMode: () => mode, onChange: emit });
+connectGeoPrefetch({ getMode: () => mode, onChange: (e) => emit({ ...e, source: 'geo' }) });
+connectTransitPrefetch({ getMode: () => mode, onChange: (e) => emit({ ...e, source: 'transit' }) });
 
 /** 미리 받을 플랜: 오늘부터 30일 안에 일정이 있는 플랜(진행 중 포함, 끝난 플랜은 빼고). 사용자 결정 2026-12-19 */
 export const PREFETCH_DAYS = 30;
@@ -236,10 +236,24 @@ export function usePrefetch(active = true) {
       timer = window.setTimeout(refresh, 300);
     };
     refresh();
+    const prog = { geo: { done: 0, total: 0 }, transit: { done: 0, total: 0 } };
+    const syncProg = () => {
+      const done = prog.geo.done + prog.transit.done;
+      const total = prog.geo.total + prog.transit.total;
+      setProgress(total > 0 ? { done, total } : null);
+    };
     const off = onGeoEvent((e) => {
-      if (e.type === 'start') setProgress({ done: 0, total: e.total ?? 0 });
-      else if (e.type === 'progress') setProgress({ done: e.done ?? 0, total: e.total ?? 0 });
-      else if (e.type === 'end') setProgress(null);
+      const src = e.source === 'transit' ? 'transit' : 'geo';
+      if (e.type === 'start') {
+        prog[src] = { done: 0, total: e.total ?? 0 };
+        syncProg();
+      } else if (e.type === 'progress') {
+        prog[src] = { done: e.done ?? 0, total: e.total ?? 0 };
+        syncProg();
+      } else if (e.type === 'end') {
+        prog[src] = { done: 0, total: 0 };
+        syncProg();
+      }
       later();
     });
     const conn = connection();

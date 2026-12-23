@@ -26,7 +26,7 @@ export interface ByosMeta {
   tags?: string[];
   importedFrom?: ByosImportedFrom;
   shares?: Array<{
-    provider: 'gdrive' | 'onedrive' | 'url';
+    provider: 'gdrive' | 'onedrive' | 'github' | 'url';
     fileId: string;
     audience?: 'anyone' | 'emails';
     emails?: string[];
@@ -152,8 +152,16 @@ export interface ByosShareScope {
 }
 
 export interface ByosShareRef {
-  type: 'gd' | 'od' | 'url' | 'z';
+  type: 'gd' | 'od' | 'gh' | 'url' | 'z' | 'q';
   value: string;
+}
+
+export interface ByosCloudProviderInfo {
+  readonly id: 'gdrive' | 'onedrive' | 'github';
+  readonly loginProvider: 'google' | 'microsoft' | 'github';
+  readonly label: string;
+  readonly scope: string;
+  readonly sharePrefix: 'gd' | 'od' | 'gh';
 }
 
 export interface ByosValidationResult {
@@ -163,6 +171,7 @@ export interface ByosValidationResult {
 
 export interface ByosApi {
   SPEC: 'sh-byos/1.0';
+  BYOS_CLOUD_PROVIDERS: Readonly<Record<'google' | 'microsoft' | 'github', ByosCloudProviderInfo>>;
   SCHEMA_BASE: string;
   SCHEMA_BY_KIND: Record<string, string>;
   DEFAULT_SHARE_SCOPE: Readonly<Required<Pick<ByosShareScope, 'memo' | 'seats' | 'booking' | 'actual'>>>;
@@ -189,9 +198,10 @@ export interface ByosApi {
   parseShareRef(input: string): ByosShareRef | null;
   loadSharedJson<T = Record<string, unknown>>(
     refOrString: string | ByosShareRef,
-    opts?: { expectedKind?: string; gdriveApiKey?: string; accessToken?: string },
+    opts?: { expectedKind?: string; gdriveApiKey?: string; accessToken?: string; filename?: string },
   ): Promise<ByosEnvelope<T>>;
   exportJsonFile(doc: ByosEnvelope<unknown>, filename?: string): void;
   readJsonFile<T = Record<string, unknown>>(file: File, expectedKind?: string): Promise<ByosEnvelope<T>>;
   createLocalAdapter(dbName?: string): unknown;
+  createGitHubGistAdapter(opts: { accessToken?: string; getAccessToken?: () => string }): unknown;
 }

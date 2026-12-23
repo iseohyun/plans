@@ -4,8 +4,8 @@
  * @description SH BYOS 데이터 표준(sh-byos/1.0) 공용 클라이언트 헬퍼.
  *   브라우저(<script> → window.ShByos)와 Node.js(require) 양쪽에서 동작한다.
  *   기능: 봉투 생성/검증, 민감 정보 제외 공유 사본 생성, URL 압축 공유(#s/z/),
- *   Google Drive(#s/gd/) · OneDrive(#s/od/) · HTTPS(#s/url/) 공유 JSON 로드,
- *   로컬 IndexedDB StorageAdapter, JSON 파일 내보내기/읽기.
+ *   Google Drive(#s/gd/) · OneDrive(#s/od/) · GitHub(#s/gh/) · HTTPS(#s/url/) 공유 JSON 로드,
+ *   로컬 IndexedDB · GitHub Gist StorageAdapter, JSON 파일 내보내기/읽기.
  */
 (function (root, factory) {
   const api = factory();
@@ -15,6 +15,12 @@
   "use strict";
 
   const SPEC = "sh-byos/1.0";
+  const BYOS_CLOUD_PROVIDERS = Object.freeze({
+    google: Object.freeze({ id: "gdrive", loginProvider: "google", label: "Google Drive", scope: "https://www.googleapis.com/auth/drive.file", sharePrefix: "gd" }),
+    microsoft: Object.freeze({ id: "onedrive", loginProvider: "microsoft", label: "OneDrive", scope: "Files.ReadWrite.AppFolder", sharePrefix: "od" }),
+    github: Object.freeze({ id: "github", loginProvider: "github", label: "GitHub", scope: "gist", sharePrefix: "gh" })
+  });
+  const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
   const SCHEMA_BASE = "https://iseohyun.com/sh-standard/byos/schemas/";
   const SCHEMA_BY_KIND = {
     "plan": `${SCHEMA_BASE}plan.v1.schema.json`,
@@ -59,10 +65,28 @@
     return false;
   }
 
+  function isValidUuid(str) {
+    return typeof str === "string" && UUID_RE.test(str.trim());
+  }
+
+  function generateUuid() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === "x" ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
   function createEnvelope(opts) {
     const o = opts || {};
     const kind = String(o.kind || "").trim();
     const now = new Date().toISOString();
+    const resolvedUuid = o.uuid === false
+      ? undefined
+      : (isValidUuid(o.uuid) ? o.uuid.trim().toLowerCase() : (kind === "quiz-deck" || o.autoUuid ? generateUuid() : undefined));
     const doc = {
       $schema: o.$schema || SCHEMA_BY_KIND[kind] || `${SCHEMA_BASE}envelope.v1.schema.json`,
       spec: SPEC,
@@ -70,12 +94,22 @@
       id: String(o.id || `${kind}-${Date.now()}`),
       meta: {
         title: String(o.title || "제목 없음"),
+        ...(resolvedUuid ? { uuid: resolvedUuid } : {}),
+        ...(isValidUuid(o.originUuid) ? { originUuid: o.originUuid.trim().toLowerCase() } : {}),
         rev: Number.isInteger(o.rev) && o.rev >= 1 ? o.rev : 1,
         createdAt: o.createdAt || now,
         updatedAt: o.updatedAt || now,
         updatedBy: o.updatedBy || "web",
         timezone: o.timezone || "Asia/Seoul",
         visibility: o.visibility === "public" ? "public" : "private",
+        ...(o.owner && (o.owner.name || o.owner.email)
+          ? {
+              owner: {
+                ...(o.owner.name ? { name: String(o.owner.name).trim() } : {}),
+                ...(o.owner.email ? { email: String(o.owner.email).trim() } : {})
+              }
+            }
+          : {}),
         ...(Array.isArray(o.tags) && o.tags.length ? { tags: [...new Set(o.tags)] } : {})
       },
       data: o.data && typeof o.data === "object" ? o.data : {}
@@ -106,6 +140,12 @@
       if (typeof doc.meta.updatedAt !== "string" || !doc.meta.updatedAt) errors.push("meta.updatedAt이 필요합니다.");
       if (doc.meta.visibility !== undefined && doc.meta.visibility !== "private" && doc.meta.visibility !== "public") {
         errors.push('meta.visibility는 "private" 또는 "public"이어야 합니다.');
+      }
+      if (doc.meta.uuid !== undefined && !isValidUuid(doc.meta.uuid)) {
+        errors.push("meta.uuid는 올바른 UUID 형식이어야 합니다.");
+      }
+      if (doc.meta.originUuid !== undefined && !isValidUuid(doc.meta.originUuid)) {
+        errors.push("meta.originUuid는 올바른 UUID 형식이어야 합니다.");
       }
     }
     if (!doc.data || typeof doc.data !== "object" || Array.isArray(doc.data)) {
@@ -292,12 +332,26 @@
   function parseShareRef(input) {
     if (!input || typeof input !== "string") return null;
     const s = input.trim();
-    // #s/gd/ID, s/gd/ID, gd:ID, url:..., z:...
-    const slash = s.match(/^(?:#?\/?s\/)(gd|od|url|z)\/(.+)$/);
+    // #s/gd/ID, s/gd/ID, gd:ID, od:..., gh:..., url:..., z:..., q:{uuid}
+    const slash = s.match(/^(?:#?\/?s\/)(gd|od|gh|url|z|q)\/(.+)$/);
     if (slash) return { type: slash[1], value: slash[1] === "url" ? decodeURIComponent(slash[2]) : slash[2] };
-    const colon = s.match(/^(gd|od|url|z):(.+)$/);
+    const colon = s.match(/^(gd|od|gh|url|z|q):(.+)$/);
     if (colon) return { type: colon[1], value: colon[1] === "url" ? decodeURIComponent(colon[2]) : colon[2] };
     return null;
+  }
+
+  function pickGistJsonFile(filesObj, preferredName) {
+    if (!filesObj || typeof filesObj !== "object") return null;
+    const entries = Object.values(filesObj).filter((f) => f && typeof f.filename === "string");
+    if (preferredName) {
+      const exact = entries.find((f) => f.filename === preferredName);
+      if (exact) return exact;
+    }
+    return (
+      entries.find((f) => /\.(share|plan|trail|quiz)\.json$/i.test(f.filename)) ||
+      entries.find((f) => /\.json$/i.test(f.filename)) ||
+      null
+    );
   }
 
   async function loadSharedJson(refOrString, opts) {
@@ -326,6 +380,56 @@
       const res = await fetch(`https://graph.microsoft.com/v1.0/shares/u!${encodeURIComponent(ref.value)}/driveItem/content`, { headers });
       if (!res.ok) throw new Error(`OneDrive 공유 파일을 읽지 못했습니다 (HTTP ${res.status}).`);
       doc = await res.json();
+    } else if (ref.type === "gh") {
+      const val = String(ref.value).trim();
+      if (/^[0-9a-fA-F]{20,40}$/.test(val)) {
+        const headers = { Accept: "application/vnd.github+json" };
+        if (o.accessToken) headers.Authorization = `Bearer ${o.accessToken}`;
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(val)}`, { headers, cache: "no-cache" });
+        if (!res.ok) throw new Error(`GitHub Gist 공유 파일을 읽지 못했습니다 (HTTP ${res.status}).`);
+        const gist = await res.json();
+        const file = pickGistJsonFile(gist && gist.files, o.filename);
+        if (!file) throw new Error("GitHub Gist에 BYOS JSON 파일이 없습니다.");
+        if (file.truncated && file.raw_url) {
+          const rawRes = await fetch(file.raw_url, { cache: "no-cache" });
+          if (!rawRes.ok) throw new Error(`GitHub Gist 원본을 읽지 못했습니다 (HTTP ${rawRes.status}).`);
+          doc = await rawRes.json();
+        } else {
+          doc = JSON.parse(file.content || "{}");
+        }
+      } else {
+        const m = val.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(.+\.json)$/);
+        if (!m || m[4].includes("..")) throw new Error("올바르지 않은 GitHub 공유 경로입니다.");
+        const [, owner, repo, branch, filePath] = m;
+        if (o.accessToken) {
+          const encPath = filePath.split("/").map(encodeURIComponent).join("/");
+          const res = await fetch(
+            `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encPath}?ref=${encodeURIComponent(branch)}`,
+            { headers: { Accept: "application/vnd.github.raw+json", Authorization: `Bearer ${o.accessToken}` }, cache: "no-cache" }
+          );
+          if (!res.ok) throw new Error(`GitHub 저장소 공유 파일을 읽지 못했습니다 (HTTP ${res.status}).`);
+          doc = await res.json();
+        } else {
+          const encPath = filePath.split("/").map(encodeURIComponent).join("/");
+          const res = await fetch(`https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(branch)}/${encPath}`, { cache: "no-cache" });
+          if (!res.ok) throw new Error(`GitHub 공개 공유 파일을 읽지 못했습니다 (HTTP ${res.status}).`);
+          doc = await res.json();
+        }
+      }
+    } else if (ref.type === "q") {
+      if (!isValidUuid(ref.value)) throw new Error("올바르지 않은 문제집 UUID입니다.");
+      if (typeof o.resolveQuizDeckRef !== "function") {
+        throw new Error("서버 문제집 참조(q:)를 해석할 리졸버가 설정되지 않았습니다.");
+      }
+      const resolved = await o.resolveQuizDeckRef(ref.value.trim().toLowerCase());
+      if (!resolved) throw new Error("공유된 문제집을 찾을 수 없습니다 (HTTP 404).");
+      if (resolved.doc && typeof resolved.doc === "object") {
+        doc = resolved.doc;
+      } else if (resolved.shareRef) {
+        return loadSharedJson(resolved.shareRef, o);
+      } else {
+        throw new Error("문제집 참조에 유효한 본문 또는 공유 링크가 없습니다.");
+      }
     } else {
       throw new Error(`지원하지 않는 공유 형식입니다: ${ref.type}`);
     }
@@ -333,6 +437,27 @@
     const check = validateEnvelope(doc, o.expectedKind);
     if (!check.ok) throw new Error(`BYOS 스키마 검증 실패: ${check.errors.join(" ")}`);
     return doc;
+  }
+
+  /**
+   * 실시간 링크(importedFrom.ref)로 받아 온 문서의 원본 최신 판(rev)을 확인한다.
+   * 오프라인·일시적 통신 오류는 broken으로 단정하지 않고 이전 상태를 유지한다(rules/sharing.md).
+   */
+  async function checkLinkedUpdate(doc, opts) {
+    const imp = doc && doc.meta && doc.meta.importedFrom;
+    if (!imp || !imp.ref) return { status: "independent" };
+    const localRev = Number(imp.rev || (doc.meta && doc.meta.rev) || 1);
+    try {
+      const remoteDoc = await loadSharedJson(imp.ref, { ...(opts || {}), expectedKind: doc.kind });
+      const remoteRev = Number((remoteDoc.meta && remoteDoc.meta.rev) || 1);
+      const status = remoteRev > localRev ? "update-available" : "linked";
+      return { status, localRev, remoteRev, remoteDoc };
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      const isGone = /HTTP (403|404|410)/.test(msg);
+      if (isGone) return { status: "broken", localRev, error: msg };
+      return { status: "offline", prevStatus: imp.status || "linked", localRev, error: msg };
+    }
   }
 
   function exportJsonFile(doc, filename) {
@@ -455,12 +580,114 @@
     };
   }
 
+  function createGitHubGistAdapter(opts) {
+    const o = opts || {};
+    const getToken = typeof o.getAccessToken === "function" ? o.getAccessToken : () => o.accessToken || "";
+    const reqHeaders = () => {
+      const token = getToken();
+      if (!token) throw new Error("GitHub 액세스 토큰이 필요합니다 (gist 스코프).");
+      return {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      };
+    };
+
+    return {
+      provider: "github",
+      async list(kind) {
+        const res = await fetch("https://api.github.com/gists?per_page=100", { headers: reqHeaders(), cache: "no-cache" });
+        if (!res.ok) throw new Error(`GitHub Gist 목록을 불러오지 못했습니다 (HTTP ${res.status}).`);
+        const gists = await res.json();
+        const suffix = kind ? `.${kind}.json` : ".json";
+        const out = [];
+        for (const g of (Array.isArray(gists) ? gists : [])) {
+          const files = g && g.files ? Object.values(g.files) : [];
+          const hit = files.find((f) => f && typeof f.filename === "string" && f.filename.endsWith(suffix));
+          if (!hit) continue;
+          out.push({
+            kind: kind || (hit.filename.match(/\.([a-z-]+)\.json$/) || [])[1] || "byos",
+            id: hit.filename.replace(/\.[a-z-]+\.json$/i, ""),
+            title: g.description || hit.filename,
+            path: g.id,
+            fileId: g.id,
+            updatedAt: g.updated_at,
+            visibility: g.public ? "public" : "private"
+          });
+        }
+        return out;
+      },
+      async load(gistId) {
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, { headers: reqHeaders(), cache: "no-cache" });
+        if (!res.ok) throw new Error(`GitHub Gist를 읽지 못했습니다 (HTTP ${res.status}).`);
+        const g = await res.json();
+        const file = pickGistJsonFile(g && g.files);
+        if (!file) throw new Error(`GitHub Gist에 BYOS JSON 파일이 없습니다: ${gistId}`);
+        let doc = null;
+        if (file.truncated && file.raw_url) {
+          const rawRes = await fetch(file.raw_url, { cache: "no-cache" });
+          if (!rawRes.ok) throw new Error(`GitHub Gist 원본을 읽지 못했습니다 (HTTP ${rawRes.status}).`);
+          doc = await rawRes.json();
+        } else {
+          doc = JSON.parse(file.content || "{}");
+        }
+        return { doc, etag: g.updated_at || String((doc.meta && doc.meta.rev) || 1) };
+      },
+      async save(gistIdOrFilename, doc, saveOpts) {
+        const check = validateEnvelope(doc);
+        if (!check.ok) throw new Error(check.errors.join(" "));
+        const isExisting = /^[0-9a-fA-F]{20,40}$/.test(String(gistIdOrFilename || ""));
+        const filename = (saveOpts && saveOpts.filename) || `${doc.id || "document"}.${doc.kind || "byos"}.json`;
+        if (isExisting && saveOpts && saveOpts.expectedEtag) {
+          const curRes = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistIdOrFilename)}`, { headers: reqHeaders(), cache: "no-cache" });
+          if (curRes.ok) {
+            const cur = await curRes.json();
+            if (cur.updated_at && cur.updated_at !== String(saveOpts.expectedEtag)) {
+              throw new Error("충돌 감지: 다른 곳에서 GitHub Gist가 수정되었습니다.");
+            }
+          }
+        }
+        const payload = {
+          description: `[SH-BYOS:${doc.kind}] ${(doc.meta && doc.meta.title) || doc.id}`,
+          ...(isExisting ? {} : { public: Boolean(saveOpts && saveOpts.public) }),
+          files: { [filename]: { content: JSON.stringify(doc, null, 2) } }
+        };
+        const url = isExisting
+          ? `https://api.github.com/gists/${encodeURIComponent(gistIdOrFilename)}`
+          : "https://api.github.com/gists";
+        const res = await fetch(url, {
+          method: isExisting ? "PATCH" : "POST",
+          headers: reqHeaders(),
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(`GitHub Gist 저장 실패 (HTTP ${res.status}).`);
+        const saved = await res.json();
+        return {
+          fileId: saved.id,
+          etag: saved.updated_at || String((doc.meta && doc.meta.rev) || 1),
+          shareRef: `gh:${saved.id}`,
+          shareHash: `#s/gh/${saved.id}`
+        };
+      },
+      async remove(gistId) {
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+          method: "DELETE",
+          headers: reqHeaders()
+        });
+        if (!res.ok && res.status !== 404) throw new Error(`GitHub Gist 삭제 실패 (HTTP ${res.status}).`);
+      }
+    };
+  }
+
   return {
     SPEC,
+    BYOS_CLOUD_PROVIDERS,
     SCHEMA_BASE,
     SCHEMA_BY_KIND,
     DEFAULT_SHARE_SCOPE,
     createEnvelope,
+    generateUuid,
+    isValidUuid,
     validateEnvelope,
     buildShareCopy,
     encodeShareHash,
@@ -468,8 +695,10 @@
     isSafeShareUrl,
     parseShareRef,
     loadSharedJson,
+    checkLinkedUpdate,
     exportJsonFile,
     readJsonFile,
-    createLocalAdapter
+    createLocalAdapter,
+    createGitHubGistAdapter
   };
 });

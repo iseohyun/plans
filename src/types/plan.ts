@@ -439,7 +439,7 @@ export interface PlanImportedFrom {
 /** BYOS 공유 사본(Google Drive shared/{id}.share.json) 메타 */
 export interface PlanByosShare {
   id: string;
-  provider: 'gdrive' | 'onedrive' | 'url';
+  provider: 'gdrive' | 'onedrive' | 'github' | 'url';
   fileId: string;
   audience: 'anyone' | 'emails';
   emails?: string[];
