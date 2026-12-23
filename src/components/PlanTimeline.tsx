@@ -716,7 +716,7 @@ export function PlanTimeline({
                   onOpenTransport(e);
                   return;
                 }
-                toggle(f);
+                onSelect(f);
               }}
               title={[entryTitle(e), e.memo, e.address].filter(Boolean).join(' · ')}
               aria-pressed={isSel}
@@ -909,7 +909,7 @@ export function PlanTimeline({
                                 openInMap({ name: e.place || e.name, lat: e.lat, lng: e.lng, address: e.address, overseas: e.scope ? e.scope === 'overseas' : !!abroad });
                               }}
                             >
-                              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
+                              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
                             </button>
                           )}
                           {onOpenDetails && (
@@ -924,7 +924,7 @@ export function PlanTimeline({
                                 onOpenDetails(e);
                               }}
                             >
-                              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-info" /></svg>
+                              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-info" /></svg>
                             </button>
                           )}
                           {onOpenScenarios && (
@@ -951,7 +951,7 @@ export function PlanTimeline({
                               aria-label={`전화 걸기 ${phone}`}
                               onClick={() => setMoreId(null)}
                             >
-                              <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-phone" /></svg>
+                              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-phone" /></svg>
                             </a>
                           )}
                         </div>

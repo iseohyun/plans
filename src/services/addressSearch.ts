@@ -1,11 +1,12 @@
 /**
- * 숙박 주소 검색 서비스:
- * 1) 국내 주소: Daum(Kakao) 우편번호 서비스(무료 · 키 불필요)를 동적 로드해
- *    도로명주소 / 지번주소 선택 및 공식 영문주소를 한 번에 받아온다.
+ * 주소 검색 서비스 (표준: address-input-search-standard):
+ * 1) 국내 주소: Kakao 우편번호 서비스(https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js, 무료 · 키 불필요)를
+ *    동적 로드해 도로명주소 / 지번주소 선택 및 공식 영문주소를 한 번에 받아온다.
+ *    (종료 예정인 t1.daumcdn.net 대신 t1.kakaocdn.net 사용 필수)
  * 2) 해외 주소: OpenStreetMap Nominatim(accept-language=en)으로 검색해 주소와 영문주소를 채운다.
  */
 
-const DAUM_POSTCODE_URL = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+const KAKAO_POSTCODE_URL = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
 
 export interface KoreanAddressPick {
   selectedType: 'R' | 'J';
@@ -44,16 +45,22 @@ interface DaumPostcodeCtor {
 
 let scriptPromise: Promise<DaumPostcodeCtor> | null = null;
 
-function loadDaumPostcode(): Promise<DaumPostcodeCtor> {
-  const g = window as unknown as { daum?: { Postcode?: DaumPostcodeCtor } };
-  if (g.daum?.Postcode) return Promise.resolve(g.daum.Postcode);
+function loadKakaoPostcode(): Promise<DaumPostcodeCtor> {
+  const g = window as unknown as {
+    kakao?: { Postcode?: DaumPostcodeCtor };
+    daum?: { Postcode?: DaumPostcodeCtor };
+  };
+  const ctor = () => g.kakao?.Postcode ?? g.daum?.Postcode;
+  const ready = ctor();
+  if (ready) return Promise.resolve(ready);
   if (scriptPromise) return scriptPromise;
   scriptPromise = new Promise((resolve, reject) => {
     const el = document.createElement('script');
-    el.src = DAUM_POSTCODE_URL;
+    el.src = KAKAO_POSTCODE_URL;
     el.async = true;
     el.onload = () => {
-      if (g.daum?.Postcode) resolve(g.daum.Postcode);
+      const loaded = ctor();
+      if (loaded) resolve(loaded);
       else {
         scriptPromise = null;
         reject(new Error('주소 검색 스크립트를 초기화하지 못했습니다.'));
@@ -70,7 +77,7 @@ function loadDaumPostcode(): Promise<DaumPostcodeCtor> {
 
 /** 국내 도로명 · 지번 주소 검색 팝업을 열고 선택한 주소 + 영문 주소를 반환한다 */
 export async function openKoreanAddressSearch(initialQuery?: string): Promise<KoreanAddressPick | null> {
-  const Postcode = await loadDaumPostcode();
+  const Postcode = await loadKakaoPostcode();
   return new Promise((resolve) => {
     let settled = false;
     const done = (val: KoreanAddressPick | null) => {

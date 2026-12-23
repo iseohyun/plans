@@ -453,6 +453,9 @@ export interface Stay {
   address?: string;
   /** 영문 주소(해외 숙소 · 택시용) */
   addressEn?: string;
+  /** 숙소 좌표(지도 거점 · 경로 경유지 포함용, 선택) */
+  lat?: number;
+  lng?: number;
   /** 체크인 날짜 YYYY-MM-DD와 받는 시각 HH:MM ~ HH:MM */
   checkIn: string;
   checkInFrom?: string;

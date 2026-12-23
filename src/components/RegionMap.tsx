@@ -202,8 +202,10 @@ interface Props {
   onRouteHover?: (id: string | null) => void;
   onRouteSelect?: (id: string) => void;
   playId?: string | null;
-  /** 지도 서랍 「지도정렬」 버튼이 요청하는 이동 구간 포커스 범위 */
+  /** 지도 서랍 「지도정렬」 버튼 또는 일정 선택이 요청하는 포커스 범위 */
   focusBounds?: { pts: { lat: number; lng: number }[]; seq: number } | null;
+  /** 일정 선택 시 해당 위치에 펄스 강조 애니메이션 표시 */
+  highlightPin?: { lat: number; lng: number; seq: number } | null;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
   onOpenFocusedMoveDetail?: () => void;
@@ -398,6 +400,7 @@ export function RegionMap({
   actualPaths,
   routeLines = true,
   focusBounds,
+  highlightPin,
   focusedMove,
   onOpenFocusedMoveDetail,
   onExitFocusedMove,
@@ -552,6 +555,14 @@ export function RegionMap({
   }, [shapes, drawFrame]);
 
   const zoomCap = shapes?.maxZoom ?? MAX_ZOOM;
+  const [pulsePin, setPulsePin] = useState<{ lat: number; lng: number; seq: number } | null>(null);
+  useEffect(() => {
+    if (!highlightPin) return;
+    setPulsePin(highlightPin);
+    const t = window.setTimeout(() => setPulsePin((cur) => (cur?.seq === highlightPin.seq ? null : cur)), 1450);
+    return () => window.clearTimeout(t);
+  }, [highlightPin]);
+
   const zoomCapRef = useRef(zoomCap);
   zoomCapRef.current = zoomCap;
 
@@ -567,9 +578,56 @@ export function RegionMap({
           const nw = Math.min(viewRef.current.w, homeRef.current.w * 0.45);
           return clampView({ x: mx - nw / 2, y: my - (nw * H) / W / 2, w: nw }, zoomCapRef.current);
         })();
-    userMoveRef.current++;
-    setView(nextView);
-    setDrawn([nextView]);
+    const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const v0 = viewRef.current;
+    const same =
+      Math.abs(v0.w - nextView.w) < 0.5 &&
+      Math.abs(v0.x - nextView.x) < 0.5 &&
+      Math.abs(v0.y - nextView.y) < 0.5;
+    if (still || same) {
+      userMoveRef.current++;
+      setGliding(false);
+      setView(nextView);
+      setDrawn([nextView]);
+      return;
+    }
+    const myMove = ++userMoveRef.current;
+    const c0 = [v0.x + v0.w / 2, v0.y + ((v0.w * H) / W) / 2];
+    const c1 = [nextView.x + nextView.w / 2, nextView.y + ((nextView.w * H) / W) / 2];
+    const dur = 520;
+    const t0 = performance.now();
+    let raf = 0;
+    setGliding(true);
+    setDrawn([v0, nextView]);
+    const glide = (now: number) => {
+      if (userMoveRef.current !== myMove) {
+        setGliding(false);
+        return;
+      }
+      const t = Math.min(1, (now - t0) / dur);
+      const f = easeInOut(t);
+      const w = v0.w * (nextView.w / v0.w) ** f;
+      const cur: View =
+        t >= 1
+          ? nextView
+          : {
+              w,
+              x: c0[0] + (c1[0] - c0[0]) * f - w / 2,
+              y: c0[1] + (c1[1] - c0[1]) * f - ((w * H) / W) / 2,
+            };
+      setView(cur);
+      if (t < 1) {
+        raf = requestAnimationFrame(glide);
+      } else {
+        setGliding(false);
+        setDrawn([nextView]);
+      }
+    };
+    raf = requestAnimationFrame(glide);
+    return () => {
+      cancelAnimationFrame(raf);
+      setGliding(false);
+    };
   }, [focusBounds, shapes]);
 
   // 주변국 · 세계지도 자세한 판 + 일정 축척(≥ 36 px/deg · 경도 ≤ 24° · 위도 ≤ 20°)에서 화면에 드러난 이웃 나라 1단계 행정구역 동적 수신
@@ -2166,6 +2224,15 @@ export function RegionMap({
                 </g>
               );
             })}
+            {pulsePin && shapes && (() => {
+              const [px, py] = shapes.pt([pulsePin.lng, pulsePin.lat]);
+              return (
+                <g key={pulsePin.seq} transform={`translate(${px} ${py}) scale(${1 / ppu})`} className={styles.svgPinPulse} aria-hidden="true">
+                  <circle r="10" className={styles.svgPulse1} />
+                  <circle r="10" className={styles.svgPulse2} />
+                </g>
+              );
+            })()}
           </>
         )}
         {(() => {

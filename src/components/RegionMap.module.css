@@ -11,3 +11,20 @@
 .dayBtn:hover { background: var(--active); }
 .dayBtnOn { background: var(--active); font-weight: 700; }
 .daySub { color: var(--muted); font-size: 0.68rem; margin-left: auto; }
+
+/* 행정 지도 위치 선택 시 2회 퍼지는 강조 펄스 애니메이션 (표준) */
+.svgPinPulse { pointer-events: none; }
+.svgPulse1, .svgPulse2 {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  stroke: var(--accent); stroke-width: 2.5;
+  transform-box: fill-box; transform-origin: center;
+  animation: svgPinPulseAnim 0.7s ease-out 2 forwards;
+}
+.svgPulse2 { animation-delay: 0.18s; }
+@keyframes svgPinPulseAnim {
+  0% { transform: scale(0.6); opacity: 0.95; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .svgPulse1, .svgPulse2 { animation: none; opacity: 0.5; }
+}

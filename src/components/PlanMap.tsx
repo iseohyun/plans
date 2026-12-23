@@ -66,8 +66,10 @@ interface Props {
   legs?: Map<string, LatLng[]>;
   roads?: Map<string, LatLng[]>;
   routeLines?: boolean;
-  /** 지도 서랍 「지도정렬」 버튼이 요청하는 이동 구간 포커스 범위 */
+  /** 지도 서랍 「지도정렬」 버튼 또는 일정 선택이 요청하는 포커스 범위 */
   focusBounds?: { pts: LatLng[]; seq: number } | null;
+  /** 일정 선택 시 해당 위치에 펄스 강조 애니메이션 표시 */
+  highlightPin?: { lat: number; lng: number; seq: number } | null;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
   onOpenFocusedMoveDetail?: () => void;
@@ -138,6 +140,7 @@ export function PlanMap({
   roads,
   routeLines = true,
   focusBounds,
+  highlightPin,
   focusedMove,
   onOpenFocusedMoveDetail,
   onExitFocusedMove,
@@ -860,6 +863,8 @@ export function PlanMap({
     const map = mapRef.current;
     if (!map || !selected) return;
     if (playId && selected.kind === 'entry' && selected.id === playId) return;
+    // 위치(entry) 선택 시에는 focusBounds(해당 일 ↔ 전체 일정 토글)가 카메라 이동을 담당하므로 중복 flyTo 생략
+    if (selected.kind === 'entry' && highlightPin) return;
     const pts = entriesRef.current.filter((e) => hasPoint(e) && inFocus(e, selected)).map((e) => [e.lat!, e.lng!] as L.LatLngTuple);
     if (pts.length === 1) {
       const target = L.latLng(pts[0]);
@@ -871,6 +876,29 @@ export function PlanMap({
       }
     } else if (pts.length > 1) map.flyToBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 14, duration: 0.5 });
   }, [selected]);
+
+  // 위치 선택 시 해당 좌표에 2회 확장되는 강조 펄스 애니메이션 표시
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !highlightPin) return;
+    const icon = L.divIcon({
+      className: styles.pinPulse,
+      html: '<span class="p1"></span><span class="p2"></span>',
+      iconSize: [52, 52],
+      iconAnchor: [26, 26],
+    });
+    const m = L.marker([highlightPin.lat, highlightPin.lng], {
+      icon,
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: 1150,
+    }).addTo(map);
+    const t = window.setTimeout(() => m.remove(), 1450);
+    return () => {
+      window.clearTimeout(t);
+      m.remove();
+    };
+  }, [highlightPin]);
 
   useEffect(() => {
     const map = mapRef.current;
