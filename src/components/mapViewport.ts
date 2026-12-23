@@ -137,11 +137,15 @@ export function buildLegSegments(
   const hasAccess = !!board && !!info?.accessFrom && distanceKm([from.lat, from.lng], [board.lat, board.lng]) >= 0.15;
   const hasEgress = !!alight && !!info?.accessTo && distanceKm([alight.lat, alight.lng], [to.lat, to.lng]) >= 0.15;
 
+  const effectiveVia = info?.roadPts && info.roadPts.length >= 2 ? info.roadPts : viaPath;
+
   if (!hasAccess && !hasEgress) {
     const pts =
       move?.mode === 'plane'
         ? buildArcPoints(from, to)
-        : [from, ...(viaPath ?? []), to];
+        : effectiveVia && effectiveVia.length >= 2
+          ? [from, ...effectiveVia, to]
+          : [from, ...(effectiveVia ?? []), to];
     return [
       {
         key: `leg-${legIdx}-main`,
@@ -257,9 +261,10 @@ export function collectMoveFocusPoints(
   };
   push(from);
   push(move?.info?.board);
-  if (viaPath?.length) {
-    const step = Math.max(1, Math.floor(viaPath.length / 12));
-    for (let i = 0; i < viaPath.length; i += step) push(viaPath[i]);
+  const effectiveVia = move?.info?.roadPts && move.info.roadPts.length >= 2 ? move.info.roadPts : viaPath;
+  if (effectiveVia?.length) {
+    const step = Math.max(1, Math.floor(effectiveVia.length / 12));
+    for (let i = 0; i < effectiveVia.length; i += step) push(effectiveVia[i]);
   }
   push(move?.info?.alight);
   push(to);
@@ -399,8 +404,12 @@ export function buildFocusedStepParts(
         typeof step.destLat === 'number' && typeof step.destLng === 'number'
           ? { lat: step.destLat, lng: step.destLng }
           : { lat: spec.to.lat, lng: spec.to.lng };
+      const effectiveVia =
+        spec.move.info?.roadPts && spec.move.info.roadPts.length >= 2
+          ? spec.move.info.roadPts
+          : spec.viaPath;
       if (step.kind === 'plane') pts = buildArcPoints(a, b, 24);
-      else if (step.kind === 'bus' || step.kind === 'taxi' || step.kind === 'car') pts = sliceViaBetween(spec.viaPath, a, b);
+      else if (step.kind === 'bus' || step.kind === 'taxi' || step.kind === 'car') pts = sliceViaBetween(effectiveVia, a, b);
       else pts = [a, b];
       if (step.kind === 'bus') stopMarkers = step.rideStops ?? pts;
     }

@@ -1,0 +1,167 @@
+/**
+ * OSRM (OpenStreetMap 기반 공개 라우팅) 자동차 도로망 경로 조회 + 경로 압축 · 캐싱.
+ * - 표준(car-osrm-route-and-byos-cache): 자차 · 택시 이동 시 고속도로/국도뿐 아니라 시내 일반도로 · 이면도로 · 교차로 회전까지
+ *   실제 도로망을 따라 폴리라인과 예상 거리 · 시간을 조회하고, BYOS JSON(`move.info.roadPts`)에 저장해 오프라인/재열람 시 재사용한다.
+ * - 오프라인이거나 공개 서버 응답이 지연/실패하면 즉시 null을 반환해 정적 큰길 그래프(`services/roads.ts`)로 안전하게 폴백한다.
+ * - 자료 출처: © OpenStreetMap contributors (ODbL) · Routing by Project OSRM (BSD-2-Clause).
+ */
+
+export interface OsrmPt {
+  lat: number;
+  lng: number;
+}
+
+export interface OsrmDriveRoute {
+  distanceKm: number;
+  durationMin: number;
+  pts: OsrmPt[];
+}
+
+const OSRM_BASE = 'https://router.project-osrm.org/route/v1/driving';
+const TIMEOUT_MS = 5000;
+const COOLDOWN_MS = 30_000;
+/** Douglas-Peucker 간소화 허용 오차(약 8m). 교차로 회전·곡선을 유지하면서 BYOS 저장 용량을 1/5~1/10로 줄인다. */
+const SIMPLIFY_TOL_DEG = 0.00008;
+/** 단일 구간 최대 저장 점 수 상한 */
+const MAX_POINTS = 280;
+
+const cache = new Map<string, OsrmDriveRoute[] | null>();
+const inflight = new Map<string, Promise<OsrmDriveRoute[] | null>>();
+let cooldownUntil = 0;
+
+const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
+const keyOf = (a: OsrmPt, b: OsrmPt) =>
+  `${a.lat.toFixed(4)},${a.lng.toFixed(4)}>${b.lat.toFixed(4)},${b.lng.toFixed(4)}`;
+
+/** 점 p에서 선분 ab까지의 평면 수직 거리 제곱(경위도 근사) */
+function sqSegDist(p: OsrmPt, a: OsrmPt, b: OsrmPt): number {
+  let x = a.lng;
+  let y = a.lat;
+  let dx = b.lng - x;
+  let dy = b.lat - y;
+  if (dx !== 0 || dy !== 0) {
+    const t = ((p.lng - x) * dx + (p.lat - y) * dy) / (dx * dx + dy * dy);
+    if (t > 1) {
+      x = b.lng;
+      y = b.lat;
+    } else if (t > 0) {
+      x += dx * t;
+      y += dy * t;
+    }
+  }
+  dx = p.lng - x;
+  dy = p.lat - y;
+  return dx * dx + dy * dy;
+}
+
+/** Douglas-Peucker 경로 간소화 */
+function simplify(pts: OsrmPt[], tol: number): OsrmPt[] {
+  if (pts.length <= 2) return pts;
+  const sqTol = tol * tol;
+  const keep = new Uint8Array(pts.length);
+  keep[0] = 1;
+  keep[pts.length - 1] = 1;
+  const stack: Array<[number, number]> = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [first, last] = stack.pop()!;
+    let maxSq = 0;
+    let idx = -1;
+    for (let i = first + 1; i < last; i++) {
+      const d = sqSegDist(pts[i], pts[first], pts[last]);
+      if (d > maxSq) {
+        maxSq = d;
+        idx = i;
+      }
+    }
+    if (maxSq > sqTol && idx > 0) {
+      keep[idx] = 1;
+      stack.push([first, idx], [idx, last]);
+    }
+  }
+  const out: OsrmPt[] = [];
+  for (let i = 0; i < pts.length; i++) if (keep[i]) out.push(pts[i]);
+  return out;
+}
+
+function compressPath(rawCoords: Array<[number, number]>): OsrmPt[] {
+  const pts: OsrmPt[] = rawCoords.map(([lng, lat]) => ({ lat: round5(lat), lng: round5(lng) }));
+  let out = simplify(pts, SIMPLIFY_TOL_DEG);
+  // 장거리 고속도로 등 점이 너무 많으면 허용 오차를 단계적으로 넓혀 MAX_POINTS 이내로 압축
+  let tol = SIMPLIFY_TOL_DEG * 2;
+  while (out.length > MAX_POINTS && tol < 0.005) {
+    out = simplify(out, tol);
+    tol *= 1.8;
+  }
+  return out;
+}
+
+/**
+ * OSRM 공개 라우팅 API로 두 좌표 사이 실제 자동차 도로 경로(최적 + 대안)를 조회한다.
+ * - 오프라인 · 타임아웃 · 오류 시 null 반환(호출 측에서 `services/roads.ts` 정적 큰길 폴백).
+ */
+export async function fetchOsrmDrivingRoutes(a: OsrmPt, b: OsrmPt): Promise<OsrmDriveRoute[] | null> {
+  // 50m 미만은 직선으로 충분
+  if (Math.hypot(a.lat - b.lat, a.lng - b.lng) < 0.00045) return null;
+  const key = keyOf(a, b);
+  if (cache.has(key)) return cache.get(key) ?? null;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  if (Date.now() < cooldownUntil) return null;
+
+  const existing = inflight.get(key);
+  if (existing) return existing;
+
+  const task = (async (): Promise<OsrmDriveRoute[] | null> => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), TIMEOUT_MS) : null;
+    try {
+      const url = `${OSRM_BASE}/${a.lng.toFixed(6)},${a.lat.toFixed(6)};${b.lng.toFixed(6)},${b.lat.toFixed(6)}?overview=full&geometries=geojson&alternatives=true`;
+      const res = await fetch(url, { signal: ctrl?.signal });
+      if (!res.ok) {
+        if (res.status === 429 || res.status >= 500) cooldownUntil = Date.now() + COOLDOWN_MS;
+        return null;
+      }
+      const json = (await res.json()) as {
+        code?: string;
+        routes?: Array<{
+          distance?: number;
+          duration?: number;
+          geometry?: { type?: string; coordinates?: Array<[number, number]> };
+        }>;
+      };
+      if (json.code !== 'Ok' || !Array.isArray(json.routes) || !json.routes.length) {
+        cache.set(key, null);
+        return null;
+      }
+      const parsed: OsrmDriveRoute[] = [];
+      for (const r of json.routes) {
+        const coords = r.geometry?.coordinates;
+        if (!Array.isArray(coords) || coords.length < 2) continue;
+        const pts = compressPath(coords);
+        if (pts.length < 2) continue;
+        parsed.push({
+          distanceKm: Math.max(0.1, (r.distance ?? 0) / 1000),
+          durationMin: Math.max(2, Math.round((r.duration ?? 0) / 60)),
+          pts,
+        });
+      }
+      const val = parsed.length ? parsed : null;
+      cache.set(key, val);
+      return val;
+    } catch {
+      cooldownUntil = Date.now() + COOLDOWN_MS;
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+      inflight.delete(key);
+    }
+  })();
+
+  inflight.set(key, task);
+  return task;
+}
+
+/** 최적 자동차 도로 경로의 좌표 배열만 반환 (실패/오프라인 시 null) */
+export async function fetchOsrmDrivingPath(a: OsrmPt, b: OsrmPt): Promise<OsrmPt[] | null> {
+  const routes = await fetchOsrmDrivingRoutes(a, b);
+  return routes?.[0]?.pts ?? null;
+}

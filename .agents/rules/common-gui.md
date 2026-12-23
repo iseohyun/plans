@@ -37,6 +37,7 @@
 
 | 항목 ID | 판 | 결정 | 날짜 | 메모 |
 | :--- | :--- | :--- | :--- | :--- |
+| car-osrm-route-and-byos-cache | 다음 판(미정) | 적용 | 2026-12-24 | `osrmRoute.ts`(OSRM 공개 라우팅 + Douglas-Peucker 압축 + 30s 쿨다운) · `types/plan.ts`(`TransitInfo.roadPts`) · `transitRecommend.ts`(`recommendCar` 실제 도로 거리·시간·대안경로·`roadPts` BYOS 저장) · `roadLegs.ts`/`mapViewport.ts`(`roadPts` → OSRM → `roads.ts` 3단계 폴백) |
 | map-title-move-more-and-existing-transit-edit | 다음 판(미정) | 적용 | 2026-12-24 | `PlanPage.tsx` · `PlanMap.tsx` · `PrismText.tsx`(지도 타이틀바·핀/콜아웃 현재 일정·플랜 제목 통일, flex 폭 보정) · `PlanTimeline.tsx`(이동 줄 선택 시 `i-more` 노출 통일) · `EntryDetailSheet.tsx`/`PlanPage.tsx`(이미 교통편이 입력된 방향의 `↑/↓ 교통편` 버튼 숨김) |
 | timeline-bottomsheet-unified-edit-and-transit | 다음 판(미정) | 적용 | 2026-12-24 | `PlanTimeline.tsx`(`…` 메뉴 `i-edit` 제거 · 하향 `menu`/`editor` 행 폐기) · `BottomSheet.tsx`(위로 스크롤/잡아 올리기 2단 펼침) · `EntryDetailSheet.tsx`(`i-pin` 왼쪽 `↑/↓ 교통편` · 1차 `전화번호/운영시간/휴무일/URL/메모` → 2차 상세 · 통합 `EntryForm` 편집) · `EntryForm.tsx`(`분류` 이후 `전화번호/운영시간/휴무일/URL/메모` 순 · 빈 메모 시 추천여부/메뉴명/메뉴설명 유도) |
 | timeline-edit-bar-transit-skip-and-categories | 다음 판(미정) | 적용 | 2026-12-24 | `PlanTimeline.tsx`(`…` 우측 `i-edit` · 하단 바 `편집`/`↑교통편`/`↓교통편`/붉은 `삭제` 확인 · 카테고리 색 점) · `TransportPopover.tsx`(`initialDir` 2단계 생략) · `categories.ts`(UniPalette 7×3 · `farthestFirstOrder` `1,4,2,6,3,7,5`) · `EntryForm.tsx`/`EntryDetailSheet.tsx`/`SettingsPage.tsx`(카테고리 추가·편집·BYOS 동기화) |

@@ -330,6 +330,8 @@ export interface TransitInfo {
   rideStops?: Array<{ name?: string; lat: number; lng: number }>;
   fullRoutePts?: Array<{ name?: string; lat: number; lng: number }>;
   fullRouteStops?: Array<{ name?: string; lat: number; lng: number }>;
+  /** OSRM 등 실제 도로망 라우팅으로 받아온 자동차/택시 경로 좌표(BYOS 캐싱 · 오프라인 재사용) */
+  roadPts?: Array<{ lat: number; lng: number }>;
   stopsCount?: number;
   /** 시간표에서 사용자가 선택한 특정 출발 편 */
   selectedDeparture?: TransitDeparture;

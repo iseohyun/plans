@@ -18,6 +18,7 @@ import type {
 } from '../types/plan';
 import { distanceKm } from './nearStation';
 import { roadPath } from './roads';
+import { fetchOsrmDrivingRoutes } from './osrmRoute';
 import {
   loadBusTerminals,
   loadGlobalAirports,
@@ -1645,11 +1646,21 @@ async function recommendCar(
   directKm: number,
   cc: 'kr' | 'jp' | 'tw' | 'th' | null,
 ): Promise<TransitRecommendation[]> {
-  const roadKm = await computeRoadKm(from, to);
+  const osrmRoutes =
+    hasCoords(from) && hasCoords(to)
+      ? await fetchOsrmDrivingRoutes({ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng })
+      : null;
+  const primary = osrmRoutes?.[0];
+  const alt = osrmRoutes?.[1];
+  const roadKm = primary ? primary.distanceKm : await computeRoadKm(from, to);
   const driveKm = roadKm && roadKm > 0 ? roadKm : Math.max(0.8, directKm * 1.28);
-  const fastMin = Math.max(8, Math.round((driveKm / (driveKm > 35 ? 72 : 42)) * 60 + 6));
-  const freeKm = driveKm * 1.08;
-  const freeMin = Math.max(10, Math.round((freeKm / (freeKm > 35 ? 52 : 34)) * 60 + 7));
+  const fastMin = primary
+    ? Math.max(3, primary.durationMin)
+    : Math.max(8, Math.round((driveKm / (driveKm > 35 ? 72 : 42)) * 60 + 6));
+  const freeKm = alt ? alt.distanceKm : driveKm * 1.08;
+  const freeMin = alt
+    ? Math.max(4, alt.durationMin)
+    : Math.max(10, Math.round((freeKm / (freeKm > 35 ? 52 : 34)) * 60 + 7));
   const routeUrl = cc === 'kr' ? kakaoRouteUrl(from, to) : googleTransitUrl(from, to);
   const board: TransitStopInfo = { name: from.name, lat: from.lat, lng: from.lng, accessNote: '출발지' };
   const alight: TransitStopInfo = { name: to.name, lat: to.lat, lng: to.lng, accessNote: '도착지' };
@@ -1668,6 +1679,7 @@ async function recommendCar(
         mainMin: fastMin,
         board,
         alight,
+        ...(primary?.pts ? { roadPts: primary.pts } : {}),
         durationText: `예상 ${formatMinutes(fastMin)} (${driveKm.toFixed(1)}km)`,
         fareText: driveKm >= 15 ? '유료도로 통행료 발생 가능' : '통행료 없음',
         hasTimetable: false,
@@ -1678,19 +1690,20 @@ async function recommendCar(
     {
       id: 'car-free',
       mode: 'car',
-      title: `국도 · 무료도로 (${freeKm.toFixed(1)}km)`,
-      summary: `자차 · 국도/무료 (${freeKm.toFixed(1)}km)`,
-      detail: `${from.name} → ${to.name} · 예상 ${formatMinutes(freeMin)} · 통행료 무료`,
+      title: alt ? `대안 도로 (${freeKm.toFixed(1)}km)` : `국도 · 무료도로 (${freeKm.toFixed(1)}km)`,
+      summary: alt ? `자차 · 대안 (${freeKm.toFixed(1)}km)` : `자차 · 국도/무료 (${freeKm.toFixed(1)}km)`,
+      detail: `${from.name} → ${to.name} · 예상 ${formatMinutes(freeMin)}${alt ? ' · 실제 도로 대안 경로' : ' · 통행료 무료'}`,
       min: freeMin,
       info: {
-        serviceKind: '자차 (무료도로)',
+        serviceKind: alt ? '자차 (대안 경로)' : '자차 (무료도로)',
         lineName: `${from.name} → ${to.name}`,
-        vehicleLabel: '자차 · 무료도로',
+        vehicleLabel: alt ? '자차 · 대안' : '자차 · 무료도로',
         mainMin: freeMin,
         board,
         alight,
+        ...(alt?.pts || primary?.pts ? { roadPts: alt?.pts ?? primary?.pts } : {}),
         durationText: `예상 ${formatMinutes(freeMin)} (${freeKm.toFixed(1)}km)`,
-        fareText: '통행료 무료',
+        fareText: alt ? '대안 경로' : '통행료 무료',
         hasTimetable: false,
         lookupUrl: routeUrl || undefined,
         lookupLabel: cc === 'kr' ? '카카오맵 길찾기 열기' : '구글 지도 길찾기 열기',
@@ -1698,7 +1711,7 @@ async function recommendCar(
     },
   ];
   if (driveKm <= 45) {
-    const taxiMin = Math.max(6, Math.round(fastMin * 0.95));
+    const taxiMin = Math.max(3, Math.round(fastMin * 0.95));
     const estFare = Math.round((4800 + Math.max(0, driveKm - 1.6) * 1150) / 100) * 100;
     out.push({
       id: 'car-taxi',
@@ -1715,6 +1728,7 @@ async function recommendCar(
         mainMin: taxiMin,
         board,
         alight,
+        ...(primary?.pts ? { roadPts: primary.pts } : {}),
         durationText: `예상 ${formatMinutes(taxiMin)} (${driveKm.toFixed(1)}km)`,
         fareText: `예상 약 ${estFare.toLocaleString()}원`,
         hasTimetable: false,
