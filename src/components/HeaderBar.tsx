@@ -9,6 +9,8 @@ import { ShareSheet, type ShareLinkProps } from './ShareSheet';
 
 interface Props {
   title: string;
+  /** 제목 옆 괄호로 표시할 부가 정보(예: 원본 소유자 · 업데이트 시각) */
+  titleMeta?: string;
   /** 모바일(600px 이하)에서 서랍을 여는 메뉴 아이콘(.cg-menu-btn). shell.css가 601px 이상에서 숨기고 data-side="right"일 때 오른쪽 끝으로 옮긴다 */
   onMenu?: () => void;
   theme: Theme;
@@ -67,6 +69,7 @@ function Toast({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
 
 export function HeaderBar({
   title,
+  titleMeta,
   onMenu,
   theme,
   onTheme,
@@ -123,7 +126,10 @@ export function HeaderBar({
             <img src="/favicon.svg" alt="" width={26} height={26} />
           </button>
         )}
-        <span className={styles.title} title={title}>{title}</span>
+        <span className={styles.title} title={titleMeta ? `${title} (${titleMeta})` : title}>{title}</span>
+        {titleMeta && (
+          <span className={styles.titleMeta} title={`(${titleMeta})`}>({titleMeta})</span>
+        )}
       </div>
       <div className="cg-header-end">
         {mapPin && (

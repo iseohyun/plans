@@ -30,7 +30,7 @@ import { SettingsPage } from './components/SettingsPage';
 import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
 import { loadJapaneseFont } from './services/fonts';
 import { isJapanRegion } from './constants/regions';
-import { compareEntries, defaultPlan, type EntryRow } from './types/plan';
+import { compareEntries, defaultPlan, formatPlanHeaderMeta, type EntryRow } from './types/plan';
 import { useAxis } from './services/axis';
 import { useDrawerSwipe } from './services/drawerSwipe';
 import { showToast } from './services/toast';
@@ -79,6 +79,7 @@ export default function App() {
   const { plans, error, loaded } = usePlans(user?.uid ?? null);
   const shares = useMyShares(user?.uid ?? null, plans, loaded && !error);
   const [sharedTitle, setSharedTitle] = useState('');
+  const [sharedMeta, setSharedMeta] = useState('');
   const landing = useRef(!location.hash.replace(/^#/, ''));
   const mainRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -243,6 +244,17 @@ export default function App() {
     return 'Plans';
   })();
 
+  /** 헤더 제목 옆 괄호 메타: 플랜 · 공유 플랜 화면에서 원본 소유자 이름과 업데이트 시각 표시 */
+  const headerTitleMeta = (() => {
+    if (route.page === 'plan' && route.planId !== 'new' && currentPlan) {
+      const ownerName =
+        currentPlan.owner?.name || (!currentPlan.importedFrom ? user?.displayName ?? undefined : undefined);
+      return formatPlanHeaderMeta(ownerName, currentPlan.updatedAt);
+    }
+    if (route.page === 'share') return sharedMeta || undefined;
+    return undefined;
+  })();
+
   const body = () => {
     if (route.page === 'login') return <LoginPage user={user} onDone={() => go('home')} />;
     if (route.page === 'about') return <AboutPage />;
@@ -267,6 +279,7 @@ export default function App() {
           token={route.token ?? ''}
           user={user}
           onTitle={setSharedTitle}
+          onMeta={setSharedMeta}
           onImported={openPlan}
         />
       );
@@ -398,6 +411,7 @@ export default function App() {
             <div className={`cg-column ${styles.column}`}>
               <HeaderBar
                 title={headerTitle}
+                titleMeta={headerTitleMeta}
                 onMenu={() => setDrawerOpen((v) => !v)}
                 theme={settings.theme}
                 onTheme={(theme) => patchSettings({ theme })}

@@ -466,8 +466,38 @@ export interface Plan {
   byosShares?: PlanByosShare[];
   /** 숨김 여부(편집 모드 하단 「일정 숨기기」). 숨기면 기본 목록 · 홈에서 감추고 사이드바 「숨긴 일정」에서 복원 가능 */
   hidden?: boolean;
-  /** 원본 사용자 메타(meta.owner, 공유 서랍 타이틀 표시용) */
+  /** 원본 사용자 메타(meta.owner, 헤더 · 공유 서랍 타이틀 표시용) */
   owner?: { name?: string; email?: string };
+  /** 마지막 수정 시각(ISO 8601, meta.updatedAt) */
+  updatedAt?: string;
+}
+
+/**
+ * 업데이트 시각을 현재 시각 기준으로 간결하게 표시한다.
+ * - 이번 해면 해 생략, 이번 달이면 월 생략, 오늘이면 일 생략(최소 HH:MM)
+ */
+export function formatCompactUpdatedAt(iso?: string, now = new Date()): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const time = `${hh}:${mm}`;
+  if (d.getFullYear() !== now.getFullYear()) {
+    return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} ${time}`;
+  }
+  if (d.getMonth() !== now.getMonth()) {
+    return `${d.getMonth() + 1}.${d.getDate()} ${time}`;
+  }
+  if (d.getDate() !== now.getDate()) {
+    return `${d.getDate()}일 ${time}`;
+  }
+  return time;
+}
+
+export function formatPlanHeaderMeta(ownerName?: string, updatedAt?: string): string | undefined {
+  const parts = [ownerName?.trim(), formatCompactUpdatedAt(updatedAt)].filter(Boolean);
+  return parts.length ? parts.join(' · ') : undefined;
 }
 
 /**

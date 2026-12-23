@@ -37,6 +37,9 @@
 
 | 항목 ID | 판 | 결정 | 날짜 | 메모 |
 | :--- | :--- | :--- | :--- | :--- |
+| header-title-owner-updated-meta | 다음 판(미정) | 적용 | 2026-12-23 | `types/plan.ts`(`formatCompactUpdatedAt`/`formatPlanHeaderMeta`) · `HeaderBar.tsx` · `App.tsx` · `SharedPlanPage.tsx`: 헤더 제목 옆 괄호로 원본 소유자 이름 · 간결 업데이트 시각(해/월/일 생략, 최소 `HH:MM`) 표시 |
+| drawer-shadow-content-side-only | 다음 판(미정) | 적용 | 2026-12-23 | `RightSidebar.tsx` · `RightSidebar.module.css`: 반쪽 화면(601~1279px) 덮개 패널 그림자를 본문 방향(`±12px 0 24px -8px`)으로만 드리우고 레일(`.railBox`)을 패널 그림자 위층(`z-index: calc(var(--z-drawer) + 1)`)에 배치 |
+| byos-event-sync-and-list-refresh | 다음 판(미정) | 적용 | 2026-12-23 | `firebase.ts`(`localStorage` `uid` 포함 토큰 공유) · `byosStorage.ts`(`pendingCount`) · `planStore.ts`(저장 시 토큰 만료 안내 · `refreshPlansFromDrive`) · `RightSidebar.tsx`(목록 헤더 `i-refresh` 1클릭 재인증+동기화 · 배지) · `PlanPage.tsx`(누락 플랜 URL 복구 버튼) |
 | map-neighbor-admin-dynamic | 다음 판(미정) | 적용 | 2026-12-22 | `services/geo-store.js`(`neighborAdmin`) · `services/geo.ts`(`loadNeighborAdmin`/`pickVisibleNeighbors`) · `RegionMap.tsx` · `styles/map.css`(`v0.7.2`): 축척 ≥ 36 px/deg · 화면 경도 폭 ≤ 24°(위도 ≤ 20°) 시 가시 이웃 나라 1단계 행정구역(대용량 > 900KB lite, 소국 adm0) 동적 수신 → `.cg-map-foreign-area`/`.cg-map-foreign-edge` 대체 + 양측 국경 ±10km `.cg-map-seam` 밀봉 |
 | map-titlebar-play-hud-and-mode-mover | 다음 판(미정) | 적용 | 2026-12-22 | `MapRemote.tsx` 재생 버튼 제거, `PlanPage.tsx` `.cg-map-titlebar` 맨 오른쪽 `|`(`.cg-map-tb-sep`) 뒤 재생 버튼 배치, `RegionMap.tsx`/`PlanMap.tsx` 좌하단 `.cg-map-play-hud` 동시 재생 및 이동 수단별 선형 아이콘 마커(`i-steps`·`i-bike`·`i-bus`·`i-train`·`i-plane`·`i-car`·`i-ship`) 적용 |
 | map-world-detail-and-seam | 다음 판(미정) | 적용 | 2026-12-22 | 이미 있음(`RegionMap.tsx`: `world('detail')` + `.cg-map-seam` 국경 ±10km `<mask>`) |

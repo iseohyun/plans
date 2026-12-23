@@ -368,6 +368,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
     ...(byosShares?.length ? { byosShares } : {}),
     ...(hidden ? { hidden: true } : {}),
     ...(owner ? { owner } : {}),
+    ...(env.meta.updatedAt ? { updatedAt: env.meta.updatedAt } : {}),
   };
 }
 

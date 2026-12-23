@@ -16,7 +16,7 @@ import { showToast } from '../services/toast';
 import { loadJapaneseFont } from '../services/fonts';
 import { isJapanRegion } from '../constants/regions';
 import type { PlanView } from '../services/settings';
-import type { Plan } from '../types/plan';
+import { formatPlanHeaderMeta, type Plan } from '../types/plan';
 import page from './Page.module.css';
 import s from './SharedPlanPage.module.css';
 
@@ -40,11 +40,13 @@ export function SharedPlanPage({
   token,
   user,
   onTitle,
+  onMeta,
   onImported,
 }: {
   token: string;
   user: User | null;
   onTitle: (title: string) => void;
+  onMeta?: (meta: string) => void;
   onImported?: (planId: string) => void;
 }) {
   const byosRef = useMemo(() => parseByosShareToken(token), [token]);
@@ -110,6 +112,9 @@ export function SharedPlanPage({
   const plan = state.kind === 'byos' ? state.plan : firestorePlan;
 
   useEffect(() => onTitle(plan?.title ?? ''), [plan?.title, onTitle]);
+  useEffect(() => {
+    onMeta?.(plan ? formatPlanHeaderMeta(plan.owner?.name, plan.updatedAt) ?? '' : '');
+  }, [plan, onMeta]);
   // 일본 일정이 있으면 일본어 글꼴(일본 한자가 네모로 보이지 않게)
   useEffect(() => {
     if (plan?.entries.some((e) => isJapanRegion(e.regionCode))) loadJapaneseFont();

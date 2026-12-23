@@ -13,6 +13,11 @@
 .homeBtn img { display: block; border-radius: 6px; }
 /* 앱 이름 · 페이지 이름 · 보고 있는 플랜 이름. 한 줄, 넘치면 말줄임(좁은 폰에서도 보인다) */
 .title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* 플랜 헤더 제목 옆 괄호 메타(원본 소유자 · 업데이트 시각) */
+.titleMeta {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 0.82rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums;
+}
 /* 공유 · 설정 서랍이 열려 있는 동안 그 단추를 채운 모양으로(켜고 끄는 단추는 aria-pressed로 shell.css가 그림) */
 .iconOn, .iconOn:hover { background: var(--fg); color: var(--bg); }
 

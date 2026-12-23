@@ -209,11 +209,21 @@ async function readPlanRow(planId: string): Promise<{ row: StoredDocRow; plan: P
 async function writePlanRow(plan: Plan, prevRow?: StoredDocRow | null, opts?: { bumpRev?: boolean }): Promise<Plan> {
   const { entries, stays } = await externalizeAssets(plan.id, plan.entries, plan.stays);
   const nextRev = opts?.bumpRev === false ? plan.rev ?? 1 : (plan.rev ?? prevRow?.doc.meta.rev ?? 0) + 1;
+  const now = new Date().toISOString();
+  const autoOwner =
+    !plan.owner && !plan.importedFrom && auth.currentUser && (auth.currentUser.displayName || auth.currentUser.email)
+      ? {
+          ...(auth.currentUser.displayName ? { name: auth.currentUser.displayName } : {}),
+          ...(auth.currentUser.email ? { email: auth.currentUser.email } : {}),
+        }
+      : plan.owner;
   const cleaned: Plan = {
     ...plan,
     entries: [...entries].sort(compareEntries),
     stays: [...stays].sort(compareStays),
     rev: nextRev,
+    updatedAt: now,
+    ...(autoOwner ? { owner: autoOwner } : {}),
   };
   const { doc } = planToByos(cleaned, { rev: nextRev, updatedBy: 'plans-web' });
   const updatedShares = await refreshDriveShares(cleaned, doc);
@@ -230,7 +240,6 @@ async function writePlanRow(plan: Plan, prevRow?: StoredDocRow | null, opts?: { 
       ...(sh.sourceHash ? { sourceHash: sh.sourceHash } : {}),
     }));
   }
-  const now = new Date().toISOString();
   doc.meta.updatedAt = now;
   if (prevRow?.doc.meta.createdAt) doc.meta.createdAt = prevRow.doc.meta.createdAt;
 
