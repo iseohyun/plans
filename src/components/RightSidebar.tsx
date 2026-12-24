@@ -7,6 +7,7 @@ import { useInstall } from '../services/install';
 import { signInWithGoogle, signOutUser, type User } from '../services/firebase';
 import { useByosSyncState } from '../services/hooks';
 import { refreshPlansFromDrive } from '../services/planStore';
+import { checkLinkedPlan, pullLinkedPlanUpdate } from '../services/byosLinkSync';
 import { checkUpdate, type UpdateResult } from '../services/update';
 import { showToast } from '../services/toast';
 import { PANEL_W_MAX, PANEL_W_MIN, type PlanView, type RailSide } from '../services/settings';
@@ -61,16 +62,42 @@ export function RightSidebar(p: Props) {
   const [resizing, setResizing] = useState(false);
   const dragRef = useRef<{ startX: number; startW: number; width: number } | null>(null);
 
+  const linkedPlans = (p.plans ?? []).filter((x) => !!x.importedFrom?.ref);
+
   const doRefreshPlans = async () => {
     if (syncBusy || syncState.status === 'syncing') return;
     setSyncBusy(true);
     try {
-      const res = await refreshPlansFromDrive();
-      if (res.cancelled) return;
-      if (res.error) {
-        showToast(`동기화 실패: ${res.error}`);
-      } else if (res.pulled > 0 || res.pushed > 0) {
-        showToast(`최신 목록 동기화 완료 (받음 ${res.pulled} · 올림 ${res.pushed})`);
+      let drivePulled = 0;
+      let drivePushed = 0;
+      let driveErr: string | undefined;
+      if (p.user) {
+        const res = await refreshPlansFromDrive();
+        if (res.cancelled && !linkedPlans.length) return;
+        drivePulled = res.pulled;
+        drivePushed = res.pushed;
+        driveErr = res.error;
+      }
+      let linkedUpdated = 0;
+      let linkedBroken = 0;
+      for (const lp of linkedPlans) {
+        const chk = await checkLinkedPlan(lp);
+        if (chk?.status === 'update-available') {
+          const pulled = await pullLinkedPlanUpdate(lp);
+          if (pulled.ok) linkedUpdated++;
+        } else if (chk?.status === 'broken') {
+          linkedBroken++;
+        }
+      }
+      if (driveErr) {
+        showToast(`동기화 실패: ${driveErr}`);
+      } else if (drivePulled > 0 || drivePushed > 0 || linkedUpdated > 0) {
+        const parts: string[] = [];
+        if (drivePulled > 0 || drivePushed > 0) parts.push(`Drive 받음 ${drivePulled} · 올림 ${drivePushed}`);
+        if (linkedUpdated > 0) parts.push(`연동 일정 ${linkedUpdated}건 최신화`);
+        showToast(`동기화 완료 (${parts.join(', ')})`);
+      } else if (linkedBroken > 0) {
+        showToast(`연동 끊긴 일정 ${linkedBroken}건이 있습니다`);
       } else {
         showToast('이미 최신 상태입니다');
       }
@@ -299,17 +326,19 @@ export function RightSidebar(p: Props) {
             <strong>{panelTitle}</strong>
             {p.panelTab === 'list' && (
               <div className={styles.headActions}>
-                {p.user && (() => {
+                {(p.user || linkedPlans.length > 0) && (() => {
                   const spinning = syncBusy || syncState.status === 'syncing';
-                  const needAuth = syncState.status === 'need-auth' || syncState.status === 'error';
-                  const hasPending = syncState.pendingCount > 0;
+                  const needAuth = !!p.user && (syncState.status === 'need-auth' || syncState.status === 'error');
+                  const hasPending = !!p.user && syncState.pendingCount > 0;
                   const title = spinning
-                    ? 'Google Drive 동기화 중…'
-                    : needAuth
-                      ? 'Drive 연결 만료 · 눌러서 다시 받아오기'
-                      : hasPending
-                        ? `미동기화 ${syncState.pendingCount}건 · 눌러서 동기화`
-                        : 'Google Drive에서 목록 새로고침';
+                    ? '동기화 중…'
+                    : !p.user
+                      ? '연동된 공유 일정 최신화'
+                      : needAuth
+                        ? 'Drive 연결 만료 · 눌러서 다시 받아오기'
+                        : hasPending
+                          ? `미동기화 ${syncState.pendingCount}건 · 눌러서 동기화`
+                          : '목록 · 연동 일정 새로고침';
                   return (
                     <button
                       className={`cg-icon-btn ${styles.syncBtn}`}

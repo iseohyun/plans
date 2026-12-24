@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PlanReadOnly } from './PlanPage';
 import { BYOS_GDRIVE_PROXY_URL, GDRIVE_PUBLIC_API_KEY, connectGoogleDrive, getDriveAccessToken, onDriveTokenChange, signInWithGoogle, signOutUser, type User } from '../services/firebase';
-import { createPlanFromData, describeError } from '../services/planStore';
+import { createPlanFromData, describeError, upsertLinkedPlanFromShare } from '../services/planStore';
 import { subscribeShare } from '../services/shareStore';
 import { leftText, sharedPlan, untilText, type ShareDoc } from '../services/share';
 import {
@@ -11,7 +11,7 @@ import {
   hydrateByosPlan,
   parseByosShareToken,
 } from '../services/byosPlan';
-import type { ByosShareRef } from '../services/byos';
+import type { ByosPlanData, ByosShareRef } from '../services/byos';
 import { showToast } from '../services/toast';
 import { loadJapaneseFont } from '../services/fonts';
 import { isJapanRegion } from '../constants/regions';
@@ -23,7 +23,7 @@ import s from './SharedPlanPage.module.css';
 type State =
   | { kind: 'loading' }
   | { kind: 'ok'; share: ShareDoc }
-  | { kind: 'byos'; ref: ByosShareRef; plan: Plan; hydratedCount: number }
+  | { kind: 'byos'; ref: ByosShareRef; plan: Plan; hydratedCount: number; linkedPlanId?: string }
   /** 링크가 없거나(끊김) 규칙이 막음(기한 지남 · 정한 계정이 아님) */
   | { kind: 'closed' }
   | { kind: 'error'; message: string };
@@ -66,7 +66,7 @@ export function SharedPlanPage({
       setState({ kind: 'loading' });
       (async () => {
         try {
-          const doc = await ShByos.loadSharedJson(byosRef, {
+          const doc = await ShByos.loadSharedJson<ByosPlanData>(byosRef, {
             expectedKind: 'plan',
             gdriveApiKey: GDRIVE_PUBLIC_API_KEY,
             gdriveProxyUrl: BYOS_GDRIVE_PROXY_URL || undefined,
@@ -74,7 +74,24 @@ export function SharedPlanPage({
           });
           const { plan, hydratedCount } = await hydrateByosPlan(doc);
           if (!alive) return;
-          setState({ kind: 'byos', ref: byosRef, plan, hydratedCount });
+          // SH BYOS 표준: 실시간 공유 링크(#s/gd/ · #s/od/ · #s/gh/ · #s/url/) 접속 시
+          // 비로그인 포함 로컬 저장소(사이드바 목록)에 자동 연동 저장 · 최신화한다.
+          let linkedPlanId: string | undefined;
+          if (byosRef.type !== 'z') {
+            try {
+              const saved = await upsertLinkedPlanFromShare(user?.uid ?? 'local', `#s/${token}`, doc, plan);
+              linkedPlanId = saved.planId;
+              if (saved.created) {
+                showToast('일정 목록에 자동 저장·연동되었습니다 (사이드바에서 새로고침으로 최신화 가능)');
+              } else if (saved.updated) {
+                showToast('연동된 원본 일정의 최신 내용을 반영했습니다');
+              }
+            } catch (saveErr) {
+              console.warn('[plans] 공유 플랜 자동 연동 저장 실패', saveErr);
+            }
+          }
+          if (!alive) return;
+          setState({ kind: 'byos', ref: byosRef, plan, hydratedCount, linkedPlanId });
         } catch (err) {
           if (!alive) return;
           console.error('[plans] BYOS 공유 플랜 읽기 실패', err);
@@ -205,10 +222,11 @@ export function SharedPlanPage({
   }
 
   if (state.kind === 'byos' && plan) {
+    const isLinkedLive = state.ref.type !== 'z' && !!state.linkedPlanId;
     return (
       <>
         <div className={s.bar}>
-          <span className={s.tag}>공유받은 BYOS</span>
+          <span className={s.tag}>{isLinkedLive ? '연동된 BYOS' : '공유받은 BYOS'}</span>
           <span className={s.info}>
             읽기 전용 · {byosRefLabel(state.ref.type)} · 일정 {plan.entries.length}개
             {state.hydratedCount > 0 ? ` · 지역 ${state.hydratedCount}건 자동 보강` : ''}
@@ -217,14 +235,33 @@ export function SharedPlanPage({
             <button type="button" className={s.actionBtn} onClick={() => downloadJson(plan)}>
               .plan.json 저장
             </button>
-            <button
-              type="button"
-              className={`${s.actionBtn} ${s.actionPrimary}`}
-              disabled={copyBusy}
-              onClick={() => void copyToMyPlans(plan)}
-            >
-              {copyBusy ? '복사 중…' : '내 플랜으로 복사'}
-            </button>
+            {isLinkedLive ? (
+              <>
+                <button
+                  type="button"
+                  className={s.actionBtn}
+                  onClick={() => setRetryTick((n) => n + 1)}
+                >
+                  새로고침
+                </button>
+                <button
+                  type="button"
+                  className={`${s.actionBtn} ${s.actionPrimary}`}
+                  onClick={() => onImported?.(state.linkedPlanId!)}
+                >
+                  내 목록에서 열기
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className={`${s.actionBtn} ${s.actionPrimary}`}
+                disabled={copyBusy}
+                onClick={() => void copyToMyPlans(plan)}
+              >
+                {copyBusy ? '복사 중…' : '내 플랜으로 복사'}
+              </button>
+            )}
             {plan.actual && (
               <div className={s.seg} role="group" aria-label="계획 · 실제 보기">
                 <button type="button" aria-pressed={view === 'plan'} onClick={() => setView('plan')}>계획</button>

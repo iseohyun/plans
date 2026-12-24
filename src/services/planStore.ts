@@ -325,6 +325,7 @@ export async function createPlanFromData(
     actual?: ActualTrack;
     source?: PlanSource;
     importedFrom?: PlanImportedFrom;
+    owner?: { name?: string; email?: string };
     rev?: number;
   },
 ): Promise<string> {
@@ -344,6 +345,7 @@ export async function createPlanFromData(
       ...(data.actual ? { actual: data.actual } : {}),
       ...(data.source ? { source: data.source } : {}),
       ...(data.importedFrom ? { importedFrom: data.importedFrom } : {}),
+      ...(data.owner ? { owner: data.owner } : {}),
     },
     null,
     { bumpRev: false },
@@ -509,6 +511,53 @@ export async function updateImportedFromMeta(planId: string, importedFrom: PlanI
   if (importedFrom) next.importedFrom = importedFrom;
   else delete next.importedFrom;
   await writePlanRow(next, row, { bumpRev: false });
+}
+
+/**
+ * SH BYOS 표준(sharing.md): 실시간 공유 링크(#s/gd/ · #s/od/ · #s/gh/ · #s/url/)로 접속 시
+ * 비로그인 포함 본인 저장소(IndexedDB / 연결된 클라우드)에 자동으로 연동 저장하고,
+ * 이미 같은 업링크로 저장된 플랜이 있으면 최신 원격 변경분을 자동 반영한다.
+ */
+export async function upsertLinkedPlanFromShare(
+  uid: string,
+  refString: string,
+  remoteDoc: ByosEnvelope<ByosPlanData>,
+  hydrated: Plan,
+): Promise<{ planId: string; created: boolean; updated: boolean }> {
+  const rows = await localListDocs();
+  const existing = rows.find((r) => r.doc.meta?.importedFrom?.ref === refString);
+  const remoteRev = remoteDoc.meta?.rev ?? hydrated.rev ?? 1;
+  const nowIso = new Date().toISOString();
+
+  if (existing) {
+    const localRev = existing.doc.meta?.importedFrom?.rev ?? existing.doc.meta?.rev ?? 0;
+    const remoteUpdated = remoteDoc.meta?.updatedAt || '';
+    const localUpdated = existing.doc.meta?.updatedAt || '';
+    if (remoteRev > localRev || (remoteUpdated && remoteUpdated !== localUpdated)) {
+      await applyLinkedRemoteUpdate(existing.id, remoteDoc);
+      return { planId: existing.id, created: false, updated: true };
+    }
+    return { planId: existing.id, created: false, updated: false };
+  }
+
+  const planId = await createPlanFromData(uid, {
+    title: hydrated.title,
+    entries: hydrated.entries,
+    stays: hydrated.stays,
+    actual: hydrated.actual,
+    owner: hydrated.owner,
+    rev: remoteRev,
+    importedFrom: {
+      ref: refString,
+      title: hydrated.title,
+      rev: remoteRev,
+      remoteRev,
+      importedAt: nowIso,
+      lastCheckedAt: nowIso,
+      status: 'linked',
+    },
+  });
+  return { planId, created: true, updated: false };
 }
 
 export async function applyLinkedRemoteUpdate(planId: string, remoteDoc: ByosEnvelope<ByosPlanData>): Promise<number> {
