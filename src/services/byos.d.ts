@@ -202,7 +202,7 @@ export interface ByosApi {
   parseShareRef(input: string): ByosShareRef | null;
   loadSharedJson<T = Record<string, unknown>>(
     refOrString: string | ByosShareRef,
-    opts?: { expectedKind?: string; gdriveApiKey?: string; accessToken?: string; filename?: string },
+    opts?: { expectedKind?: string; gdriveApiKey?: string; gdriveProxyUrl?: string; accessToken?: string; filename?: string },
   ): Promise<ByosEnvelope<T>>;
   exportJsonFile(doc: ByosEnvelope<unknown>, filename?: string): void;
   readJsonFile<T = Record<string, unknown>>(file: File, expectedKind?: string): Promise<ByosEnvelope<T>>;

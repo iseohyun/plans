@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PlanReadOnly } from './PlanPage';
-import { GDRIVE_PUBLIC_API_KEY, connectGoogleDrive, getDriveAccessToken, onDriveTokenChange, signInWithGoogle, signOutUser, type User } from '../services/firebase';
+import { BYOS_GDRIVE_PROXY_URL, GDRIVE_PUBLIC_API_KEY, connectGoogleDrive, getDriveAccessToken, onDriveTokenChange, signInWithGoogle, signOutUser, type User } from '../services/firebase';
 import { createPlanFromData, describeError } from '../services/planStore';
 import { subscribeShare } from '../services/shareStore';
 import { leftText, sharedPlan, untilText, type ShareDoc } from '../services/share';
@@ -69,6 +69,7 @@ export function SharedPlanPage({
           const doc = await ShByos.loadSharedJson(byosRef, {
             expectedKind: 'plan',
             gdriveApiKey: GDRIVE_PUBLIC_API_KEY,
+            gdriveProxyUrl: BYOS_GDRIVE_PROXY_URL || undefined,
             accessToken: getDriveAccessToken() ?? undefined,
           });
           const { plan, hydratedCount } = await hydrateByosPlan(doc);

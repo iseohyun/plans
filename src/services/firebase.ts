@@ -31,6 +31,10 @@ const firebaseConfig = {
 export const GDRIVE_PUBLIC_API_KEY: string =
   (import.meta.env.VITE_GDRIVE_API_KEY as string | undefined) || firebaseConfig.apiKey;
 
+/** Google Drive 공개 공유 무상태 CDN 중계 프록시 URL (Cloudflare Workers · 데이터 미저장 · 60초 Edge 캐시) */
+export const BYOS_GDRIVE_PROXY_URL: string =
+  (import.meta.env.VITE_BYOS_PROXY_URL as string | undefined) || 'https://sh-byos-proxy.iseohyun.workers.dev';
+
 /** Google Drive OAuth 액세스 토큰(localStorage · 55분 유효 · 같은 출처 탭 간 공유). 만료 시 connectGoogleDrive()로 재발급 */
 const DRIVE_TOKEN_KEY = 'plans_gdrive_token_v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';

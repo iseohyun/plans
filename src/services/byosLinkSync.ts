@@ -1,4 +1,4 @@
-import { GDRIVE_PUBLIC_API_KEY, getDriveAccessToken } from './firebase';
+import { BYOS_GDRIVE_PROXY_URL, GDRIVE_PUBLIC_API_KEY, getDriveAccessToken } from './firebase';
 import { ShByos, parseByosShareToken } from './byosPlan';
 import { applyLinkedRemoteUpdate, updateImportedFromMeta } from './planStore';
 import type { ByosEnvelope, ByosPlanData } from './byos';
@@ -38,6 +38,7 @@ export async function checkLinkedPlan(plan: Plan): Promise<LinkCheckResult | nul
     const remoteDoc = await ShByos.loadSharedJson<ByosPlanData>(ref, {
       expectedKind: 'plan',
       gdriveApiKey: GDRIVE_PUBLIC_API_KEY,
+      gdriveProxyUrl: BYOS_GDRIVE_PROXY_URL || undefined,
       accessToken: getDriveAccessToken() ?? undefined,
     });
     const remoteRev = remoteDoc.meta.rev ?? 1;
