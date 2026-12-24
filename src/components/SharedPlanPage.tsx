@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PlanReadOnly } from './PlanPage';
-import { GDRIVE_PUBLIC_API_KEY, getDriveAccessToken, signInWithGoogle, signOutUser, type User } from '../services/firebase';
+import { GDRIVE_PUBLIC_API_KEY, connectGoogleDrive, getDriveAccessToken, onDriveTokenChange, signInWithGoogle, signOutUser, type User } from '../services/firebase';
 import { createPlanFromData, describeError } from '../services/planStore';
 import { subscribeShare } from '../services/shareStore';
 import { leftText, sharedPlan, untilText, type ShareDoc } from '../services/share';
@@ -54,6 +54,10 @@ export function SharedPlanPage({
   const [now, setNow] = useState(() => Date.now());
   const [view, setView] = useState<PlanView>('plan');
   const [copyBusy, setCopyBusy] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
+
+  useEffect(() => onDriveTokenChange(() => setRetryTick((n) => n + 1)), []);
 
   // BYOS 공유 링크 또는 기존 Firestore 공유 링크 로드
   useEffect(() => {
@@ -98,7 +102,7 @@ export function SharedPlanPage({
         setState({ kind: 'error', message: describeError(err) });
       },
     );
-  }, [token, byosRef, user?.uid]);
+  }, [token, byosRef, user?.uid, retryTick]);
 
   useEffect(() => {
     if (byosRef) return;
@@ -163,12 +167,38 @@ export function SharedPlanPage({
     showToast(`${filename} 저장됨`);
   };
 
+  const retryWithGoogle = async () => {
+    setAuthBusy(true);
+    try {
+      await connectGoogleDrive();
+      setRetryTick((n) => n + 1);
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        showToast(`Google 연결 실패: ${describeError(err)}`);
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   if (state.kind === 'loading') return <p className={page.muted}>불러오는 중…</p>;
   if (state.kind === 'error') {
+    const isGd = byosRef?.type === 'gd';
     return (
       <div className={page.gate}>
         <h2>플랜을 읽지 못했습니다</h2>
         <p>{state.message}</p>
+        {isGd && (
+          <>
+            <p className={page.muted}>
+              본인 또는 공유 권한이 있는 Google 계정으로 연결하면 열 수 있습니다. (카카오톡 등 인앱 브라우저에서는 외부 브라우저로 열기 후 로그인해 주세요.)
+            </p>
+            <button type="button" className={page.btnPrimary} disabled={authBusy} onClick={() => void retryWithGoogle()}>
+              {authBusy ? '연결 중…' : 'Google 계정으로 다시 열기'}
+            </button>
+          </>
+        )}
       </div>
     );
   }

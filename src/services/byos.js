@@ -369,10 +369,22 @@
       doc = await res.json();
     } else if (ref.type === "gd") {
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(ref.value)) throw new Error("올바르지 않은 Google Drive 파일 ID입니다.");
-      const params = new URLSearchParams({ alt: "media" });
-      if (o.gdriveApiKey) params.set("key", o.gdriveApiKey);
-      const headers = o.accessToken ? { Authorization: `Bearer ${o.accessToken}` } : {};
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(ref.value)}?${params}`, { headers });
+      const baseUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(ref.value)}`;
+      let res = null;
+      // Bearer 토큰과 API Key를 함께 보내면 키 제한(API_KEY_SERVICE_BLOCKED)으로 본인 토큰까지 차단되므로 분리 호출한다.
+      if (o.accessToken) {
+        res = await fetch(`${baseUrl}?alt=media`, {
+          headers: { Authorization: `Bearer ${o.accessToken}` }
+        });
+      }
+      if ((!res || (!res.ok && (res.status === 401 || res.status === 403 || res.status === 404))) && o.gdriveApiKey) {
+        const params = new URLSearchParams({ alt: "media", key: o.gdriveApiKey });
+        const pubRes = await fetch(`${baseUrl}?${params}`);
+        if (pubRes.ok || !res) res = pubRes;
+      }
+      if (!res) {
+        res = await fetch(`${baseUrl}?alt=media`);
+      }
       if (!res.ok) throw new Error(`Google Drive 공유 파일을 읽지 못했습니다 (HTTP ${res.status}).`);
       doc = await res.json();
     } else if (ref.type === "od") {
