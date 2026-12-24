@@ -68,7 +68,7 @@ const pick = <T extends object>(o: T, keys: readonly (keyof T)[]) => {
 };
 
 // 칸 나누기. 여기에 없는 칸은 사본에 넣지 않는다(새 칸이 생겨도 저절로 새어 나가지 않게)
-const ENTRY_BASE = ['id', 'name', 'date', 'time', 'end', 'place', 'address', 'lat', 'lng', 'scope', 'regionCode', 'sigunguCode', 'country', 'area', 'meal', 'branch'] as const;
+const ENTRY_BASE = ['id', 'name', 'date', 'time', 'end', 'place', 'address', 'lat', 'lng', 'scope', 'regionCode', 'sigunguCode', 'country', 'area', 'meal', 'category', 'branch', 'details', 'links', 'alternatives'] as const;
 const ENTRY_MEMO = ['memo', 'move', 'moveAfter'] as const;
 const TRANSPORT_BASE = ['kind', 'carrier', 'number', 'from', 'via', 'to', 'arriveDate', 'arriveTime'] as const;
 const TRANSPORT_SEATS = ['terminal', 'passengers', 'seats', 'seatClass'] as const;

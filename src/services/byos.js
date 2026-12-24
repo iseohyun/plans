@@ -36,7 +36,7 @@
   });
 
   // Plans 공유 사본 화이트리스트 (plans/src/services/share.ts 표준 계승)
-  const ENTRY_BASE = ["id", "date", "time", "end", "name", "place", "address", "area", "lat", "lng", "scope", "regionCode", "sigunguCode", "country", "stayId", "meal", "branch"];
+  const ENTRY_BASE = ["id", "date", "time", "end", "name", "place", "address", "area", "lat", "lng", "scope", "regionCode", "sigunguCode", "country", "stayId", "meal", "category", "branch", "details", "links", "alternatives"];
   const ENTRY_MEMO = ["memo", "move", "moveAfter"];
   const TRANSPORT_BASE = ["kind", "carrier", "number", "from", "via", "to", "arriveDate", "arriveTime"];
   const TRANSPORT_SEATS = ["terminal", "passengers", "seats", "seatClass"];
