@@ -350,6 +350,7 @@ WebApp Common GUI 「지도」의 「자료 나눠 받기와 미리 받기」 ·
 ## 6. 데이터(요약, 자세히는 아키텍처 규칙)
 - 플랜 문서: `{ title, entries[], stays[], actual?, source?, createdAt, updatedAt }`.
 - `source`(출처, 4-10): host · planId · code · title · status · version · changedAt · importedAt · seen[](가져온 적 있는 원본 번호: 내가 지운 것을 되살리지 않으려고). 일정 · 숙박의 `src` = { id(원본 번호, 숙박은 「h:숙소 키@체크인」) · r(원본 지문) · h(가져온 값 지문) · pend?{r,h,v}(고를 원본 값) · gone? }.
+- 다른 곳에서도 고친 플랜은 Drive와 맞출 때 칸마다 합친다. 같은 칸이면 늦게 고친 값을 남기고, 토스트 「다른 곳에서 고친 내용과 합침 · 겹친 N곳은 늦게 고친 값」을 띄운다(겹친 곳이 없으면 조용히).
 - 출처 문서 `plans/{uid}/sources/{planId}`: url(읽기 주소, 비밀 값) · checkedAt · reach(ok · gone) · log[{at,v,lines[]}](100개까지) · updatedAt. 본인만 읽고 쓴다(보안 규칙 2026-12-18 배포).
 - `actual`(실제 동선, 4-9): source · from · to · importedAt · days[{date,records,first,last,maxGapMin,track}] · visits[{date,start,endDate,end,min,name,lat,lng}] · notes{머문 곳 키: {label, forEntry}} · cancelled[] · decided{일정 id: actual|plan}. 경로는 Firestore가 겹친 배열을 못 담아 글(`"lat,lng,HH:MM;…"`)로 둔다.
 - `PlanEntry`:

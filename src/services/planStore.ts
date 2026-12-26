@@ -34,6 +34,7 @@ import {
   sanitizeByosId,
 } from './byosPlan';
 import {
+  baseForEdit,
   createDriveShareFile,
   deleteDriveShareFile,
   getSyncState,
@@ -255,6 +256,7 @@ async function writePlanRow(plan: Plan, prevRow?: StoredDocRow | null, opts?: { 
     id: cleaned.id,
     doc,
     dirty: true,
+    base: baseForEdit(prevRow),
     remoteFileId: prevRow?.remoteFileId,
     remoteModifiedTime: prevRow?.remoteModifiedTime,
     updatedAt: now,

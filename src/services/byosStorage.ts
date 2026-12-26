@@ -9,6 +9,8 @@ import {
   saveByosSettingsMeta,
   type ByosSettingsEnvelope,
 } from './byosSettings';
+import { mergePlanDocs, type PlanDoc } from './planMerge';
+import { showToast } from './toast';
 
 /**
  * SH BYOS Local-First 저장소 + Google Drive(drive.file) 어댑터 + 자산(assets/) 저장소.
@@ -19,6 +21,7 @@ import {
  *   ├── plans/{planId}.plan.json
  *   ├── plans/assets/{planId}-{assetId}.jpg
  *   └── shared/{shareId}.share.json
+ * - 다른 기기 · myLore(구글 캘린더) · LLM이 같은 플랜을 고쳤으면 통째로 고르지 않고 칸마다 합친다(services/planMerge.ts).
  */
 
 const DB_NAME = 'sh-byos-plans-v1';
@@ -31,6 +34,8 @@ export interface StoredDocRow {
   id: string;
   doc: ByosEnvelope<ByosPlanData>;
   dirty: boolean;
+  /** 고치기(dirty) 전, Drive와 마지막으로 같았던 문서(합칠 때의 공통 조상). dirty가 아니면 doc이 곧 그 문서라 두지 않는다 */
+  base?: ByosEnvelope<ByosPlanData>;
   deleted?: boolean;
   remoteFileId?: string;
   remoteModifiedTime?: string;
@@ -159,6 +164,25 @@ export async function localPutDoc(row: StoredDocRow, silent = false): Promise<vo
     notifyDocs();
     void refreshPendingCount();
   }
+}
+
+/**
+ * 동기화가 읽은 뒤 바뀌지 않은 행만 고친다(한 트랜잭션). 그사이 화면에서 고쳤으면 change가 지금 행을 받아 무엇을 남길지 정한다.
+ * change가 null을 돌려주면 그대로 둔다. 고친 행을 돌려준다.
+ */
+async function localUpdateRow(id: string, change: (current: StoredDocRow | null) => StoredDocRow | null): Promise<StoredDocRow | null> {
+  const db = await openDb();
+  const store = db.transaction(STORE_DOCS, 'readwrite').objectStore(STORE_DOCS);
+  const current = ((await idbReq(store.get(id))) as StoredDocRow | undefined) ?? null;
+  const next = change(current);
+  if (next) await idbReq(store.put(next));
+  return next;
+}
+
+/** 고친 행의 공통 조상: 이미 고치던 중이면 그대로, 처음 고치면 고치기 전 문서 */
+export function baseForEdit(prev?: StoredDocRow | null): StoredDocRow['base'] {
+  if (!prev) return undefined;
+  return prev.dirty ? prev.base : prev.remoteFileId ? prev.doc : undefined;
 }
 
 export async function localMarkDeleted(id: string): Promise<void> {
@@ -357,6 +381,15 @@ async function listDriveFilesIn(token: string, parentId: string): Promise<Array<
   return data.files ?? [];
 }
 
+/** 지금 Drive에 있는 파일의 판. 지웠거나 휴지통에 있으면 null */
+async function driveFileVersion(token: string, fileId: string): Promise<string | null> {
+  const res = await driveFetch(token, `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=modifiedTime,trashed`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Google Drive 조회 실패 (HTTP ${res.status})`);
+  const meta = (await res.json()) as { modifiedTime?: string; trashed?: boolean };
+  return meta.trashed ? null : (meta.modifiedTime ?? '');
+}
+
 async function downloadDriveJson<T = unknown>(token: string, fileId: string): Promise<T> {
   const res = await driveFetch(token, `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`);
   if (!res.ok) throw new Error(`Google Drive 파일 읽기 실패 (HTTP ${res.status})`);
@@ -455,6 +488,31 @@ export async function deleteDriveShareFile(fileId: string): Promise<void> {
 
 // ── Local-First ↔ Google Drive 양방향 동기화 ─────────────────────────────────
 
+/** 한 번의 동기화에서 다시 합쳐 볼 횟수 */
+const SYNC_ROUNDS = 3;
+
+/**
+ * Drive의 플랜 문서를 판(modifiedTime)과 함께 읽는다. 같은 이름의 파일이 둘 이상이면 rev가 큰 것(같으면 쓰던 파일).
+ * 플랜 문서가 아니면 null.
+ */
+async function readRemotePlan(
+  token: string,
+  files: Array<{ id: string }>,
+  usedFileId?: string,
+): Promise<{ fileId: string; version: string; doc: PlanDoc } | null> {
+  let best: { fileId: string; version: string; doc: PlanDoc } | null = null;
+  for (const f of files) {
+    // 판을 먼저 읽는다. 그 뒤에 바뀌면 올리기 전 확인에서 걸린다
+    const version = await driveFileVersion(token, f.id);
+    if (version === null) continue;
+    const doc = await downloadDriveJson<PlanDoc>(token, f.id);
+    if (!doc || doc.spec !== 'sh-byos/1.0' || doc.kind !== 'plan') continue;
+    const [rev, bestRev] = [doc.meta?.rev ?? 1, best?.doc.meta?.rev ?? 0];
+    if (!best || rev > bestRev || (rev === bestRev && f.id === usedFileId)) best = { fileId: f.id, version, doc };
+  }
+  return best;
+}
+
 let syncInFlight: Promise<{ pulled: number; pushed: number; llmUpdated: string[] }> | null = null;
 
 export async function syncWithGoogleDrive(opts?: {
@@ -472,98 +530,144 @@ export async function syncWithGoogleDrive(opts?: {
     setSyncState({ status: 'syncing', error: null, driveConnected: true });
     let pulled = 0;
     let pushed = 0;
+    let clashes = 0;
     const llmUpdated: string[] = [];
 
     try {
       const folders = await ensureDriveFolders(token);
-      const remoteFiles = await listDriveFilesIn(token, folders.plansId);
-      const remoteByName = new Map(remoteFiles.map((f) => [f.name, f]));
-      const localRows = await localListAllRows();
-      const localById = new Map(localRows.map((r) => [r.id, r]));
+      const normalize = async (raw: PlanDoc): Promise<PlanDoc> => {
+        if (!opts?.onHydrate) return raw;
+        const doc = await opts.onHydrate(raw);
+        // 지역 정보를 채운 것은 고친 것이 아니다. 고친 때 · 만든 때는 원래대로 둔다
+        return { ...doc, meta: { ...doc.meta, createdAt: raw.meta.createdAt, updatedAt: raw.meta.updatedAt } };
+      };
 
-      // 1) 로컬 삭제 표시된 문서 → Drive에서도 삭제 후 로컬 제거
-      for (const row of localRows) {
-        if (!row.deleted) continue;
-        if (row.remoteFileId) {
-          await deleteDriveFile(token, row.remoteFileId);
+      // 올리는 사이 Drive나 화면에서 또 고쳤으면 다시 합쳐 올린다
+      const unread = new Set<string>();
+      for (let round = 0; round < SYNC_ROUNDS; round++) {
+        let again = false;
+        const remoteFiles = await listDriveFilesIn(token, folders.plansId);
+        const localById = new Map((await localListAllRows()).map((r) => [r.id, r]));
+        unread.clear();
+
+        // 1) 로컬 삭제 표시된 문서 → Drive에서도 삭제 후 로컬 제거
+        for (const row of localById.values()) {
+          if (!row.deleted) continue;
+          if (row.remoteFileId) {
+            await deleteDriveFile(token, row.remoteFileId);
+          }
+          await localHardDelete(row.id);
         }
-        await localHardDelete(row.id);
-      }
 
-      // 2) 원격 *.plan.json 확인 (LLM이 직접 만든 파일 · 다른 기기 수정분 자동 발견)
-      for (const rf of remoteFiles) {
-        if (!rf.name.endsWith('.plan.json')) continue;
-        const planId = rf.name.slice(0, -'.plan.json'.length);
-        const local = localById.get(planId);
-        if (local?.deleted) continue;
-        // 수정 시각이 같고 로컬에 이미 있으면 다운로드 생략
-        if (local && local.remoteFileId === rf.id && local.remoteModifiedTime === rf.modifiedTime && !local.dirty) {
-          continue;
+        // 2) 원격 *.plan.json 확인 (LLM이 직접 만든 파일 · 다른 기기 수정분 자동 발견)
+        const remoteById = new Map<string, typeof remoteFiles>();
+        for (const rf of remoteFiles) {
+          if (!rf.name.endsWith('.plan.json')) continue;
+          const planId = rf.name.slice(0, -'.plan.json'.length);
+          remoteById.set(planId, [...(remoteById.get(planId) ?? []), rf]);
         }
-        try {
-          let remoteDoc = await downloadDriveJson<ByosEnvelope<ByosPlanData>>(token, rf.id);
-          if (!remoteDoc || remoteDoc.spec !== 'sh-byos/1.0' || remoteDoc.kind !== 'plan') continue;
-          const remoteRev = remoteDoc.meta?.rev ?? 1;
-          const localRev = local?.doc.meta?.rev ?? 0;
+        for (const [planId, files] of remoteById) {
+          const local = localById.get(planId);
+          if (local?.deleted) continue;
+          // 받은 뒤로 Drive에서 바뀌지 않았으면 다운로드 생략(이 기기에서 고친 것은 3에서 그대로 올린다)
+          if (local && files.length === 1 && local.remoteFileId === files[0].id && local.remoteModifiedTime === files[0].modifiedTime) {
+            continue;
+          }
+          try {
+            const found = await readRemotePlan(token, files, local?.remoteFileId);
+            if (!found) continue;
+            const { fileId, version } = found;
+            // 같은 이름의 파일이 둘이라 받아 보았을 뿐, 쓰던 파일은 그대로
+            if (local && local.remoteFileId === fileId && local.remoteModifiedTime === version) continue;
+            const remoteDoc = await normalize(found.doc);
+            const remoteRev = remoteDoc.meta.rev ?? 1;
+            const localRev = local?.doc.meta.rev ?? 0;
+            if (local && !local.dirty && remoteRev < localRev) continue;
 
-          if (!local || (!local.dirty && remoteRev >= localRev) || (local.dirty && remoteRev > localRev)) {
-            if (opts?.onHydrate) remoteDoc = await opts.onHydrate(remoteDoc);
-            if (local && remoteRev > localRev && remoteDoc.meta?.updatedBy?.startsWith('llm')) {
-              llmUpdated.push(remoteDoc.meta.title || planId);
-            }
-            const nextRow: StoredDocRow = {
+            const remoteRow: StoredDocRow = {
               id: planId,
               doc: remoteDoc,
               dirty: false,
-              remoteFileId: rf.id,
-              remoteModifiedTime: rf.modifiedTime,
+              remoteFileId: fileId,
+              remoteModifiedTime: version,
               updatedAt: remoteDoc.meta.updatedAt || new Date().toISOString(),
             };
-            await localPutDoc(nextRow, true);
-            localById.set(planId, nextRow);
+            let nextRow = remoteRow;
+            if (local?.dirty) {
+              const base = local.base ? await normalize(local.base) : null;
+              const merged = mergePlanDocs(base, await normalize(local.doc), remoteDoc);
+              if (!merged.sameAsRemote) {
+                nextRow = { ...remoteRow, doc: merged.doc, dirty: true, base: remoteDoc, updatedAt: new Date().toISOString() };
+              }
+              if (merged.clashes.length) {
+                console.info('[plans] 양쪽에서 고친 칸을 합침', planId, merged.clashes);
+                clashes += merged.clashes.length;
+              }
+            }
+            const saved = await localUpdateRow(planId, (cur) => ((cur?.updatedAt ?? null) === (local?.updatedAt ?? null) ? nextRow : null));
+            if (!saved) {
+              // 합치는 사이 화면에서 또 고침. 그 행을 다음 차례에 다시 합친다
+              again = true;
+              unread.add(planId);
+              continue;
+            }
+            if (local && remoteRev > localRev && remoteDoc.meta.updatedBy?.startsWith('llm')) {
+              llmUpdated.push(remoteDoc.meta.title || planId);
+            }
+            localById.set(planId, saved);
             pulled++;
+          } catch (err) {
+            console.warn('[plans] Drive 플랜 읽기 건너뜀', planId, err);
+            unread.add(planId);
           }
-        } catch (err) {
-          console.warn('[plans] Drive 플랜 읽기 건너뜀', rf.name, err);
         }
-      }
 
-      // 3) 로컬 dirty 문서 → Drive 업로드 (+ 만료된 공유 사본 정리)
-      for (const row of localById.values()) {
-        if (row.deleted || !row.dirty) continue;
-        // 만료된 BYOS 공유 사본 자동 회수
-        if (row.doc.meta.shares?.length) {
-          const now = Date.now();
-          const aliveShares = [];
-          for (const sh of row.doc.meta.shares) {
-            if (sh.provider === 'gdrive' && sh.expiresAt && Date.parse(sh.expiresAt) <= now) {
-              await deleteDriveFile(token, sh.fileId).catch(() => {});
-            } else {
-              aliveShares.push(sh);
+        // 3) 로컬 dirty 문서 → Drive 업로드 (+ 만료된 공유 사본 정리). 읽지 못한 Drive 문서 위에는 쓰지 않는다
+        for (const row of localById.values()) {
+          if (row.deleted || !row.dirty || unread.has(row.id)) continue;
+          let existingId = row.remoteFileId;
+          if (existingId) {
+            const version = await driveFileVersion(token, existingId);
+            if (version === null) {
+              existingId = undefined;
+            } else if (version !== row.remoteModifiedTime) {
+              again = true;
+              continue;
             }
           }
-          row.doc.meta.shares = aliveShares.length ? aliveShares : undefined;
+          // 만료된 BYOS 공유 사본 자동 회수
+          if (row.doc.meta.shares?.length) {
+            const now = Date.now();
+            const aliveShares = [];
+            for (const sh of row.doc.meta.shares) {
+              if (sh.provider === 'gdrive' && sh.expiresAt && Date.parse(sh.expiresAt) <= now) {
+                await deleteDriveFile(token, sh.fileId).catch(() => {});
+              } else {
+                aliveShares.push(sh);
+              }
+            }
+            row.doc.meta.shares = aliveShares.length ? aliveShares : undefined;
+          }
+          const uploaded = await uploadDriveMultipart(
+            token,
+            existingId ? {} : { name: `${row.id}.plan.json`, parents: [folders.plansId] },
+            JSON.stringify(row.doc, null, 2),
+            'application/json',
+            existingId,
+          );
+          const remote = { remoteFileId: uploaded.id, remoteModifiedTime: uploaded.modifiedTime };
+          await localUpdateRow(row.id, (cur) => {
+            if (!cur) return null;
+            if (cur.updatedAt === row.updatedAt && !cur.deleted) return { ...row, ...remote, dirty: false, base: undefined };
+            // 올리는 사이 화면에서 또 고침: 그 내용을 두고, 방금 올린 문서를 공통 조상으로
+            again = true;
+            return { ...cur, ...remote, dirty: true, base: row.doc };
+          });
+          pushed++;
         }
-        const filename = `${row.id}.plan.json`;
-        const existingId = row.remoteFileId || remoteByName.get(filename)?.id;
-        const uploaded = await uploadDriveMultipart(
-          token,
-          existingId ? {} : { name: filename, parents: [folders.plansId] },
-          JSON.stringify(row.doc, null, 2),
-          'application/json',
-          existingId,
-        );
-        await localPutDoc(
-          {
-            ...row,
-            dirty: false,
-            remoteFileId: uploaded.id,
-            remoteModifiedTime: uploaded.modifiedTime,
-          },
-          true,
-        );
-        pushed++;
+        if (!again) break;
       }
+      if (clashes > 0) showToast(`다른 곳에서 고친 내용과 합침 · 겹친 ${clashes}곳은 늦게 고친 값`);
 
       // 4) 로컬 dirty 자산(assets/) → Drive plans/assets/ 업로드
       const db = await openDb();
@@ -664,11 +768,12 @@ export async function syncWithGoogleDrive(opts?: {
         notifyDocs();
       }
 
-      await refreshPendingCount();
+      const pending = await refreshPendingCount();
+      const stuck = pending > 0 && unread.size > 0;
       setSyncState({
-        status: 'synced',
+        status: stuck ? 'error' : 'synced',
         lastSyncedAt: new Date().toISOString(),
-        error: null,
+        error: stuck ? 'Drive의 플랜을 읽지 못해 이 기기에서 고친 것을 아직 올리지 않았습니다. 다시 동기화해 주세요.' : null,
         driveConnected: true,
       });
       return { pulled, pushed, llmUpdated };

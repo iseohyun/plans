@@ -7,6 +7,10 @@
   - 이름표 크기는 그 지도에 그린 큰 구역의 단계를 광역(1)으로 센다(`labelLevel`): 서울 자치구 지도의 구 이름은 시도 이름 크기.
   - 경계를 받지 못하면(처음인데 연결이 없음) 「지도 자료를 받지 못했습니다. 연결되면 받습니다.」를 보이고, 연결이 돌아오면(`online`) 또는 30초마다 다시 받는다(`useRetry`). 세계지도도 같다(받을 때까지 이웃 나라 땅 없이 그림).
 - 데이터는 **SH BYOS 표준(`sh-byos/1.0`, `plan.v1`)** 기반 Local-First `IndexedDB`(`sh-byos-plans-v1`) + Google 로그인 시 Google Drive(`drive.file`, `My Drive/iseohyun-data/plans/`) 양방향 동기화(`services/byosStorage.ts`, `services/planStore.ts`). 영수증 · 숙박 캡처 이미지는 `plans/assets/`로 분리(`AssetImg.tsx`). 2-스텝 안전 전환용 `services/firestoreMigrate.ts`로 기존 Firestore 플랜 일괄 이전 지원.
+- 같은 플랜을 여러 곳(다른 기기 · myLore의 구글 캘린더 연동 · LLM)에서 고치면 통째로 고르지 않고 **칸마다 합친다**(사용자 결정, 2026-12-27, `services/planMerge.ts`). 공통 조상은 Drive와 마지막으로 같았던 문서(`StoredDocRow.base`, 고칠 때 `baseForEdit`로 이어 준다).
+  - 한쪽만 고친 칸은 그 값, 같은 칸을 양쪽에서 고쳤으면 늦게 고친 쪽(문서의 `meta.updatedAt`). 일정 · 숙박 · 플랜 B는 id로 짝을 맞춘다. 장소(이름 · 주소 · 좌표 · 지역)와 이동(`move` · `moveAfter`)은 한 덩이. 공통 조상을 모르면 한쪽에만 있는 것을 모두 남긴다.
+  - 올리기 직전에 Drive의 `modifiedTime`을 다시 보고, 바뀌었으면 다시 합친다. 읽지 못한 Drive 문서 위에는 쓰지 않는다. Drive에는 조건부 쓰기가 없어 확인과 쓰기 사이의 짧은 틈은 남는다.
+  - 문서에 칸을 더할 때 서로 맞물리는 칸이면 `PLACE_KEYS` · `WHOLE_KEYS`에 넣는다. 고치면 `node scripts/merge-test.mjs`.
 - 주소 → 좌표는 OpenStreetMap의 공개 Nominatim 서버(`src/services/geocode.ts`). 좌표 → 시도 · 서울 자치구(일본은 도도부현)는 지도 자료 저장소에서 받은 경계 자료로 기기 안에서 정한다(`src/services/regionLookup.ts`).
 - 지도 자료(2026-12-19): 경계 · 세계지도 · 큰길은 앱에 넣지 않고 지도 자료 저장소(GitHub 공개 저장소 iseohyun/geo)의 GitHub Pages(`GEO_BASE`, services/geo.ts)에서 받는다. 자료 목록 `catalog.json`과 거기 적힌 파일만 받는다(WebApp Common GUI 「지도 자료」).
   - 받기는 자료 저장소의 견본 모듈 `client/geo-store.js`(MIT)를 고치지 않고 복사한 `services/geo-store.js`가 한다(타입은 `geo-store.d.ts`, 앱이 함께 쓰는 받는 곳은 `geoStore()`). `catalog.json` → 묶음 목록(manifest) → 파일에 `?v=<hash>` → hash가 맞을 때만 Cache Storage `geo-v1`에 저장 → 새 판을 받지 못하면 저장한 옛 판. 받지 못한 파일은 30초 동안 다시 묻지 않고, 연결이 돌아오면 바로 묻는다. 원본이 바뀌면 다시 복사한다.
