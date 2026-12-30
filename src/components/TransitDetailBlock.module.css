@@ -359,3 +359,39 @@
 .extLink:hover {
   background: var(--active);
 }
+
+.railList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.railRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.railDot {
+  flex: none;
+  align-self: stretch;
+  width: 4px;
+  border-radius: var(--r-pill, 999px);
+}
+
+.railTime {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.railMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}

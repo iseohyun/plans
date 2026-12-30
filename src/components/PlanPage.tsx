@@ -1849,7 +1849,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
         if (idx < 0) return null;
         const target = plan.entries[idx];
         const toEp = (x: PlanEntry | undefined): RouteEndpoint | null =>
-          x ? { name: x.place?.trim() || x.name.trim(), address: x.address, lat: x.lat, lng: x.lng, time: x.time } : null;
+          x ? { name: x.place?.trim() || x.name.trim(), address: x.address, lat: x.lat, lng: x.lng, time: x.time, end: x.end ?? x.transport?.arriveTime, date: x.date } : null;
         const stayToEp = (s: Stay | undefined): RouteEndpoint | null =>
           s ? { name: s.name, address: s.address } : null;
         // 표준: 그날의 최초 이동은 어젯밤 숙소에서 시작하고, 중간에 숙소가 있으면 다음 목적지는 숙소가 되어야 한다

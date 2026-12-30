@@ -217,6 +217,32 @@ export interface TransitSubwayLeg {
   headwayMin?: number;
 }
 
+/** 철도 편을 이루는 열차 하나(일본, services/transitous.ts). 갈아타면 여러 개가 이어진다 */
+export interface TransitRailLeg {
+  /** 열차 · 노선 이름(이름 없는 열차는 운영사) */
+  name: string;
+  named?: boolean;
+  highspeed?: boolean;
+  operator?: string;
+  headsign?: string;
+  color?: string;
+  fromName: string;
+  /** 역 표지판에 적힌 이름(한국어 이름과 다를 때) */
+  fromLocal?: string;
+  fromLat: number;
+  fromLng: number;
+  toName: string;
+  toLocal?: string;
+  toLat: number;
+  toLng: number;
+  dep: string;
+  arr: string;
+  min: number;
+  stopsCount: number;
+  /** 선로 좌표(줄인 것) */
+  pts?: Array<{ lat: number; lng: number }>;
+}
+
 /** 이동 서랍 · 집중 지도 표시용 세부 구간 한 줄 (교통수단 · 출발/도착지 · 시간 · 정거장 수 · 경로 좌표) */
 export interface TransitStep {
   kind: 'walk' | 'bus' | 'subway' | 'transfer' | 'train' | 'plane' | 'taxi' | 'car' | 'ship';
@@ -322,6 +348,11 @@ export interface TransitInfo {
   lineColor?: string;
   /** 도시철도 본선 이용 시 노선별 세부 구간 (환승역 단위) */
   subwayLegs?: TransitSubwayLeg[];
+  /** 철도 편의 열차별 구간(일본). 있으면 본선을 이것으로 그린다 */
+  railLegs?: TransitRailLeg[];
+  /** 시간표 출처 링크 */
+  sourceUrl?: string;
+  sourceLabel?: string;
   /** 시내버스 실제 탑승 정류장 및 전체 노선 도로 경로 · 정류장 좌표 */
   routeNo?: string;
   routeStart?: string;

@@ -71,7 +71,7 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
   const [saving, setSaving] = useState(false);
 
   const placeLabel = entry.place?.trim() || entry.name.trim() || '일정';
-  const currentEndpoint: RouteEndpoint = { name: placeLabel, lat: entry.lat, lng: entry.lng, time: entry.time };
+  const currentEndpoint: RouteEndpoint = { name: placeLabel, lat: entry.lat, lng: entry.lng, time: entry.time, end: entry.end ?? entry.transport?.arriveTime, date: entry.date };
 
   // 다른 일정이나 방향 프리셋으로 바뀌면 단계 초기화
   useEffect(() => {

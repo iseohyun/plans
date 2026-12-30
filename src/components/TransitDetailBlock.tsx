@@ -164,7 +164,34 @@ export function TransitDetailBlock({
         )}
       </dl>
 
-      {onChangeVehicleLabel && (
+      {!!info.railLegs?.length && (
+        <ol className={styles.railList} aria-label="타는 열차">
+          {info.railLegs.map((l, i) => (
+            <li key={`${l.dep}-${i}`} className={styles.railRow}>
+              <i className={styles.railDot} style={{ background: l.color || 'var(--accent)' }} aria-hidden="true" />
+              <span className={styles.railTime}>
+                {l.dep}
+                <br />
+                {l.arr}
+              </span>
+              <span className={styles.railMain}>
+                <strong>
+                  {l.name}
+                  {l.headsign ? ` · ${l.headsign}행` : ''}
+                </strong>
+                <span>
+                  {l.fromName}
+                  {l.fromLocal && <span lang="ja">({l.fromLocal})</span>} → {l.toName}
+                  {l.toLocal && <span lang="ja">({l.toLocal})</span>}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {/* 열차별 구간이 있으면 이름은 열차마다 정해져 있어 고치지 않는다 */}
+      {onChangeVehicleLabel && !info.railLegs?.length && (
         <label className={styles.vehicleRow}>
           <span>경로 표시 수단</span>
           <input
@@ -243,7 +270,7 @@ export function TransitDetailBlock({
 
       {info.guidance && <p className={styles.guidance}>{info.guidance}</p>}
 
-      {(info.lookupUrl || info.routeUrl) && (
+      {(info.lookupUrl || info.routeUrl || info.sourceUrl) && (
         <div className={styles.extLinks}>
           {info.lookupUrl && (
             <a className={styles.extLink} href={info.lookupUrl} target="_blank" rel="noopener noreferrer">
@@ -253,6 +280,11 @@ export function TransitDetailBlock({
           {info.routeUrl && info.routeUrl !== info.lookupUrl && (
             <a className={styles.extLink} href={info.routeUrl} target="_blank" rel="noopener noreferrer">
               지도 길찾기 ↗
+            </a>
+          )}
+          {info.sourceUrl && (
+            <a className={styles.extLink} href={info.sourceUrl} target="_blank" rel="noopener noreferrer">
+              {info.sourceLabel || '자료 출처'} ↗
             </a>
           )}
         </div>

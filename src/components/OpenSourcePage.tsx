@@ -112,6 +112,15 @@ export function OpenSourcePage() {
               </td>
             </tr>
             <tr>
+              <td>일본 철도 편 찾기</td>
+              <td>
+                <a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Transitous</a>{' '}
+                (공개 길찾기, 자료마다 이용 조건이 다름) ·{' '}
+                <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>{' '}
+                — 일본 구간에서 「KTX · 기차」를 골랐을 때만 두 지점의 좌표와 시각 전송
+              </td>
+            </tr>
+            <tr>
               <td>한국 주차장</td>
               <td>
                 행정안전부 전국주차장정보표준데이터 (<code>2026-12</code> CSV) · 공공누리 제1유형 (KOGL Type 1)

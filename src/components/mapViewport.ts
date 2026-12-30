@@ -142,7 +142,7 @@ export function buildLegSegments(
 
   const effectiveVia = info?.roadPts && info.roadPts.length >= 2 ? info.roadPts : viaPath;
 
-  if (!hasAccess && !hasEgress) {
+  if (!hasAccess && !hasEgress && !info?.railLegs?.length) {
     const pts =
       move?.mode === 'plane'
         ? buildArcPoints(from, to)
@@ -208,7 +208,19 @@ export function buildLegSegments(
     mainPts = [mainStart, mainEnd];
   }
 
-  if (info?.subwayLegs?.length) {
+  if (info?.railLegs?.length) {
+    // 일본 철도 편: 열차마다 받은 선로 좌표로 그린다
+    info.railLegs.forEach((rl, ri) => {
+      parts.push({
+        key: `leg-${legIdx}-rail-${ri}`,
+        pts: rl.pts && rl.pts.length >= 2 ? rl.pts : [{ lat: rl.fromLat, lng: rl.fromLng }, { lat: rl.toLat, lng: rl.toLng }],
+        color: rl.color || mainColor,
+        dash: undefined,
+        label: shortBadgeText(rl.name),
+        isMain: true,
+      });
+    });
+  } else if (info?.subwayLegs?.length) {
     info.subwayLegs.forEach((sl, si) => {
       const pts = sl.stations && sl.stations.length >= 2
         ? sl.stations.map((s) => ({ lat: s.lat, lng: s.lng }))
@@ -271,6 +283,8 @@ export function collectMoveFocusPoints(
     const step = Math.max(1, Math.floor(effectiveVia.length / 12));
     for (let i = 0; i < effectiveVia.length; i += step) push(effectiveVia[i]);
   }
+  // 휘어 가는 선로(산을 돌아가는 구간)도 화면에 들게 한다
+  for (const rl of move?.info?.railLegs ?? []) rl.pts?.forEach(push);
   push(move?.info?.alight);
   push(to);
   return pts;
@@ -397,6 +411,8 @@ export function buildFocusedStepParts(
         ln && ln.trackPolylines.length
           ? snapSubwayStationsToTrack(rawStations, ln.trackPolylines)
           : rawStations.map((p) => ({ lat: p.lat, lng: p.lng }));
+    } else if (step.kind === 'train' && step.pts && step.pts.length >= 2) {
+      pts = step.pts.map((p) => ({ lat: p.lat, lng: p.lng }));
     } else if (step.kind === 'bus' && step.pts && step.pts.length >= 2) {
       pts = step.pts.map((p) => ({ lat: p.lat, lng: p.lng }));
       stopMarkers = step.rideStops && step.rideStops.length >= 2 ? step.rideStops : step.pts;

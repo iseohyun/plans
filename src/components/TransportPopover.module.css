@@ -180,6 +180,8 @@
 }
 
 .optItem {
+  /* 목록이 넘쳐도 고른 후보의 자세한 칸이 눌려 접히지 않게 */
+  flex: none;
   display: flex;
   flex-direction: column;
   border-radius: var(--r-md, 8px);

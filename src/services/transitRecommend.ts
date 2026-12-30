@@ -12,12 +12,14 @@ import type {
   TransitAccessOption,
   TransitDeparture,
   TransitInfo,
+  TransitRailLeg,
   TransitStep,
   TransitStopInfo,
   TransitSubwayLeg,
 } from '../types/plan';
 import { distanceKm } from './nearStation';
 import { roadPath } from './roads';
+import { TRANSITOUS_SOURCES_URL, searchJapanRail, type RailItinerary, type RailSearchResult } from './transitous';
 import { fetchOsrmDrivingRoutes, fetchOsrmWalkingRoutes } from './osrmRoute';
 import {
   loadBusTerminals,
@@ -65,6 +67,9 @@ export interface RouteEndpoint {
   lat?: number;
   lng?: number;
   time?: string;
+  /** 끝 시각(교통편이면 도착 시각)과 날짜 — 일본 철도 편을 찾을 때 쓴다 */
+  end?: string;
+  date?: string;
 }
 
 export interface TransitRecommendation {
@@ -2040,6 +2045,113 @@ async function recommendBus(
   return out.slice(0, 4);
 }
 
+/** 일본 역 이름 → 한국어. 같은 이름이 여러 곳이면 가까운 역(near)의 것 */
+async function japanStationNamer(): Promise<(name: string, near: [number, number]) => string> {
+  const [rail, subway] = await Promise.all([loadRailStations('jp'), loadSubwayStations('jp')]);
+  const byName = new Map<string, Array<{ ko: string; lat: number; lng: number }>>();
+  for (const s of [...rail, ...subway]) {
+    if (!s.nameKo || typeof s.lat !== 'number' || typeof s.lng !== 'number') continue;
+    const list = byName.get(s.name);
+    const row = { ko: s.nameKo, lat: s.lat, lng: s.lng };
+    if (list) list.push(row);
+    else byName.set(s.name, [row]);
+  }
+  return (name, near) => {
+    const list = byName.get(name) ?? byName.get(cleanStopName(name));
+    if (!list) return name;
+    return list.reduce((a, b) => (distanceKm(near, [b.lat, b.lng]) < distanceKm(near, [a.lat, a.lng]) ? b : a)).ko;
+  };
+}
+
+const railLegLabel = (l: TransitRailLeg): string => (!l.named && l.headsign ? `${l.name} ${l.headsign}행` : l.name);
+
+function japanRailRec(
+  it: RailItinerary,
+  idx: number,
+  found: Extract<RailSearchResult, { ok: true }>,
+  from: RouteEndpoint,
+  to: RouteEndpoint,
+  ko: (name: string, near: [number, number]) => string,
+): TransitRecommendation {
+  const legs = it.legs.map((l): TransitRailLeg => {
+    const fromName = ko(l.fromName, [l.fromLat, l.fromLng]);
+    const toName = ko(l.toName, [l.toLat, l.toLng]);
+    const next: TransitRailLeg = { ...l, fromName, toName };
+    if (fromName !== l.fromName) next.fromLocal = l.fromName;
+    if (toName !== l.toName) next.toLocal = l.toName;
+    if (l.headsign) next.headsign = ko(l.headsign, [l.toLat, l.toLng]);
+    return next;
+  });
+  const first = legs[0];
+  const last = legs[legs.length - 1];
+  const main = legs.reduce((a, b) => (b.min > a.min ? b : a));
+  const mainLabel = railLegLabel(main);
+  const { query, usedDate } = found;
+  const walk = (
+    role: 'access' | 'egress',
+    a: { name: string; lat?: number; lng?: number },
+    b: { name: string; lat?: number; lng?: number },
+    min: number,
+    km: number,
+  ): TransitAccessLeg | null =>
+    min < 1
+      ? null
+      : {
+          role,
+          fromName: a.name,
+          toName: b.name,
+          fromLat: a.lat,
+          fromLng: a.lng,
+          toLat: b.lat,
+          toLng: b.lng,
+          distanceKm: km,
+          selectedMode: 'walk',
+          options: [{ mode: 'walk', label: '도보', min, distanceKm: km }],
+        };
+  const board = { name: first.fromName, lat: first.fromLat, lng: first.fromLng };
+  const alight = { name: last.toName, lat: last.toLat, lng: last.toLng };
+  const accessFrom = walk('access', from, board, it.walkFromMin, it.walkFromKm);
+  const accessTo = walk('egress', alight, to, it.walkToMin, it.walkToKm);
+  const rec: TransitRecommendation = {
+    id: `jp-rail-${idx}`,
+    mode: 'train',
+    title: `${it.dep} → ${it.arr} · ${it.transfers ? `환승 ${it.transfers}회` : '바로 감'}`,
+    summary: `${mainLabel}${legs.length > 1 ? ` 외 ${legs.length - 1}` : ''} · ${it.dep}→${it.arr}`,
+    detail: legs.map(railLegLabel).join(' → '),
+    min: it.min,
+    info: {
+      serviceKind: main.highspeed ? '신칸센' : '철도',
+      lineName: `${first.fromName} → ${last.toName}`,
+      vehicleLabel: mainLabel,
+      board,
+      alight,
+      mainMin: Math.max(1, it.min - it.walkFromMin - it.walkToMin),
+      railLegs: legs,
+      refTime: query.time,
+      hasTimetable: true,
+      selectedDeparture: { dep: first.dep, arr: last.arr, label: mainLabel },
+      durationText: `총 ${formatMinutes(it.min)} (걷기 · 갈아타기 포함)`,
+      sourceUrl: TRANSITOUS_SOURCES_URL,
+      sourceLabel: '시간표 출처 Transitous · © OpenStreetMap',
+    },
+  };
+  if (main.color) rec.info.lineColor = main.color;
+  if (accessFrom) rec.info.accessFrom = accessFrom;
+  if (accessTo) rec.info.accessTo = accessTo;
+  const dirUrl = googleTransitUrl(from, to);
+  if (dirUrl) rec.info.routeUrl = dirUrl;
+  if (usedDate !== query.date) {
+    rec.info.guidance = `${query.date}의 시간표가 없어 같은 요일인 ${usedDate} 시간표로 찾았습니다. 떠나기 전에 다시 확인하세요.`;
+  }
+  return rec;
+}
+
+/** 찾지 못했을 때 어림값 후보에 적을 까닭 */
+const JP_RAIL_MISS: Record<'none' | 'unreachable', string> = {
+  none: '걸어갈 만한 역을 잇는 열차 편을 찾지 못함 — 어림 시간',
+  unreachable: '열차 시간표를 받지 못함(연결 확인 뒤 다시 고르기) — 어림 시간',
+};
+
 async function recommendTrain(
   from: RouteEndpoint,
   to: RouteEndpoint,
@@ -2049,6 +2161,13 @@ async function recommendTrain(
   const out: TransitRecommendation[] = [];
   const refTime = extractRefTime(from);
   const dirUrl = cc === 'kr' ? kakaoRouteUrl(from, to) : googleTransitUrl(from, to);
+  let missNote: string | undefined;
+
+  if (cc === 'jp' && hasCoords(from) && hasCoords(to) && transitCountryAt([to.lat, to.lng]) === 'jp') {
+    const [found, ko] = await Promise.all([searchJapanRail(from, to), japanStationNamer()]);
+    if (found.ok) return found.items.map((it, idx) => japanRailRec(it, idx, found, from, to, ko));
+    missNote = JP_RAIL_MISS[found.reason];
+  }
 
   if (cc && hasCoords(from) && hasCoords(to)) {
     const [stations, ttDoc] = await Promise.all([
@@ -2155,7 +2274,7 @@ async function recommendTrain(
           vehicleLabel: cc === 'jp' ? '신칸센' : 'KTX',
           board: boardStop,
           alight: alightStop,
-          headwayText: '시간표 미수록 구간 (코레일/지도에서 확인)',
+          headwayText: missNote ?? '시간표 미수록 구간 (코레일/지도에서 확인)',
           durationText: `열차 약 ${formatMinutes(railMin)}`,
           refTime,
           hasTimetable: false,
@@ -2188,7 +2307,7 @@ async function recommendTrain(
           mainMin: fastMin,
           board: baseBoard,
           alight: baseAlight,
-          headwayText: '직결 철도역 없음 — 시외버스/자차 연계 권장',
+          headwayText: missNote ?? '직결 철도역 없음 — 시외버스/자차 연계 권장',
           durationText: `예상 ${formatMinutes(fastMin)}`,
           refTime,
           hasTimetable: false,
@@ -2212,7 +2331,7 @@ async function recommendTrain(
           mainMin: regMin,
           board: baseBoard,
           alight: baseAlight,
-          headwayText: '직결 철도역 없음',
+          headwayText: missNote ?? '직결 철도역 없음',
           durationText: `예상 ${formatMinutes(regMin)}`,
           refTime,
           hasTimetable: false,
@@ -2896,7 +3015,43 @@ export function buildMoveSteps(
     pushWalk(info.board.name, info.board.distanceKm, undefined, info.board.lat, info.board.lng, false);
   }
 
-  if (info.subwayLegs?.length) {
+  if (info.railLegs?.length) {
+    info.railLegs.forEach((rl, li) => {
+      const prev = info.railLegs![li - 1];
+      if (prev) {
+        // 갈아타는 시간 = 다음 열차가 떠날 때까지(자정을 넘기면 하루를 더한다)
+        const wait = ((parseTimeMin(rl.dep) ?? 0) - (parseTimeMin(prev.arr) ?? 0) + 1440) % 1440;
+        addStep({
+          kind: 'transfer',
+          transport: '환승',
+          fromName: prev.toName,
+          fromLat: prev.toLat,
+          fromLng: prev.toLng,
+          destName: rl.fromName,
+          destLat: rl.fromLat,
+          destLng: rl.fromLng,
+          timeText: formatMinutes(wait),
+          min: Math.max(1, wait),
+          color: '#64748b',
+        });
+      }
+      addStep({
+        kind: 'train',
+        transport: railLegLabel(rl),
+        fromName: rl.fromName,
+        fromLat: rl.fromLat,
+        fromLng: rl.fromLng,
+        destName: rl.toName,
+        destLat: rl.toLat,
+        destLng: rl.toLng,
+        timeText: `${rl.dep}→${rl.arr}`,
+        min: rl.min,
+        stopsCount: rl.stopsCount,
+        color: rl.color || info.lineColor || '#0f766e',
+        pts: rl.pts && rl.pts.length >= 2 ? rl.pts : undefined,
+      });
+    });
+  } else if (info.subwayLegs?.length) {
     for (let li = 0; li < info.subwayLegs.length; li++) {
       const sl = info.subwayLegs[li];
       const meta = inferSubwayMeta(sl.lineName, sl.lineId, sl.region, sl.fromLat ?? fromPt?.lat, sl.fromLng ?? fromPt?.lng);
