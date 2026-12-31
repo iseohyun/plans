@@ -22,6 +22,8 @@ interface Props {
   onClose: () => void;
   /** 지도에서 [이전 → 선택한 후보 → 다음] 검토만 반영 */
   onPreview: (altIndex: number | null) => void;
+  /** 지도 아이콘: 서랍을 닫고 그 후보를 지도에 기호 · 이름과 함께 보인다 */
+  onShowOnMap: (altIndex: number) => void;
   /** 후보 클릭 시 지도 검토 + 해당 후보 상세 서랍 열기 */
   onSelectForDetail: (altIndex: number | undefined) => void;
   /** 후보 목록 전체 저장 (추가 · 수정 · 삭제) */
@@ -98,6 +100,7 @@ export function ScenarioSheet({
   readOnly = false,
   onClose,
   onPreview,
+  onShowOnMap,
   onSelectForDetail,
   onSaveAlternatives,
   onPromoteAlt,
@@ -400,9 +403,9 @@ export function ScenarioSheet({
                 <button
                   type="button"
                   className="cg-icon-btn"
-                  title="지도에서 이전·현재·다음 비교"
-                  aria-label="Plan A 지도 비교"
-                  onClick={() => onPreview(-1)}
+                  title="지도에서 보기"
+                  aria-label="Plan A 지도에서 보기"
+                  onClick={() => onShowOnMap(-1)}
                 >
                   <Icon name="map" />
                 </button>
@@ -439,9 +442,9 @@ export function ScenarioSheet({
                     <button
                       type="button"
                       className="cg-icon-btn"
-                      title="지도에서 이전·후보·다음 비교"
-                      aria-label={`${label} 지도 비교`}
-                      onClick={() => onPreview(idx)}
+                      title="지도에서 보기"
+                      aria-label={`${label} 지도에서 보기`}
+                      onClick={() => onShowOnMap(idx)}
                     >
                       <Icon name="map" />
                     </button>

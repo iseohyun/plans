@@ -20,6 +20,7 @@ import {
   type FocusedStepPart,
   type GeoViewport,
   type MoverIconId,
+  type CandidatePin,
 } from './mapViewport';
 import { useSubwayLines, type SubwayCountry } from '../services/subwayLines';
 import { subwayLineLabel } from '../services/subwayNames';
@@ -78,6 +79,8 @@ interface Props {
   focusBounds?: { pts: LatLng[]; seq: number } | null;
   /** 일정 선택 시 해당 위치에 펄스 강조 애니메이션 표시 */
   highlightPin?: { lat: number; lng: number; seq: number } | null;
+  /** 검토 중인 후보지: 기호(A · B …)와 이름을 늘 보인다 */
+  candidate?: CandidatePin | null;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
   /** 지하철 노선을 그릴 나라(꺼져 있으면 없음) */
@@ -155,6 +158,7 @@ export function PlanMap({
   routeLines = true,
   focusBounds,
   highlightPin,
+  candidate,
   focusedMove,
   subwayCountries,
   onOpenFocusedMoveDetail,
@@ -994,6 +998,26 @@ export function PlanMap({
       m.remove();
     };
   }, [highlightPin]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !candidate) return;
+    const el = document.createElement('div');
+    const mark = document.createElement('b');
+    mark.textContent = candidate.badge;
+    const name = document.createElement('span');
+    name.textContent = candidate.name;
+    el.append(mark, name);
+    const m = L.marker([candidate.lat, candidate.lng], {
+      icon: L.divIcon({ className: styles.candidate, html: el, iconSize: [32, 32], iconAnchor: [16, 16] }),
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: 1100,
+    }).addTo(map);
+    return () => {
+      m.remove();
+    };
+  }, [candidate]);
 
   useEffect(() => {
     const map = mapRef.current;

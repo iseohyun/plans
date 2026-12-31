@@ -23,6 +23,7 @@ import {
   type FocusedStepPart,
   type GeoViewport,
   type LiveTransitOverlay,
+  type CandidatePin,
 } from './mapViewport';
 import { formatMinutes, hydrateMoveSubway, loadSubwayRegionMap, type SubwayRegionMap } from '../services/transitRecommend';
 import { dayStops } from './planFocus';
@@ -217,6 +218,8 @@ interface Props {
   focusBounds?: { pts: { lat: number; lng: number }[]; seq: number } | null;
   /** 일정 선택 시 해당 위치에 펄스 강조 애니메이션 표시 */
   highlightPin?: { lat: number; lng: number; seq: number } | null;
+  /** 검토 중인 후보지: 기호(A · B …)와 이름을 늘 보인다 */
+  candidate?: CandidatePin | null;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
   /** 지하철 노선을 그릴 나라(꺼져 있으면 없음) */
@@ -417,6 +420,7 @@ export function RegionMap({
   routeLines = true,
   focusBounds,
   highlightPin,
+  candidate,
   focusedMove,
   subwayCountries,
   onOpenFocusedMoveDetail,
@@ -1408,7 +1412,7 @@ export function RegionMap({
   const layoutKey = [
     lz.toFixed(4), mapFontScale.toFixed(2), stopKey, labelLines.map((l) => l.join('/')).join('|'), routeLines ? 1 : 0, cur,
     route?.map((r) => `${r.via?.length ?? 0},${r.road?.length ?? 0}`).join(';') ?? '', actualPaths?.map((p) => p.length).join(',') ?? '',
-    frameView.x, frameView.y, frameView.w, dayOnly ? onlyDay : '', subwayTracks.length,
+    frameView.x, frameView.y, frameView.w, dayOnly ? onlyDay : '', subwayTracks.length, candidate?.id ?? '',
   ].join('#');
   const callouts = useMemo(() => {
     if (!shapes) return [];
@@ -1447,7 +1451,7 @@ export function RegionMap({
         x: x * lz,
         y: y * lz,
         lines: labelLines[si],
-        first: stops.some((r) => route!.indexOf(r) === cur) || (!!focused && stops.some((r) => r.on)),
+        first: stops.some((r) => route!.indexOf(r) === cur) || (!!focused && stops.some((r) => r.on)) || stops.some((r) => r.id === candidate?.id),
       })),
       segs,
       keep,
@@ -2321,6 +2325,20 @@ export function RegionMap({
                 </g>
               );
             })}
+            {candidate && (() => {
+              const [px, py] = shapes.pt([candidate.lng, candidate.lat]);
+              // 이름은 점 이름표(callouts)가 자리를 얻었으면 그것으로, 못 얻었으면 기호 아래에
+              const si = spots.findIndex(({ stops }) => stops.some((r) => r.id === candidate.id));
+              return (
+                <g transform={`translate(${px} ${py}) scale(${1 / ppu})`} pointerEvents="none">
+                  <circle r={16} fill="var(--accent)" stroke="var(--surface)" strokeWidth={3} />
+                  <text dy="0.35em" textAnchor="middle" fill="var(--surface)" fontWeight={700} style={{ fontSize: 14 * mapFontScale }}>{candidate.badge}</text>
+                  {!callouts[si] && (
+                    <text className="cg-map-stop-label" y={18 + 13 * mapFontScale} textAnchor="middle" style={{ fontSize: 12.5 * mapFontScale, strokeWidth: 3 }}>{candidate.name}</text>
+                  )}
+                </g>
+              );
+            })()}
             {pulsePin && shapes && (() => {
               const [px, py] = shapes.pt([pulsePin.lng, pulsePin.lat]);
               return (

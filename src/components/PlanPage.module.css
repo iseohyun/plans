@@ -7,7 +7,7 @@
 .planGrid { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1fr); }
 .planGridMapFirst .mapSlot { order: -1; }
 .planGridSplit { display: grid; gap: 16px; align-items: start; }
-.mapSlot { position: relative; min-width: 0; }
+.mapSlot { position: relative; min-width: 0; scroll-margin-top: 56px; }
 .planGridSplit .mapSlot { position: sticky; top: 8px; }
 .cornerHandle {
   position: absolute; bottom: 0; width: 20px; height: 20px; z-index: 35; touch-action: none;

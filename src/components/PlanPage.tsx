@@ -41,7 +41,7 @@ import { LinkedPlanBar } from './LinkedPlanBar';
 import { RegionMap, type RouteStop } from './RegionMap';
 import { useRoadLegs } from './roadLegs';
 import { touchFirst } from './mapLock';
-import { collectMoveFocusPoints, type FocusedMoveSpec, type GeoViewport } from './mapViewport';
+import { collectMoveFocusPoints, type CandidatePin, type FocusedMoveSpec, type GeoViewport } from './mapViewport';
 import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
@@ -518,7 +518,8 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     const candidate: PlanEntry = alt
       ? {
           ...target,
-          name: `[${planAltLabel(scenarioPreview.altIndex, alt.label)}] ${alt.name}`,
+          // Plan 글자는 지도의 기호가 보인다(이름이 잘리지 않게)
+          name: alt.name,
           place: alt.place || alt.name,
           address: alt.address,
           lat: alt.lat,
@@ -528,7 +529,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           sigunguCode: alt.sigunguCode ?? target.sigunguCode,
           country: alt.country ?? target.country,
         }
-      : { ...target, name: `[Plan A] ${target.name}` };
+      : target;
     let prev: PlanEntry | undefined;
     for (let i = idx - 1; i >= 0; i--) {
       if (hasPoint(plan.entries[i])) {
@@ -545,6 +546,16 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     }
     return [prev, candidate, next].filter((x): x is PlanEntry => !!x);
   }, [plan.entries, plan.stays, stayPoints, scenarioPreview]);
+
+  /** 검토 중인 후보의 기호와 이름: 두 지도가 번호 점 자리에 그린다 */
+  const candidatePin = useMemo<CandidatePin | null>(() => {
+    if (!scenarioPreview) return null;
+    const e = plan.entries.find((x) => x.id === scenarioPreview.entryId);
+    const at = scenarioPreview.altIndex >= 0 ? e?.alternatives?.[scenarioPreview.altIndex] : e;
+    if (!e || typeof at?.lat !== 'number' || typeof at?.lng !== 'number') return null;
+    const badge = scenarioPreview.altIndex >= 0 ? planAltLabel(scenarioPreview.altIndex).slice(5) : 'A';
+    return { id: e.id, lat: at.lat, lng: at.lng, badge, name: at.name };
+  }, [plan.entries, scenarioPreview]);
 
   /** 일정(Plan A 또는 Plan B/C/D)의 상세 JSON 정보 저장 */
   const saveEntryDetails = async (
@@ -1306,6 +1317,25 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     () => (settings.mapSubway ? [...new Set(plan.entries.flatMap((e) => (hasPoint(e) ? transitCountryAt([e.lat, e.lng]) ?? [] : [])))] : undefined),
     [settings.mapSubway, plan.entries],
   );
+  /** 후보를 지도에서 보기: 고르기를 풀고 그 후보로 지도를 옮긴다 */
+  const showCandidate = (e: PlanEntry, altIndex: number) => {
+    const at = altIndex >= 0 ? e.alternatives?.[altIndex] : e;
+    if (typeof at?.lat !== 'number' || typeof at?.lng !== 'number') {
+      showToast('위치가 없는 후보입니다');
+      return;
+    }
+    const seq = Date.now();
+    setFocusedMoveRef(null);
+    setPlaying(false);
+    setStep(null);
+    setSelected(null);
+    setScenarioPreview({ entryId: e.id, altIndex });
+    setFocusBounds({ pts: [{ lat: at.lat, lng: at.lng }], seq });
+    setHighlightPin({ lat: at.lat, lng: at.lng, seq });
+    setScenarioEntryId(null);
+    // 서랍이 닫히며 초점을 돌려준 뒤에 지도로 굴린다
+    window.setTimeout(() => mapSlotRef.current?.scrollIntoView({ behavior: 'smooth', block: isSplit ? 'nearest' : 'start' }), 60);
+  };
   const mapCard = (large: boolean) => {
     const counts: Record<string, number> = {};
     for (const e of plan.entries) if (e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
@@ -1422,6 +1452,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
               routeLines={!actualView}
               focusBounds={focusBounds}
               highlightPin={highlightPin}
+              candidate={candidatePin}
               focusedMove={activeFocusedMove}
               subwayCountries={subwayCountries}
               onOpenFocusedMoveDetail={focusedMoveRef ? openFocusedMoveDetail : undefined}
@@ -1457,6 +1488,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
               routeLines={!actualView}
               focusBounds={focusBounds}
               highlightPin={highlightPin}
+              candidate={candidatePin}
               focusedMove={activeFocusedMove}
               subwayCountries={subwayCountries}
               onOpenFocusedMoveDetail={focusedMoveRef ? openFocusedMoveDetail : undefined}
@@ -1475,7 +1507,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
                 <button
                   type="button"
                   className={`${styles.scenarioChip} ${scenarioPreview.altIndex === -1 ? styles.scenarioChipOn : ''}`}
-                  onClick={() => setScenarioPreview({ entryId: se.id, altIndex: -1 })}
+                  onClick={() => showCandidate(se, -1)}
                 >
                   Plan A · {se.place || se.name}
                 </button>
@@ -1484,7 +1516,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
                     key={a.id}
                     type="button"
                     className={`${styles.scenarioChip} ${scenarioPreview.altIndex === idx ? styles.scenarioChipOn : ''}`}
-                    onClick={() => setScenarioPreview({ entryId: se.id, altIndex: idx })}
+                    onClick={() => showCandidate(se, idx)}
                   >
                     {planAltLabel(idx, a.label)} · {a.place || a.name}
                   </button>
@@ -1747,6 +1779,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             readOnly={readOnly}
             onClose={() => setScenarioEntryId(null)}
             onPreview={(altIndex) => setScenarioPreview(altIndex === null ? null : { entryId: se.id, altIndex })}
+            onShowOnMap={(altIndex) => showCandidate(se, altIndex)}
             onSelectForDetail={(altIndex) => {
               setScenarioPreview({ entryId: se.id, altIndex: altIndex ?? -1 });
               setScenarioEntryId(null);
