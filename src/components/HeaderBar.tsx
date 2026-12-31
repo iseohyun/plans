@@ -40,9 +40,8 @@ interface Props {
   subwayToggle?: { on: boolean; onToggle: () => void };
   /** 주면(내 플랜 화면) 「…」 메뉴에 「AI에게 건네기」: 가이드와 플랜 파일 주소를 복사한다 */
   handoffPlan?: Plan;
-  /** 편집 모드 켜고 끄기. 주면(플랜 화면) 연필 아이콘이 보인다 */
-  onEdit?: () => void;
-  editActive?: boolean;
+  /** 주면(내 플랜 화면) 편집 아이콘(길게 눌러 편집하는 방법 안내)과 「…」의 「플랜 관리」. hidden이면 모바일에서 편집 아이콘을 「…」에 둔다 */
+  edit?: { hidden: boolean; onHidden: (v: boolean) => void; onManage: () => void };
   /** 주면(플랜 화면) 제목 왼쪽에 앱 아이콘을 두고, 누르면 전체 일정(home)으로 간다 */
   onHome?: () => void;
   /** 페이지 공유 아이콘 노출 여부(기본 숨김, Common GUI share-opt-in) */
@@ -105,10 +104,17 @@ const HANDOFF_DONE: Record<Handoff['file'], string> = {
 };
 
 /**
- * 헤더의 「…」. 모바일에서는 켜고 끄는 단추도 여기에 모은다. 켜진 것은 채운 모양이고, 눌러도 열어 두어 바뀐 상태가 바로 보인다.
+ * 헤더의 「…」. 모바일에서는 초기화와 켜고 끄는 단추도 여기에 모은다. 켜진 것은 채운 모양이고, 눌러도 열어 두어 바뀐 상태가 바로 보인다.
  * 「AI에게 건네기」는 복사하고 닫는다
  */
-function MoreMenu({ toggles, travel, plan }: { toggles: HeaderToggle[]; travel: Props['travelToggle']; plan?: Plan }) {
+function MoreMenu({ toggles, travel, plan, onReset, onEditTip, onManage }: {
+  toggles: HeaderToggle[];
+  travel: Props['travelToggle'];
+  plan?: Plan;
+  onReset?: () => void;
+  onEditTip?: () => void;
+  onManage?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -157,6 +163,12 @@ function MoreMenu({ toggles, travel, plan }: { toggles: HeaderToggle[]; travel: 
       </button>
       {open && (
         <div className={styles.moreMenu} role="group" aria-label="더보기">
+          {onReset && (
+            <button type="button" className={styles.moreItem} onClick={() => { setOpen(false); onReset(); }}>
+              <Icon name="reset" />
+              초기화 (전체 일정 보기)
+            </button>
+          )}
           {travel && <TravelSeg by={travel.by} onChange={travel.onChange} />}
           {toggles.map((x) => (
             <button key={x.icon} type="button" className={styles.moreItem} aria-pressed={x.on} onClick={x.onToggle}>
@@ -164,6 +176,18 @@ function MoreMenu({ toggles, travel, plan }: { toggles: HeaderToggle[]; travel: 
               {x.text}
             </button>
           ))}
+          {onEditTip && (
+            <button type="button" className={styles.moreItem} onClick={() => { setOpen(false); onEditTip(); }}>
+              <Icon name="edit" />
+              편집
+            </button>
+          )}
+          {onManage && (
+            <button type="button" className={styles.moreItem} onClick={() => { setOpen(false); onManage(); }}>
+              <Icon name="list" />
+              플랜 관리
+            </button>
+          )}
           {plan && (
             <button type="button" className={styles.moreItem} title="가이드와 이 플랜 파일의 주소를 복사합니다" disabled={!handoff} onClick={() => void copy()}>
               <Icon name="copy" />
@@ -171,6 +195,31 @@ function MoreMenu({ toggles, travel, plan }: { toggles: HeaderToggle[]; travel: 
             </button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** 편집 아이콘을 누르면 나오는 말풍선: 편집하는 방법. 모바일에서는 이 아이콘을 「…」로 옮길 수 있다 */
+function EditTip({ hidden, onHidden, onClose }: { hidden?: boolean; onHidden?: (v: boolean) => void; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useLayer(true, onClose);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      // 편집 아이콘은 스스로 여닫는다
+      if (!ref.current?.parentElement?.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [onClose]);
+  return (
+    <div ref={ref} className={styles.editTip} role="dialog" aria-label="편집 방법">
+      <p role="status">일정을 길게 눌러서 편집하세요</p>
+      {onHidden && (
+        <label>
+          <input type="checkbox" checked={!!hidden} onChange={(e) => onHidden(e.target.checked)} />
+          편집 아이콘 숨기기
+        </label>
       )}
     </div>
   );
@@ -188,8 +237,7 @@ export function HeaderBar({
   planBToggle, travelToggle, movesToggle,
   subwayToggle,
   handoffPlan,
-  onEdit,
-  editActive,
+  edit,
   onHome,
   showShare = false,
   shareLink,
@@ -200,6 +248,13 @@ export function HeaderBar({
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const axis = useAxis();
+  const mobile = axis === 'mobile';
+  const [tipOpen, setTipOpen] = useState(false);
+  const closeTip = useCallback(() => setTipOpen(false), []);
+  const canEdit = !!edit;
+  useEffect(() => {
+    if (!canEdit) setTipOpen(false);
+  }, [canEdit]);
   const toggles: HeaderToggle[] = [
     ...(planBToggle ? [{ icon: 'planb' as const, text: 'Plan B', title: planBToggle.on ? 'Plan B 숨기기' : 'Plan B 보이기', label: 'Plan B 표시 전환', ...planBToggle }] : []),
     ...(movesToggle ? [{ icon: 'trail' as const, text: '이동 수단', title: movesToggle.on ? '이동 수단 표시 중 (누르면 생략)' : '이동 수단 생략 중 (누르면 표시)', label: '이동 수단 표시 전환', ...movesToggle }] : []),
@@ -263,13 +318,16 @@ export function HeaderBar({
             <Icon name="map" />
           </button>
         )}
-        {onResetView && (
+        {onResetView && !mobile && (
           <button className="cg-icon-btn" title="초기화 (전체 일정 보기)" aria-label="초기화, 전체 일정 보기" onClick={onResetView}>
             <Icon name="reset" />
           </button>
         )}
-        {axis === 'mobile' && toggles.length + (handoffPlan ? 1 : 0) > 1 ? (
-          <MoreMenu toggles={toggles} travel={travelToggle} plan={handoffPlan} />
+        {mobile && (onResetView || edit || handoffPlan || toggles.length > 1) ? (
+          <span className={styles.moreWrap}>
+            <MoreMenu toggles={toggles} travel={travelToggle} plan={handoffPlan} onReset={onResetView} onManage={edit?.onManage} onEditTip={edit?.hidden ? () => setTipOpen(true) : undefined} />
+            {edit?.hidden && tipOpen && <EditTip hidden onHidden={edit.onHidden} onClose={closeTip} />}
+          </span>
         ) : (
           <>
           {travelToggle && <TravelSeg by={travelToggle.by} onChange={travelToggle.onChange} iconOnly />}
@@ -278,19 +336,16 @@ export function HeaderBar({
               <Icon name={x.icon} />
             </button>
           ))}
-          {handoffPlan && <MoreMenu toggles={[]} travel={undefined} plan={handoffPlan} />}
+          {(handoffPlan || edit) && <MoreMenu toggles={[]} travel={undefined} plan={handoffPlan} onManage={edit?.onManage} />}
           </>
         )}
-        {onEdit && (
-          <button
-            className="cg-icon-btn"
-            title={editActive ? '편집 끝내기' : '편집'}
-            aria-label={editActive ? '편집 끝내기' : '편집'}
-            aria-pressed={!!editActive}
-            onClick={onEdit}
-          >
-            <Icon name="edit" />
-          </button>
+        {edit && !(mobile && edit.hidden) && (
+          <span className={styles.moreWrap}>
+            <button className={`cg-icon-btn ${tipOpen ? styles.iconOn : ''}`} title="편집" aria-label="편집" aria-expanded={tipOpen} onClick={() => setTipOpen((v) => !v)}>
+              <Icon name="edit" />
+            </button>
+            {tipOpen && <EditTip hidden={edit.hidden} onHidden={mobile ? edit.onHidden : undefined} onClose={closeTip} />}
+          </span>
         )}
         {showShare && (
           <button

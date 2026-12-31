@@ -81,7 +81,8 @@ export default function App() {
   const axis = useAxis();
   const [halfPanel, setHalfPanel] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab>('list');
-  const [editMode, setEditMode] = useState(false);
+  /** 헤더 「…」의 「플랜 관리」 서랍 */
+  const [manageOpen, setManageOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const { user, ready } = useAuthUser();
   const { plans, error, loaded } = usePlans(user?.uid ?? null);
@@ -158,7 +159,7 @@ export default function App() {
     if (p) openPlan(p.id, true);
   }, [loaded, plans]);
 
-  useEffect(() => setEditMode(false), [route.page, route.planId]);
+  useEffect(() => setManageOpen(false), [route.page, route.planId]);
 
   useEffect(() => setPrefetchMode(settings.mapPrefetch), [settings.mapPrefetch]);
   useEffect(() => {
@@ -317,7 +318,8 @@ export default function App() {
             plans={plans}
             planId={route.planId}
             loaded={loaded}
-            editMode={editMode}
+            manageOpen={manageOpen}
+            onManageClose={() => setManageOpen(false)}
             view={settings.planView}
             onOpen={openPlan}
             onBack={() => go('home')}
@@ -504,8 +506,7 @@ export default function App() {
                       }
                     : undefined
                 }
-                onEdit={currentPlan ? () => setEditMode((v) => !v) : undefined}
-                editActive={editMode}
+                edit={currentPlan ? { hidden: settings.hideEditIcon, onHidden: (hideEditIcon) => patchSettings({ hideEditIcon }), onManage: () => setManageOpen(true) } : undefined}
                 showShare={showShare}
                 shareLink={
                   currentPlan

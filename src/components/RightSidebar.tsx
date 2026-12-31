@@ -240,7 +240,7 @@ export function RightSidebar(p: Props) {
                 </button>
                 <button
                   className={`cg-rail-btn ${styles.railBtn}`}
-                  title={p.hasActual ? '실제 보기(위치 기록)' : '실제 보기: 편집 모드에서 「+ 실제 동선」으로 위치 기록 파일을 넣으면 쓸 수 있습니다'}
+                  title={p.hasActual ? '실제 보기(위치 기록)' : '실제 보기: 「플랜 관리」에서 「+ 실제 동선」으로 위치 기록 파일을 넣으면 쓸 수 있습니다'}
                   aria-label="실제 보기"
                   aria-pressed={p.planView === 'actual'}
                   disabled={!p.hasActual}

@@ -6,7 +6,7 @@ import { dayLabel } from './planFocus';
 import styles from './StayView.module.css';
 
 /**
- * 교통편 읽기(편집 모드가 아닐 때 교통편 줄을 누르면): 아래에서 올라오는 서랍.
+ * 교통편 읽기(교통편 줄을 누르면): 아래에서 올라오는 서랍.
  * 먼저 출발 · 도착 · 좌석 · 승차권 번호 · 이용자, 서랍을 끌어 올리면 그 아래에 예매처 · 결제 · 영수증 사진 등.
  */
 export function TransportView({ entry, onClose, onEdit, onMemo }: {

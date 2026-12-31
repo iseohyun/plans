@@ -1,0 +1,13 @@
+.body { display: grid; gap: 14px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.input {
+  flex: 1 1 180px; min-width: 0; min-height: 40px; padding: 6px 10px; font: inherit;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); color: var(--fg);
+}
+/* 파일 칸은 단추 모양 이름표로 고른다(키보드로도 닿게 숨기지 않고 겹침) */
+.file { position: relative; overflow: hidden; cursor: pointer; }
+.file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fileInput { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.danger { padding-top: 14px; border-top: 1px solid var(--line); }
+.confirm { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--danger); border-radius: var(--r-md); }
+.confirm p { margin: 0; font-size: 0.9rem; line-height: 1.5; }

@@ -3,7 +3,7 @@ import { usePatchSettings, useSettings, type PlanView } from '../services/settin
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
-import { changeMove, createPlan, deletePlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, setPlanHidden, patchActual } from '../services/planStore';
+import { changeMove, createPlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
 import { rememberBack, stopTrack } from './rideTrack';
@@ -44,10 +44,13 @@ import { MERGE_MARK, SPLIT_MARK, inSplitAt } from './branches';
 import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
 import { StayView } from './StayView';
+import { EntryHoldSheet, type AddKind } from './EntryHoldSheet';
+import { PlanManageSheet } from './PlanManageSheet';
+import { timeAfter } from '../services/entryTime';
 import { TransportForm, emptyTransport, transportDraftFrom, transportInputFrom, type TransportDraft } from './TransportForm';
 import { TransportView } from './TransportView';
 import { StayForm, emptyStay, stayDraftFrom, stayInputFrom, type StayDraft } from './StayForm';
-import { PlanTimeline } from './PlanTimeline';
+import { PlanTimeline, nextDay } from './PlanTimeline';
 import { FeedImport } from './FeedImport';
 import { SourceBar } from './SourceBar';
 import { LinkedPlanBar } from './LinkedPlanBar';
@@ -135,8 +138,9 @@ interface Props {
   planId: string;
   /** 플랜 목록을 한 번이라도 받았는지 */
   loaded: boolean;
-  /** 편집 모드(헤더의 연필). 아니면 읽기만 */
-  editMode: boolean;
+  /** 헤더 「…」의 「플랜 관리」 서랍 */
+  manageOpen: boolean;
+  onManageClose: () => void;
   /** 레일의 계획 · 실제 보기. 실제 동선이 없는 플랜은 늘 계획 */
   view: PlanView;
   onOpen: (planId: string, replace?: boolean) => void;
@@ -153,13 +157,13 @@ interface Props {
 /** 지도 자료 미리 받기 상태와 「지금 받기」 진행 */
 type Prefetch = { state: PrefetchState | null; progress: { done: number; total: number } | null };
 
-export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, onBack, prefetch, resetSeq, openSurvey, onSurveyClosed }: Props) {
+export function PlanPage({ uid, plans, planId, loaded, manageOpen, onManageClose, view, onOpen, onBack, prefetch, resetSeq, openSurvey, onSurveyClosed }: Props) {
   if (planId === 'new') return <NewPlan uid={uid} onCreated={(id) => onOpen(id, true)} />;
   const plan = plans.find((p) => p.id === planId);
   if (!plan) {
     return loaded ? <PlanNotFound uid={uid} onBack={onBack} /> : <p className={page.muted}>불러오는 중…</p>;
   }
-  return <PlanEditor key={plan.id} uid={uid} plan={plan} allPlans={plans} editMode={editMode} view={view} onBack={onBack} prefetch={prefetch} resetSeq={resetSeq} openSurvey={openSurvey} onSurveyClosed={onSurveyClosed} />;
+  return <PlanEditor key={plan.id} uid={uid} plan={plan} allPlans={plans} manageOpen={manageOpen} onManageClose={onManageClose} view={view} onBack={onBack} prefetch={prefetch} resetSeq={resetSeq} openSurvey={openSurvey} onSurveyClosed={onSurveyClosed} />;
 }
 
 function PlanNotFound({ uid, onBack }: { uid: string; onBack: () => void }) {
@@ -216,7 +220,7 @@ function PlanNotFound({ uid, onBack }: { uid: string; onBack: () => void }) {
  * 저장할 곳이 없으므로(uid 없음) 고치는 단추는 모두 숨긴다. 실제 기록이 든 공유면 view로 계획 · 실제를 고른다
  */
 export function PlanReadOnly({ plan, view }: { plan: Plan; view: PlanView }) {
-  return <PlanEditor key={plan.id} uid="" plan={plan} editMode={false} view={view} onBack={() => {}} readOnly />;
+  return <PlanEditor key={plan.id} uid="" plan={plan} view={view} onBack={() => {}} readOnly />;
 }
 
 /** 헤더의 + 로 여는 화면: 플랜 제목만 받아 만든다. 일정은 만든 뒤에 넣는다. */
@@ -274,16 +278,16 @@ type MapMode = 'street' | 'region';
 
 /**
  * 플랜 한 개. 위에서부터 타임라인 → (열린 상자) → 지도를 상자로 묶지 않고 화면 너비 그대로 쌓는다.
- * 평소에는 읽기만: 숙박 줄을 누르면 예약 내용을 본다. 헤더의 연필(편집 모드)에서만
- * 제목 고치기(맨 위) · 일정 넣기(+) · 고치기 · 지우기 · 숙박 넣기/고치기 · 플랜 삭제(맨 아래 빨간 버튼).
+ * 일정을 길게 누르면 고치기 · 다음에 추가(EntryHoldSheet), 제목 고치기 · 플랜 삭제 등은 헤더 「…」의 플랜 관리(PlanManageSheet).
  * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도로 화면을 가득 채운다(리모컨의 「원래 크기로」 · Esc · 뒤로 가기로 닫음).
  * 타임라인 · 지도에서 일정이나 날짜에 마우스를 올리거나 고르면 양쪽에서 같이 진하게 보인다.
  */
-function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly = false, prefetch, resetSeq = 0, openSurvey, onSurveyClosed }: {
+function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClose, view, onBack, readOnly = false, prefetch, resetSeq = 0, openSurvey, onSurveyClosed }: {
   uid: string;
   plan: Plan;
   allPlans?: Plan[];
-  editMode: boolean;
+  manageOpen?: boolean;
+  onManageClose?: () => void;
   view: PlanView;
   onBack: () => void;
   /** 공유받은 플랜(받은 사람 화면): 고치는 단추 · 출처 줄을 모두 숨기고 보기만 한다 */
@@ -294,8 +298,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   openSurvey?: boolean;
   onSurveyClosed?: () => void;
 }) {
-  const [title, setTitle] = useState(plan.title);
-  const [titleBusy, setTitleBusy] = useState(false);
   const lastDate = plan.entries[plan.entries.length - 1]?.date ?? '';
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(lastDate));
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -377,18 +379,14 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** 편집 모드의 「+ 가져오기」 상자(다른 곳 일정을 이 플랜에 복사) */
-  const [importOpen, setImportOpen] = useState(false);
   /** 실제 동선(위치 기록)과 계획을 맞춰 본 결과. 계획은 바꾸지 않고 화면에만 겹친다 */
   const actualMatch = useMemo(
     () => (plan.actual ? matchActual(plan.entries.filter((e) => !e.cancelled), plan.stays, plan.actual) : null),
     [plan.entries, plan.stays, plan.actual],
   );
-  const [actualBusy, setActualBusy] = useState(false);
   const importActual = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
-    setActualBusy(true);
     try {
       const track = parseActualFile(await file.text());
       // 다시 넣어도 사람이 적은 이름 · 바뀐 일정 · 취소는 지킨다(같은 머문 곳 키끼리)
@@ -398,8 +396,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       await setActual(uid, plan.id, track);
     } catch (err) {
       setError(`실제 동선을 넣지 못했습니다: ${describeError(err)}`);
-    } finally {
-      setActualBusy(false);
     }
   };
   /** 실제 동선 메모 고치기(계획은 그대로) */
@@ -742,13 +738,10 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   const dropActual = async () => {
     if (!plan.actual || !confirm('실제 동선을 이 플랜에서 뺄까요? 계획 일정은 그대로입니다.')) return;
     setError(null);
-    setActualBusy(true);
     try {
       await setActual(uid, plan.id, null);
     } catch (err) {
       setError(`실제 동선을 빼지 못했습니다: ${describeError(err)}`);
-    } finally {
-      setActualBusy(false);
     }
   };
   /** 숙박 상자: id가 null이면 새 숙박 */
@@ -875,85 +868,10 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   const shownActualStops = useMemo(() => (onlyDay ? actualStops.filter(({ v }) => v.date === onlyDay) : actualStops), [actualStops, onlyDay]);
   const shownActualPaths = useMemo(() => shownActual?.days.map((d) => trackPoints(d)).filter((p) => p.length > 1) ?? [], [shownActual]);
 
-  // 다른 기기에서 제목을 바꾸면 따라간다.
-  useEffect(() => setTitle(plan.title), [plan.title]);
   // 고른 일정이 지워지면 고르기를 푼다(숙소도 같이).
   useEffect(() => {
     if (selected?.kind === 'entry' && !(isStayId(selected.id) ? stayOfId(plan.stays, selected.id) : plan.entries.some((e) => e.id === selected.id))) setSelected(null);
   }, [plan.entries, plan.stays, selected]);
-
-  // 편집 모드를 켜고 끌 때 열린 상자를 모두 닫는다(읽기 ↔ 편집이 섞이지 않게).
-  useEffect(() => {
-    setFormOpen(false);
-    setEditingId(null);
-    setStayForm(null);
-    setStayViewId(null);
-    setTrForm(null);
-    setTrViewId(null);
-    setMoveEdit(null);
-    setPlace(null);
-    setError(null);
-    setTitle(plan.title);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editMode]);
-
-  const first = plan.entries[0]?.date;
-
-  const saveTitle = async () => {
-    const t = title.trim();
-    if (!t || t === plan.title) return;
-    setTitleBusy(true);
-    try {
-      await renamePlan(uid, plan.id, t);
-    } catch (err) {
-      console.error('[plans] 제목 저장 실패', err);
-      setError(`제목을 저장하지 못했습니다: ${describeError(err)}`);
-    } finally {
-      setTitleBusy(false);
-    }
-  };
-
-  const [hideBusy, setHideBusy] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTyped, setDeleteTyped] = useState('');
-  const [deleteBusy, setDeleteBusy] = useState(false);
-
-  useEffect(() => {
-    if (!editMode) {
-      setDeleteOpen(false);
-      setDeleteTyped('');
-    }
-  }, [editMode, plan.id]);
-
-  const toggleHidePlan = async () => {
-    setHideBusy(true);
-    try {
-      const nextHidden = !plan.hidden;
-      await setPlanHidden(uid, plan.id, nextHidden);
-      showToast(nextHidden ? '일정을 목록에서 숨겼습니다 (사이드바 「숨긴 일정」에서 복원 가능)' : '숨긴 일정을 다시 표시합니다');
-      if (nextHidden) onBack();
-    } catch (err) {
-      console.error('[plans] 일정 숨기기 실패', err);
-      setError(`숨기기 상태를 바꾸지 못했습니다: ${describeError(err)}`);
-    } finally {
-      setHideBusy(false);
-    }
-  };
-
-  const confirmRemovePlan = async () => {
-    if (deleteTyped.trim() !== plan.title.trim() || deleteBusy) return;
-    setDeleteBusy(true);
-    try {
-      await deletePlan(uid, plan.id, !!plan.source);
-      showToast(`「${plan.title}」 일정을 완전히 삭제했습니다`);
-      onBack();
-    } catch (err) {
-      console.error('[plans] 플랜 지우기 실패', err);
-      setError(`일정을 삭제하지 못했습니다: ${describeError(err)}`);
-    } finally {
-      setDeleteBusy(false);
-    }
-  };
 
   /** 위치를 고르려면 거리 지도가 보여야 한다. */
   /** 위치를 고르려고 거리 지도로 바꾸기 전의 보기. 상자를 닫으면 되돌린다 */
@@ -970,16 +888,24 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     if (formReveal) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [formReveal]);
 
-  const openNew = () => {
-    if (formOpen && !editingId) return setFormOpen(false);
+  /** 길게 누른 일정(숙소 줄 포함): 고칠지, 다음에 넣을지 묻는다 */
+  const [held, setHeld] = useState<PlanEntry | null>(null);
+  const openNew = (date: string, time: string) => {
     setStayForm(null);
     setTrForm(null);
     setFormReveal((n) => n + 1);
     setEditingId(null);
-    setDraft(emptyDraft(draft.date || lastDate));
+    setDraft({ ...emptyDraft(date), time });
     setError(null);
     setFormOpen(true);
     revealStreetMap();
+  };
+  /** 새로 넣기. after를 주면 그 일정 바로 다음 시각으로 */
+  const addNew = (kind: AddKind, after?: PlanEntry) => {
+    const at = after ? timeAfter(after, near(after.id).next) : { date: '', time: '' };
+    if (kind === 'entry') openNew(at.date, at.time);
+    else if (kind === 'transport') openTransport(null, { ...emptyTransport(at.date), time: at.time });
+    else openStay(null, emptyStay(after?.date ?? '', after ? nextDay(after.date) : ''));
   };
 
   // 고치던 일정 · 교통편 · 숙박이 다른 기기에서 지워지면 그 상자를 닫는다(숨은 상자에 저장하지 않게)
@@ -1063,9 +989,8 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       // 나뉜 구간 밖으로 옮겼거나 분리 · 합체 표시 일정이면 갈래는 지운다
       if (!draftSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
       await saveEntry(uid, plan.id, input, editingId ?? undefined);
-      // 고친 뒤에는 상자를 닫고, 새로 넣은 뒤에는 같은 날짜로 다음 일정을 받는다.
-      if (editingId) closeForm();
-      else setDraft(emptyDraft(cur.date));
+      closeForm();
+      showToast('일정을 저장했습니다');
     } catch (err) {
       console.error('[plans] 일정 저장 실패', err);
       setError(`저장하지 못했습니다: ${describeError(err)}`);
@@ -1273,12 +1198,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     setTrForm({ id, draft });
     setFormReveal((n) => n + 1);
   };
-  /** 새 교통편: 날짜는 플랜의 첫날(가는 편이 보통 맨 앞) */
-  const newTransport = () => {
-    if (trForm && !trForm.id) return setTrForm(null);
-    openTransport(null, emptyTransport(first ?? ''));
-  };
-
   const submitTransport = async () => {
     if (!trForm) return;
     setTrError(null);
@@ -1825,27 +1744,13 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
 
   return (
     <div className={styles.plan}>
-      {editMode && (
-        <div className={styles.editTitle}>
-          <input
-            value={title}
-            maxLength={200}
-            aria-label="플랜 제목"
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && saveTitle()}
-          />
-          {title.trim() !== plan.title && (
-            <button className={page.btn} onClick={saveTitle} disabled={titleBusy || !title.trim()}>제목 저장</button>
-          )}
-        </div>
-      )}
       {error && !formOpen && <p className={page.error}>{error}</p>}
       <PlanBasicsBar key={plan.id} text={plan.basics?.text} survey={plan.basics?.survey} onSave={readOnly ? undefined : (text) => setBasics(uid, plan.id, text)}
         onSaveSurvey={readOnly ? undefined : (s) => setSurvey(uid, plan.id, s)} openSurvey={openSurvey} onSurveyClosed={onSurveyClosed}
         companions={readOnly ? undefined : <CompanionBar uid={uid} planId={plan.id} companions={plan.basics?.companions} />} />
       <PlanCheckBar plan={plan} car={travelBy === 'car'} onOpen={(entryId) => setDetailTarget({ entryId })} />
       {/* 다른 곳에서 복사해 온 플랜: 출처 · 확인 · 고르기 · 기록. 열 때 저절로 한 번 확인한다 */}
-      {plan.source && !readOnly && <SourceBar uid={uid} plan={plan} editMode={editMode} />}
+      {plan.source && !readOnly && <SourceBar uid={uid} plan={plan} />}
       {/* BYOS 실시간 공유 링크에서 받아 연동된 플랜: 버전 비교 · 업데이트 반영 · 끊김 피드백 */}
       {plan.importedFrom && !readOnly && <LinkedPlanBar plan={plan} />}
 
@@ -1872,53 +1777,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
         aria-label="타임라인"
         style={isSplit ? { gridColumn: settings.mapSplitSide === 'left' ? 2 : 1, gridRow: 1 } : undefined}
       >
-        {/* 제목 글 · 지도 숨기기 없이 바로 타임라인. 편집 모드에서만 오른쪽에 + (새 일정) */}
-        {editMode && (
-          <div className={styles.cardBar}>
-            <span />
-            <div className={styles.tools}>
-            {/* 실제 동선: myLore 위치 기록으로 만든 파일(scripts/actual-from-mylore.mjs)을 넣는다. 계획은 바꾸지 않는다 */}
-            <label className={`${page.btn} ${styles.smallBtn} ${styles.fileBtn}`}
-              title={plan.actual ? `실제 동선 바꾸기(지금: ${plan.actual.from} ~ ${plan.actual.to})` : '실제 동선 넣기(위치 기록 파일)'}>
-              {actualBusy ? '…' : plan.actual ? '실제 동선 ↻' : '+ 실제 동선'}
-              <input type="file" accept=".json,application/json" hidden disabled={actualBusy}
-                onChange={(e) => { void importActual(e.target.files?.[0]); e.target.value = ''; }} />
-            </label>
-            {plan.actual && (
-              <button className={`${page.btn} ${styles.smallBtn}`} onClick={dropActual} disabled={actualBusy} title="실제 동선 빼기(계획은 그대로)">
-                실제 동선 빼기
-              </button>
-            )}
-            {/* 다른 곳(회사 관리 앱 등)의 일정을 이 플랜에 복사. 이미 출처가 있으면 출처 줄의 「확인」으로 */}
-            {!plan.source && (
-              <button className={`${page.btn} ${styles.smallBtn} ${importOpen ? styles.iconOn : ''}`} onClick={() => setImportOpen((v) => !v)}
-                title="다른 곳 일정 가져오기(읽기 주소)" aria-pressed={importOpen}>
-                + 가져오기
-              </button>
-            )}
-            <button
-              className={`${page.btn} ${styles.smallBtn} ${trForm && !trForm.id ? styles.iconOn : ''}`}
-              onClick={newTransport}
-              title="교통편(비행기 · 기차 · 버스) 넣기"
-              aria-pressed={!!trForm && !trForm.id}
-            >
-              + 교통편
-            </button>
-            <button
-              className={`${styles.iconBtn} ${formOpen && !editingId ? styles.iconOn : ''}`}
-              onClick={openNew}
-              title="새 일정 넣기"
-              aria-label="새 일정 넣기"
-              aria-pressed={formOpen && !editingId}
-            >
-              <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-plus" /></svg>
-            </button>
-            </div>
-          </div>
-        )}
-        {editMode && importOpen && !plan.source && (
-          <FeedImport uid={uid} target={{ planId: plan.id }} onDone={() => setImportOpen(false)} onClose={() => setImportOpen(false)} />
-        )}
         <PlanTimeline
           entries={timelineEntries}
           focus={focus}
@@ -1927,18 +1785,14 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           onHover={setHover}
           travelBy={travelBy}
           onSelect={select}
-          onEdit={startEdit}
-          onRemove={remove}
           stays={plan.stays}
           stayPoints={stayPoints}
           editingStayId={stayForm?.id ?? stayView?.id ?? null}
-          onNewStay={(checkIn, checkOut) => openStay(null, emptyStay(checkIn, checkOut))}
-          onEditStay={(st) => openStay(st.id, stayDraftFrom(st))}
-          onRemoveStay={(st) => void deleteStay(st)}
           onOpenStay={(st) => setStayViewId(st.id)}
           onOpenPlace={openPlace}
           onAddMove={readOnly ? undefined : ({ entryId, dir }) => setTrPop({ entryId, dir })}
-          editable={editMode}
+          onHold={readOnly ? undefined : setHeld}
+          onAddFirst={readOnly ? undefined : (kind) => addNew(kind)}
           onOpenTransport={(e) => setTrViewId(e.id)}
           onSelectMove={selectMoveOnMap}
           focusedMoveKey={focusedMoveRef ? `${focusedMoveRef.entryId}:${focusedMoveRef.after ? 'after' : 'before'}` : null}
@@ -1980,6 +1834,27 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
         )}
         {trForm && transportFormBox}
       </section>
+      {held && (
+        <EntryHoldSheet
+          name={entryTitle(held)}
+          canStay={!(plan.stays ?? []).some((s) => s.checkIn <= held.date && held.date < s.checkOut)}
+          onClose={() => setHeld(null)}
+          onEdit={() => {
+            const st = isStayId(held.id) ? stayOfId(plan.stays, held.id) : undefined;
+            setHeld(null);
+            if (st) openStay(st.id, stayDraftFrom(st));
+            else startEdit(held);
+          }}
+          onAdd={(kind) => {
+            setHeld(null);
+            addNew(kind, held);
+          }}
+        />
+      )}
+      {manageOpen && !readOnly && (
+        <PlanManageSheet uid={uid} plan={plan} onActualFile={(f) => { onManageClose?.(); void importActual(f); }} onDropActual={() => { onManageClose?.(); void dropActual(); }}
+          onGone={onBack} onClose={() => onManageClose?.()} />
+      )}
       {stayView && (
         <StayView
           stay={stayView}
@@ -2278,65 +2153,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       </div>
       </div>
 
-      {editMode && !readOnly && (
-        <div className={styles.dangerZone}>
-          <div className={styles.dangerBtns}>
-            <button type="button" className={page.btn} disabled={hideBusy} onClick={() => void toggleHidePlan()}>
-              {hideBusy ? '처리 중…' : plan.hidden ? '일정 다시 보이기' : '일정 숨기기'}
-            </button>
-            <button
-              type="button"
-              className={page.btnDanger}
-              onClick={() => {
-                setDeleteOpen((v) => !v);
-                setDeleteTyped('');
-              }}
-            >
-              일정 삭제
-            </button>
-          </div>
-          {deleteOpen && (
-            <div className={styles.deleteConfirm} role="alertdialog" aria-label="일정 완전 삭제 확인">
-              <p className={styles.deletePrompt}>
-                이 일정(항목 {plan.entries.length}개)을 완전히 삭제하려면 아래 입력 칸에 일정 제목{' '}
-                <strong>{plan.title}</strong>을(를) 그대로 입력해 주세요. 되돌릴 수 없습니다.
-              </p>
-              <div className={styles.deleteRow}>
-                <input
-                  type="text"
-                  className={styles.deleteInput}
-                  value={deleteTyped}
-                  placeholder={plan.title}
-                  aria-label="삭제할 일정 제목 확인 입력"
-                  autoComplete="off"
-                  onChange={(e) => setDeleteTyped(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && deleteTyped.trim() === plan.title.trim()) void confirmRemovePlan();
-                  }}
-                />
-                <button
-                  type="button"
-                  className={page.btnDanger}
-                  disabled={deleteTyped.trim() !== plan.title.trim() || deleteBusy}
-                  onClick={() => void confirmRemovePlan()}
-                >
-                  {deleteBusy ? '삭제 중…' : '완전히 삭제'}
-                </button>
-                <button
-                  type="button"
-                  className={page.btn}
-                  onClick={() => {
-                    setDeleteOpen(false);
-                    setDeleteTyped('');
-                  }}
-                >
-                  취소
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

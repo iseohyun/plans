@@ -1,0 +1,5 @@
+.body { display: grid; gap: 10px; }
+.main { min-height: 48px; justify-content: center; text-align: center; }
+.sub { margin: 8px 0 0; font-size: 0.9rem; }
+.adds { display: flex; flex-wrap: wrap; gap: 8px; }
+.adds > button { flex: 1 1 90px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }

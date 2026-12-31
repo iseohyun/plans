@@ -107,6 +107,8 @@ export interface Settings {
    * (헤더의 지도 단추 「지도 붙이기」, WebApp 「지도」 「지도 고정」). 처음은 꺼짐
    */
   mapPinned: boolean;
+  /** 모바일 플랜 화면: 편집 아이콘을 헤더에서 빼고 「…」 메뉴에 둔다 */
+  hideEditIcon: boolean;
   /**
    * 지도 미리 받기(WebApp 「지도」 「미리 받기」): Wi-Fi에서만 · 항상 · 미리 받지 않음, null은 아직 정하지 않음
    * (연결 종류를 모르는 휴대폰은 미리 받을 것이 처음 생길 때 한 번 묻는다. PC · Wi-Fi를 아는 기기는 정하지 않아도 Wi-Fi에서만처럼 받는다)
@@ -228,6 +230,7 @@ export const DEFAULTS: Settings = {
   sea: 'theme',
   customSea: DEFAULT_CUSTOM_SEA,
   mapPinned: false,
+  hideEditIcon: false,
   mapPrefetch: null,
   yearShowWeekday: true,
   yearShowMonthUnit: true,
@@ -319,6 +322,7 @@ export function loadSettings(): Settings {
       sea: SEA_IDS.includes(raw.sea as Sea) ? (raw.sea as Sea) : DEFAULTS.sea,
       customSea: readSeaPair(raw.customSea),
       mapPinned: raw.mapPinned === true,
+      hideEditIcon: raw.hideEditIcon === true,
       mapPrefetch: MAP_PREFETCH_OPTIONS.some((o) => o.id === raw.mapPrefetch) ? (raw.mapPrefetch as MapPrefetch) : null,
       yearShowWeekday: typeof raw.yearShowWeekday === 'boolean' ? raw.yearShowWeekday : DEFAULTS.yearShowWeekday,
       yearShowMonthUnit: typeof raw.yearShowMonthUnit === 'boolean' ? raw.yearShowMonthUnit : DEFAULTS.yearShowMonthUnit,

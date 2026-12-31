@@ -30,9 +30,9 @@ interface Hold {
 
 /**
  * 목록의 줄을 길게 누르면 onHold(편집), 누른 채 끌면 onMove(순서 바꾸기).
- * 줄에는 item(번호)을, 목록에는 list를 펼쳐 넣는다. 끌 수 없는 줄은 번호를 -1로 준다(길게 누르기만).
+ * 줄에는 item(번호)을, 목록에는 list를 펼쳐 넣는다. 끌 수 없는 줄은 번호를 -1로 준다(길게 누르기만). onMove가 없으면 모든 줄이 길게 누르기만.
  */
-export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onHold: (index: number) => void; onMove: (from: number, to: number) => void }) {
+export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onHold: (index: number) => void; onMove?: (from: number, to: number) => void }) {
   const cb = useRef({ onHold, onMove });
   cb.current = { onHold, onMove };
   const hold = useRef<Hold | null>(null);
@@ -50,7 +50,8 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
     const h = hold.current;
     if (!h?.armed) return;
     let to = h.index;
-    if (h.index >= 0 && h.moved) {
+    const dragging = !!cb.current.onMove && h.index >= 0 && h.moved;
+    if (dragging) {
       to = [...h.list.querySelectorAll<HTMLElement>('[data-hold]')].filter((el) => {
         const i = Number(el.dataset.hold);
         if (i < 0 || i === h.index) return false;
@@ -58,7 +59,7 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
         return r.top + r.height / 2 < h.curY;
       }).length;
     }
-    setDrag({ index: h.index, to, dy: h.index >= 0 && h.moved ? h.curY - h.y + (h.scroller?.scrollTop ?? 0) - h.scroll : 0 });
+    setDrag({ index: h.index, to, dy: dragging ? h.curY - h.y + (h.scroller?.scrollTop ?? 0) - h.scroll : 0 });
   }, [setDrag]);
 
   const end = useCallback((commit: boolean) => {
@@ -71,7 +72,7 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
     setDrag(null);
     if (!commit || !d) return;
     if (!h.moved) cb.current.onHold(h.index);
-    else if (d.to !== d.index) cb.current.onMove(d.index, d.to);
+    else if (d.to !== d.index) cb.current.onMove?.(d.index, d.to);
   }, [setDrag]);
 
   useEffect(() => {
@@ -107,7 +108,7 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
     let raf = 0;
     const tick = () => {
       const h = hold.current;
-      if (h?.moved && h.index >= 0 && h.scroller) {
+      if (h?.moved && h.index >= 0 && h.scroller && cb.current.onMove) {
         const r = h.scroller.getBoundingClientRect();
         const by = h.curY < r.top + EDGE ? -6 : h.curY > r.bottom - EDGE ? 6 : 0;
         const before = h.scroller.scrollTop;

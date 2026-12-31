@@ -20,6 +20,8 @@ import { movePlanLabel, rideFacts } from '../services/moveSummary';
 import { formatDurationHHMM } from '../services/transitRecommend';
 import { isHomeName, isStayId, moveSlots, stayEntryId, stayOfId, withStays, type MoveSlot, type StayPoints } from '../services/stayOrder';
 import { branchRoles, type BranchRole } from './branches';
+import { useHoldDrag } from './useHoldDrag';
+import { AddButtons, type AddKind } from './EntryHoldSheet';
 import styles from './PlanTimeline.module.css';
 
 /** 줄 높이와 갈래 간격(px). 글자 줄과 왼쪽 그래프가 같은 값을 써서 점이 줄 가운데에 온다. */
@@ -43,8 +45,6 @@ const ACT_NAME_H = 34;
 const DECIDE_H = 64;
 /** 실제와 맞추기 상자(바뀐 일정 · 안 함 · 계획대로 했음) */
 const ACT_EDIT_H = 76;
-/** 빈 밤의 「+ 숙박」 줄 */
-const STAY_H = 30;
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 /** 글자 너비(px). 화면과 같은 글꼴로 잰다 */
@@ -74,26 +74,22 @@ interface Props {
   /** 헤더의 이동 기준: 「주차공간 있음」은 차로 닿는 일정에만 */
   travelBy: 'car' | 'transit';
   onSelect: (f: Focus) => void;
-  onEdit: (e: PlanEntry) => void;
-  onRemove: (e: PlanEntry) => void;
   /** 숙박 예약. 체크인 날짜 · 시각 자리에 일정과 같은 줄로 보인다(services/stayOrder.ts) */
   stays?: Stay[];
   /** 주소로 찾은 숙소 위치 */
   stayPoints?: StayPoints;
   editingStayId?: string | null;
-  /** 「+ 숙박」: 그 밤의 체크인 · 체크아웃 날짜 */
-  onNewStay?: (checkIn: string, checkOut: string) => void;
-  onEditStay?: (s: Stay) => void;
-  onRemoveStay?: (s: Stay) => void;
   /** 숙박 예약 내용 서랍 */
   onOpenStay?: (s: Stay) => void;
   /** 지도 아이콘: 행선지 지도와 주차장 서랍. 숙소 줄도 일정 모양으로 넘긴다 */
   onOpenPlace?: (e: PlanEntry) => void;
   /** 「↑교통편 · ↓교통편」: 아직 없거나 타임라인에 보이지 않는 이동 넣기 */
   onAddMove?: (slot: MoveSlot) => void;
-  /** 편집 모드. 아니면 「고치기 · 지우기」와 빈 밤의 「+ 숙박」을 숨긴다 */
-  editable: boolean;
-  /** 읽기 모드에서 교통편 줄을 누르면(예약 내용 서랍) */
+  /** 일정 · 교통편 · 숙소 줄을 길게 누르면(고치기 · 다음에 추가) */
+  onHold?: (e: PlanEntry) => void;
+  /** 빈 플랜의 첫 일정 넣기 */
+  onAddFirst?: (kind: AddKind) => void;
+  /** 교통편 줄을 누르면(예약 내용 서랍) */
   onOpenTransport?: (e: PlanEntry) => void;
   /** 타임라인의 이동 줄 클릭 시 지도에서 해당 이동 구간 선택(집중) — 상세 서랍은 「…」(i-more) 버튼으로만 연다 */
   onSelectMove?: (e: PlanEntry, after: boolean) => void;
@@ -138,26 +134,14 @@ type Row =
   | { type: 'alt'; e: PlanEntry; top: number; idx: number }
   /** 펼친 후보 목록 */
   | { type: 'review'; e: PlanEntry; top: number }
-  /** 숙소가 없는 밤들의 「+ 숙박」(편집 모드) */
-  | { type: 'stay'; from: string; to: string; top: number }
   /** 계획에 없던 실제 머문 곳 */
   | { type: 'actual'; v: ActualVisit; top: number; h: number };
 
 /** YYYY-MM-DD에 하루 더하기 */
-function nextDay(date: string) {
+export function nextDay(date: string) {
   const [y, m, d] = date.split('-').map(Number);
   const t = new Date(y, m - 1, d + 1);
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
-}
-
-/** [from, to) 가운데 숙소가 없는 첫 밤부터 이어지는 밤들 */
-function openNights(stays: Stay[], from: string, to: string) {
-  const covered = (d: string) => stays.some((s) => s.checkIn <= d && d < s.checkOut);
-  let a = from;
-  while (a < to && covered(a)) a = nextDay(a);
-  let b = a;
-  while (b < to && !covered(b)) b = nextDay(b);
-  return a < b ? { from: a, to: b } : null;
 }
 
 const NO_POINTS: StayPoints = new Map();
@@ -210,7 +194,7 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries: planned, focus, selected, editingId, onHover, travelBy, onSelect, onEdit, onRemove, stays, stayPoints = NO_POINTS, editingStayId, onNewStay, onEditStay, onRemoveStay, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, review, reach,
+  entries: planned, focus, selected, editingId, onHover, travelBy, onSelect, stays, stayPoints = NO_POINTS, editingStayId, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, onHold, onAddFirst, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, review, reach,
 }: Props) {
   /** 펼친 후보 목록의 높이: 글 길이에 따라 달라 그린 뒤에 잰다 */
   const [reviewH, setReviewH] = useState(320);
@@ -225,7 +209,7 @@ export function PlanTimeline({
   }, []);
   /** 일정과 숙소를 한 줄로 */
   const entries = useMemo(() => withStays(planned, stays ?? [], stayPoints), [planned, stays, stayPoints]);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const hold = useHoldDrag({ enabled: !!onHold, onHold: (i) => entries[i] && onHold?.(entries[i]) });
   // 웹 글꼴이 늦게 오면(display=swap) 그 글꼴로 다시 잰다
   const [, setFontTick] = useState(0);
   useEffect(() => {
@@ -265,7 +249,7 @@ export function PlanTimeline({
     }
     return last ? last.id : stayOn(todayStr(new Date(now.getTime() - 864e5)));
   })();
-  /** 읽기 모드: 오른쪽 …(더보기) 액션 팝오버가 열린 일정 id */
+  /** 오른쪽 …(더보기) 액션 팝오버가 열린 일정 id */
   const [moreId, setMoreId] = useState<string | null>(null);
   useEffect(() => {
     if (!moreId) return;
@@ -295,9 +279,10 @@ export function PlanTimeline({
 
   if (entries.length === 0) {
     return (
-      <p className={styles.empty}>
-        {readOnly ? '보여 줄 일정이 없습니다.' : editable ? '아직 일정이 없습니다. 오른쪽 위 + 로 첫 일정을 넣어 주세요.' : '아직 일정이 없습니다. 위쪽의 편집(연필)을 눌러 일정을 넣어 주세요.'}
-      </p>
+      <div className={styles.empty}>
+        <p>{onAddFirst ? '아직 일정이 없습니다. 첫 일정을 넣어 주세요.' : '보여 줄 일정이 없습니다.'}</p>
+        {onAddFirst && <AddButtons onAdd={onAddFirst} />}
+      </div>
     );
   }
 
@@ -315,12 +300,6 @@ export function PlanTimeline({
 
   const rows: Row[] = [];
   let top = HEAD_H;
-  const pushStay = (from: string, to: string) => {
-    const open = stays && editable ? openNights(stays, from, to) : null;
-    if (!open) return;
-    rows.push({ type: 'stay', ...open, top });
-    top += STAY_H;
-  };
   // 계획에 없던 머문 곳: 그날 일정들 사이에 시각 차례로 끼운다(일정이 없는 날의 것은 싣지 않는다)
   const extras = [...(actual?.extras ?? [])];
   /** 다른 이동(Plan B ~)을 채택한 이동 바로 아래에: 헤더의 Plan B를 켰으면 모두, 껐으면 「타임라인에 보이기」를 켠 것만 */
@@ -349,8 +328,6 @@ export function PlanTimeline({
     const shut = collapsed.has(e.date);
     if (shut) {
       // 접은 날: 날짜 줄만. 그날 일정 · 이동 · 실제 머문 곳은 숨긴다
-      const next = entries[i + 1];
-      if (next && next.date !== e.date) pushStay(e.date, next.date);
       return;
     }
     // 실제 보기에서는 실제 시각(머문 시작)으로 계획에 없던 머문 곳과 섞는다
@@ -387,10 +364,9 @@ export function PlanTimeline({
       top += moveHeight(e.moveAfter);
       pushOptions(e, true);
     }
-    // 그날의 마지막 일정 뒤: 남은 실제 머문 곳, 그리고 다음 날짜 줄 앞에 숙소가 없는 밤의 「+ 숙박」
+    // 그날의 마지막 일정 뒤: 남은 실제 머문 곳
     const next = entries[i + 1];
     if (!next || next.date !== e.date) pushExtras(e.date);
-    if (next && next.date !== e.date) pushStay(e.date, next.date);
   });
   const height = top + 6;
   const laneX = (i: number) => PAD_L + i * LANE_GAP;
@@ -460,7 +436,7 @@ export function PlanTimeline({
   });
 
   return (
-    <div ref={wrapRef} className={styles.wrap} style={{ height }}>
+    <div {...hold.list} className={styles.wrap} style={{ height }}>
       <svg className={styles.graph} width={gutter} height={height} aria-hidden="true">
         {spans.map((s) => {
           const x = s.x <= laneX(0) ? s.x + AREA_DX : s.x - AREA_DX;
@@ -496,16 +472,6 @@ export function PlanTimeline({
       </svg>
 
       {rows.map((r) => {
-        if (r.type === 'stay') {
-          const night = r.to === nextDay(r.from) ? `${dayLabel(r.from)} 밤` : `${dayLabel(r.from)} ~ ${dayLabel(r.to)} 사이`;
-          return (
-            <div key={`s${r.from}`} className={`${styles.row} ${styles.stayRow}`} style={{ top: r.top, height: STAY_H, paddingLeft: gutter }}>
-              <button className={styles.stayAdd} onClick={() => onNewStay?.(r.from, r.to)} title={`${night} 숙박 예약 넣기`}>
-                <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg> + 숙박
-              </button>
-            </div>
-          );
-        }
         if (r.type === 'actual') {
           const { v } = r;
           const when = `${v.start}~${v.endDate && v.endDate !== v.date ? `${v.endDate.slice(5).replace('-', '/')} ` : ''}${v.end}`;
@@ -722,13 +688,12 @@ export function PlanTimeline({
         if (r.type === 'date') {
           const f: Focus = { kind: 'date', date: r.date };
           const cls = [styles.row, styles.dateRow, sameFocus(focus, f) ? styles.rowOn : '', sameFocus(selected, f) ? styles.rowSel : ''];
-          // 편집 모드에서는 타임라인 위에 + 줄이 있으므로 늘리지 않는다
-          const first = !editable && r.top === HEAD_H;
+          const first = r.top === HEAD_H;
           return (
             // 날짜 줄은 화면 왼쪽 끝부터 오른쪽 끝까지(본문 여백 --content-pad만큼 밖으로) 배경을 칠한다
             <div key={`d${r.date}`} data-date={r.date} className={cls.join(' ')} style={{
               paddingLeft: `calc(${gutter}px + var(--content-pad, 0px))`,
-              // 읽기 모드의 첫 날짜 줄은 본문 맨 위(헤더 바로 아래)까지 늘려 그라디언트가 위 여백 없이 이어지게
+              // 첫 날짜 줄은 본문 맨 위(헤더 바로 아래)까지 늘려 그라디언트가 위 여백 없이 이어지게
               ...(first
                 ? {
                     top: `calc(${r.top - HEAD_H}px - var(--content-pad-top, 0px))`,
@@ -764,12 +729,12 @@ export function PlanTimeline({
         const span = (a?.kind === 'seen' || a?.kind === 'changed') && a.start ? { start: a.start, end: a.end } : null;
         const check = !!actual && needsCheck(e, a);
         return (
-          <div key={e.id} data-entry={e.id} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter }}>
+          <div key={e.id} {...(onHold ? hold.item(r.idx) : {})} data-entry={e.id} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter }}>
             <button
               className={styles.entryBtn}
               onClick={() => {
                 setMoreId(null);
-                if (e.transport && !editable && onOpenTransport) {
+                if (e.transport && onOpenTransport) {
                   onOpenTransport(e);
                   return;
                 }
@@ -890,6 +855,7 @@ export function PlanTimeline({
             {!e.transport && !st && !showPlanB && (e.alternatives?.length ?? 0) > 0 && onOpenScenarios && (
               <button
                 type="button"
+                data-no-hold
                 className={styles.planBBadge}
                 title={review?.entryId === e.id ? '후보 접기' : '후보(Plan B · C · D…) 펼치기'}
                 aria-label={`${e.name} Plan B 시나리오 검토`}
@@ -905,33 +871,13 @@ export function PlanTimeline({
             )}
             {/* 실제 보기: 계획과 다르면 「!」. 누르면 아래에 실제로 반영 · 수정 */}
             {check && !readOnly && (
-              <button className={`${styles.bang} ${decideId === e.id ? styles.bangOn : ''}`} title="계획과 다릅니다: 실제로 반영할지 수정할지 정하기"
+              <button data-no-hold className={`${styles.bang} ${decideId === e.id ? styles.bangOn : ''}`} title="계획과 다릅니다: 실제로 반영할지 수정할지 정하기"
                 aria-label={`${e.name}: 계획과 다름. 실제로 반영 또는 수정`} aria-expanded={decideId === e.id}
                 onClick={() => { setActEdit(null); setDecideId(decideId === e.id ? null : e.id); }}>!</button>
             )}
-            {/* 편집 모드에서만 각 일정 오른쪽에 편집(i-edit) · 지우기(i-x) 버튼 노출 */}
-            {editable && !readOnly && (
-              <span className={styles.actions}>
-                {isSel && onEntryActual && actualTrack && !e.transport && !st && e.date >= actualTrack.from && e.date <= actualTrack.to && (
-                  <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
-                    onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>
-                )}
-                <button
-                  className={`${styles.pen} ${editingId === e.id ? styles.penOn : ''}`}
-                  title={st ? '숙박 편집' : '일정 편집'}
-                  aria-label={`${e.name} 편집`}
-                  onClick={() => (st ? onEditStay?.(st) : onEdit(e))}
-                >
-                  <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>
-                </button>
-                <button className={styles.del} title="지우기" aria-label={`${e.name} 지우기`} onClick={() => (st ? onRemoveStay?.(st) : onRemove(e))}>
-                  <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-x" /></svg>
-                </button>
-              </span>
-            )}
-            {/* 읽기 모드: 고른 일정에만(마우스를 올린 것으로는 안 보임) 오른쪽에 …(더보기) 버튼 표시 → 지도 · 상세(편집 포함) · Plan B · 전화기 */}
-            {!editable && (isSel || moreId === e.id) && (
-              <span className={styles.actions} data-more-menu>
+            {/* 고른 일정에만(마우스를 올린 것으로는 안 보임) 오른쪽에 …(더보기) 버튼 표시 → 지도 · 상세(편집 포함) · Plan B · 전화기 */}
+            {(isSel || moreId === e.id) && (
+              <span className={styles.actions} data-more-menu data-no-hold>
                 {isSel && onEntryActual && actualTrack && !e.transport && !st && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
                     onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>

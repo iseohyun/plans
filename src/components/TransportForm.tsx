@@ -224,7 +224,7 @@ function CarrierInput({ value, onChange, kind }: { value: string; onChange: (v: 
 }
 
 /**
- * 교통편 상자(편집 모드): 비행기 · 기차 · 버스를 고르면 그에 맞는 칸 이름으로.
+ * 교통편 상자: 비행기 · 기차 · 버스를 고르면 그에 맞는 칸 이름으로.
  * 좌석은 「+ 좌석 바뀜」으로 어디서부터 몇 호차 몇 번으로 바뀌는지 더한다. 영수증 사진은 줄여서 플랜에 넣는다.
  */
 export function TransportForm({ draft, onChange, editing, busy, error, onSubmit, onClose, onRemove, entries = [] }: Props) {

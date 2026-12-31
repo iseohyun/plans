@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FEED_STATUS_LABEL } from '../services/feed';
 import { CHOICE_LABEL, entryLabel, pendingCounts, stayLabel, type Choice } from '../services/feedMerge';
 import { checkSource, decide } from '../services/feedSync';
-import { describeError, detachSource, subscribeSourceDoc } from '../services/planStore';
+import { describeError, subscribeSourceDoc } from '../services/planStore';
 import { transportRoute, transportVehicle, type EntryInput, type Plan, type PlanEntry, type SourceDoc, type Stay, type StayInput } from '../types/plan';
 import { BottomSheet } from './BottomSheet';
 import page from './Page.module.css';
@@ -21,10 +21,10 @@ const when = (iso?: string) => {
 };
 
 /**
- * 다른 곳에서 복사해 온 플랜의 출처 줄(타임라인 아래). 원본 · 가져온 판 · 마지막 확인, 「확인」 · 「기록」, 편집 모드의 「연결 끊기」.
+ * 다른 곳에서 복사해 온 플랜의 출처 줄(타임라인 아래). 원본 · 가져온 판 · 마지막 확인, 「확인」 · 「기록」. 「연결 끊기」는 헤더 「…」의 「플랜 관리」에 있다.
  * 플랜을 열면 저절로 한 번 확인한다(10분에 한 번까지). 고를 일정이 있으면 「고르기」 서랍을 연다.
  */
-export function SourceBar({ uid, plan, editMode }: { uid: string; plan: Plan; editMode: boolean }) {
+export function SourceBar({ uid, plan }: { uid: string; plan: Plan }) {
   const source = plan.source!;
   const [sdoc, setSdoc] = useState<SourceDoc | null | undefined>(undefined);
   const [checking, setChecking] = useState(false);
@@ -79,16 +79,6 @@ export function SourceBar({ uid, plan, editMode }: { uid: string; plan: Plan; ed
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sdoc, plan.id]);
 
-  const detach = async () => {
-    if (!confirm('출처 연결을 끊을까요? 일정은 그대로 남고, 원본이 바뀌어도 더는 가져오지 않습니다. 읽기 주소도 지웁니다.')) return;
-    setError(null);
-    try {
-      await detachSource(uid, plan.id);
-    } catch (err) {
-      setError(`연결을 끊지 못했습니다: ${describeError(err)}`);
-    }
-  };
-
   const { pend, gone } = pendingCounts(plan.entries, plan.stays);
   const reachGone = sdoc?.reach === 'gone';
   const status = checking ? '확인 중…' : sdoc?.checkedAt ? `${when(sdoc.checkedAt)} 확인` : '';
@@ -105,7 +95,6 @@ export function SourceBar({ uid, plan, editMode }: { uid: string; plan: Plan; ed
         <span className={styles.btns}>
           <button className={styles.btn} onClick={() => void check(true)} disabled={checking || !sdoc?.url} title="원본을 다시 받아 바뀐 것을 가져오기">확인</button>
           <button className={styles.btn} onClick={() => setOpen('log')} title="가져온 변경 기록">기록</button>
-          {editMode && <button className={styles.btn} onClick={detach} title="출처 정보만 지우고 일정은 남기기">연결 끊기</button>}
         </span>
       </div>
       {(pend > 0 || gone > 0) && (

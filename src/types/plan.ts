@@ -713,7 +713,7 @@ export interface Plan {
   importedFrom?: PlanImportedFrom;
   /** 이 플랜에서 발급한 BYOS 클라우드 공유 사본 목록 */
   byosShares?: PlanByosShare[];
-  /** 숨김 여부(편집 모드 하단 「일정 숨기기」). 숨기면 기본 목록 · 홈에서 감추고 사이드바 「숨긴 일정」에서 복원 가능 */
+  /** 숨김 여부(「플랜 관리」의 「일정 숨기기」). 숨기면 기본 목록 · 홈에서 감추고 사이드바 「숨긴 일정」에서 복원 가능 */
   hidden?: boolean;
   /** 원본 사용자 메타(meta.owner, 헤더 · 공유 서랍 타이틀 표시용) */
   owner?: { name?: string; email?: string };
