@@ -3,7 +3,7 @@ import { usePatchSettings, useSettings, type PlanView } from '../services/settin
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
-import { changeMove, createPlan, deletePlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setPlanHidden, patchActual } from '../services/planStore';
+import { changeMove, createPlan, deletePlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setSurvey, setPlanHidden, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
 import { AVERAGE, ratingsOf, refusedOn } from '../services/ratings';
@@ -1785,7 +1785,8 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
         </div>
       )}
       {error && !formOpen && <p className={page.error}>{error}</p>}
-      <PlanBasicsBar key={plan.id} text={plan.basics?.text} onSave={readOnly ? undefined : (text) => setBasics(uid, plan.id, text)} />
+      <PlanBasicsBar key={plan.id} text={plan.basics?.text} survey={plan.basics?.survey} onSave={readOnly ? undefined : (text) => setBasics(uid, plan.id, text)}
+        onSaveSurvey={readOnly ? undefined : (s) => setSurvey(uid, plan.id, s)} />
       {/* 다른 곳에서 복사해 온 플랜: 출처 · 확인 · 고르기 · 기록. 열 때 저절로 한 번 확인한다 */}
       {plan.source && !readOnly && <SourceBar uid={uid} plan={plan} editMode={editMode} />}
       {/* BYOS 실시간 공유 링크에서 받아 연동된 플랜: 버전 비교 · 업데이트 반영 · 끊김 피드백 */}

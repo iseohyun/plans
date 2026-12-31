@@ -122,6 +122,8 @@ const full = { id: 'p', title: 't', basics, entries: [E('a', D1, '10:00', { deta
 const { doc } = m.planToByos(full);
 eq(m.byosToPlan(doc).basics, basics, '기본정보 왕복');
 eq((({ lat, lng, parking, rating }) => ({ lat, lng, parking, rating }))(m.byosToPlan(doc).stays[0]), { lat: 35.1, lng: 129.1, parking: { onsite: true, note: '무료' }, rating: '구글 4.1 (9)' }, '숙소 좌표 · 주차 · 평점 왕복');
+const surveyed = { text: '', survey: { who: ['어린이'], meal: ['맵지 않은 메뉴'] } };
+eq(m.byosToPlan(m.planToByos({ ...full, basics: surveyed }).doc).basics, surveyed, '문진표 왕복(글이 비어도)');
 eq('basics' in m.planToByos({ ...full, basics: undefined }).doc.data, false, '빈 기본정보는 파일에 없음');
 eq([m.basicsText({ text: 3 }), m.basicsText('글'), m.basicsText({ travel: 'bike' })], ['', '', ''], '모르는 꼴의 기본정보');
 eq(m.basicsText({ travel: 'rent', rent: { company: '○○렌트', pickupDate: D1, private: { bookingNo: 'R1', price: 90000, currency: 'KRW' } } }), `렌트\n렌트 회사 · 차 ○○렌트\n받기 ${D1}\n예약번호 R1\n가격 90,000 KRW`, '단추로 고르던 때의 값을 글로');

@@ -24,7 +24,7 @@ import {
   type Stay,
   type Transport,
 } from '../types/plan';
-import { basicsText } from './planBasics';
+import { basicsOf, basicsText } from './planBasics';
 import { lookupRegion, type RegionInfo } from './regionLookup';
 
 const ShByos: ByosApi = (globalThis as unknown as { ShByos: ByosApi }).ShByos;
@@ -215,7 +215,7 @@ export function planToByos(
   });
 
   const data: ByosPlanData = {
-    ...(plan.basics?.text ? { basics: { text: plan.basics.text } } : {}),
+    ...(basicsOf(plan.basics?.text, plan.basics?.survey) ? { basics: basicsOf(plan.basics?.text, plan.basics?.survey) } : {}),
     entries,
     ...(stays.length ? { stays } : {}),
     ...(plan.actual ? { actual: plan.actual as unknown as Record<string, unknown> } : {}),
@@ -413,7 +413,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
     })
     .sort(compareStays);
 
-  const basics = basicsText(env.data.basics);
+  const basics = basicsOf(basicsText(env.data.basics), env.data.basics?.survey);
   const importedFrom = env.meta.importedFrom?.ref
     ? {
         ref: env.meta.importedFrom.ref,
@@ -451,7 +451,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
   return {
     id: env.id || idFallback,
     title: env.meta.title || '(제목 없음)',
-    ...(basics ? { basics: { text: basics } } : {}),
+    ...(basics ? { basics } : {}),
     entries,
     stays,
     rev: env.meta.rev ?? 1,

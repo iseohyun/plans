@@ -3,7 +3,16 @@
  * AI가 플랜을 채울 때 먼저 읽고, 앱은 교통편을 무엇부터 찾을지만 여기서 읽는다.
  */
 
+import type { PlanBasics } from '../types/plan';
+import { surveyOf } from './planSurvey';
+
 export const BASICS_MAX = 2000;
+
+/** 글과 문진표를 한 덩이로. 둘 다 비었으면 undefined */
+export function basicsOf(text: string | undefined, survey: unknown): PlanBasics | undefined {
+  const s = surveyOf(survey);
+  return text || s ? { text: text ?? '', ...(s ? { survey: s } : {}) } : undefined;
+}
 
 const MODE = /(자차|자가용|자동차|승용차|렌트|랜트|렌터카|렌타카|운전)|(대중교통|도보|뚜벅이|버스|지하철|전철|기차|열차|KTX)/gi;
 /** 「렌트 없이」 · 「자차는 안 씀」처럼 쓰지 않는다는 말이 바로 뒤에 온 것 */

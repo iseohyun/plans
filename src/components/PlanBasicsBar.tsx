@@ -1,20 +1,30 @@
 import { useState, type FormEvent } from 'react';
 import { BASICS_MAX, travelOf } from '../services/planBasics';
 import { describeError } from '../services/planStore';
+import { SURVEY_PARTS, type PlanSurvey } from '../services/planSurvey';
 import { Icon } from './Icon';
+import { SurveySheet } from './SurveySheet';
 import page from './Page.module.css';
 import styles from './PlanBasicsBar.module.css';
 
 const NOTE = { car: '교통편은 자동차 길부터 찾습니다.', transit: '교통편은 대중교통부터 찾습니다.' };
 
 /** 플랜 맨 위의 기본정보: 이동 방법 · 일행 · 숙소 같은 조건을 글로 적는다. 비어 있으면 바로 적을 수 있게 칸을 연다 */
-export function PlanBasicsBar({ text = '', onSave }: { text?: string; /** 없으면 보기만 */ onSave?: (text: string) => Promise<void> }) {
+export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
+  text?: string;
+  survey?: PlanSurvey;
+  /** 없으면 보기만 */
+  onSave?: (text: string) => Promise<void>;
+  onSaveSurvey?: (s: PlanSurvey | undefined) => Promise<void>;
+}) {
+  const [asking, setAsking] = useState(false);
   /** 고치는 중인 글. null이면 보기 */
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!onSave && !text) return null;
+  if (!onSave && !text && !survey) return null;
+  const picked = [{ id: 'who' as const, label: '동행' }, ...SURVEY_PARTS].filter((p) => survey?.[p.id]?.length);
   const editing = !!onSave && (draft !== null || !text);
   const value = draft ?? text;
   const travel = travelOf(value);
@@ -54,9 +64,19 @@ export function PlanBasicsBar({ text = '', onSave }: { text?: string; /** 없으
           )}
         </form>
       ) : (
-        <p className={styles.text}>{text}</p>
+        text && <p className={styles.text}>{text}</p>
       )}
       {travel && <p className={styles.note}>{NOTE[travel]}</p>}
+      {/* 문진표: 고른 것만 종류마다 한 줄로 */}
+      {picked.length > 0 && (
+        <dl className={styles.survey}>
+          {picked.map((p) => <div key={p.id}><dt>{p.label}</dt><dd>{survey![p.id]!.join(', ')}</dd></div>)}
+        </dl>
+      )}
+      {onSaveSurvey && (
+        <button type="button" className={`${page.btn} ${styles.ask}`} onClick={() => setAsking(true)}>{picked.length ? '문진표 고치기' : '문진표로 고르기'}</button>
+      )}
+      {asking && onSaveSurvey && <SurveySheet survey={survey} onSave={onSaveSurvey} onClose={() => setAsking(false)} />}
       {error && <p className={page.error} role="alert">{error}</p>}
     </section>
   );

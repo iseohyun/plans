@@ -1,3 +1,5 @@
+import { basicsOf } from './planBasics';
+import type { PlanSurvey } from './planSurvey';
 import type { Feed } from './feed';
 import { addFollowUp } from './planCandidates';
 import { hashOf, stableJson, type MappedFeed } from './feedMap';
@@ -485,10 +487,16 @@ export function removeStay(uid: string, planId: string, stayId: string) {
   return mutateStays(uid, planId, (stays) => stays.filter((s) => s.id !== stayId));
 }
 
-/** 플랜 기본정보 글을 저장한다. 빈 글이면 지운다 */
+/** 플랜 기본정보 글을 저장한다. 빈 글이면 글만 지우고 문진표는 둔다 */
 export async function setBasics(_uid: string, planId: string, text: string) {
   const { row, plan } = await readPlanRow(planId);
-  await writePlanRow({ ...plan, basics: text ? { text } : undefined }, row);
+  await writePlanRow({ ...plan, basics: basicsOf(text, plan.basics?.survey) }, row);
+}
+
+/** 여행 문진표를 저장한다. 글은 그대로 둔다 */
+export async function setSurvey(_uid: string, planId: string, survey: PlanSurvey | undefined) {
+  const { row, plan } = await readPlanRow(planId);
+  await writePlanRow({ ...plan, basics: basicsOf(plan.basics?.text, survey) }, row);
 }
 
 export async function setActual(_uid: string, planId: string, actual: ActualTrack | null) {

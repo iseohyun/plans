@@ -148,6 +148,8 @@ export interface ByosStay {
 /** 플랜 기본정보: 이동 방식과 렌트. 예약번호 · 전화 · 가격은 private */
 export interface ByosPlanBasics {
   text?: string;
+  /** 여행 문진표에서 고른 항목의 글(who · tour · meal · stay) */
+  survey?: { who?: string[]; tour?: string[]; meal?: string[]; stay?: string[] };
 }
 
 export interface ByosPlanData {

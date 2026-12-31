@@ -1,3 +1,5 @@
+import type { PlanSurvey } from '../services/planSurvey';
+
 /**
  * 플랜과 일정.
  * Firestore 문서 `plans/{uid}/plans/{planId}` 하나가 플랜 하나이고, 그 안의 entries 배열이 일정들,
@@ -673,6 +675,8 @@ export interface PlanByosShare {
 /** 플랜 기본정보(플랜 맨 위에 보인다): 이동 방법 · 일행 · 숙소 같은 조건을 적은 글. 공유 사본에는 넣지 않는다 */
 export interface PlanBasics {
   text: string;
+  /** 여행 문진표에서 고른 조건 */
+  survey?: PlanSurvey;
 }
 
 export interface Plan {

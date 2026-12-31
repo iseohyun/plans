@@ -1,0 +1,21 @@
+/* 여행 문진표 서랍 */
+.title { margin: 0; font-size: 1.05rem; }
+.body { display: grid; gap: 16px; padding-top: 10px; }
+.part { min-width: 0; margin: 0; padding: 0; border: 0; }
+.part legend { padding: 0; margin-bottom: 6px; font-size: 0.95rem; font-weight: 700; }
+.hint { margin: 0 0 8px; font-size: 0.875rem; color: var(--muted); }
+.who { display: flex; flex-wrap: wrap; gap: 8px; }
+.who button {
+  min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: transparent; color: var(--fg); font: inherit; font-size: 0.9rem; cursor: pointer;
+}
+.who button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700; }
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; }
+.items label { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 0.9rem; line-height: 1.35; cursor: pointer; }
+.items input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+/* 목록이 길어도 저장이 늘 보이게. 서랍의 아래 여백까지 덮어 뒤의 글이 비치지 않게 */
+.btns {
+  --pad: calc(16px + env(safe-area-inset-bottom));
+  position: sticky; bottom: calc(-1 * var(--pad)); z-index: 1; display: flex; gap: 8px; margin: 12px 0 calc(-1 * var(--pad));
+  padding: 10px 0 var(--pad); border-top: 1px solid var(--line); background: var(--bg);
+}
