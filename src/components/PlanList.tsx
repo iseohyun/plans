@@ -3,6 +3,7 @@ import { regionLabel } from '../constants/regions';
 import type { Plan } from '../types/plan';
 import { Icon } from './Icon';
 import { dayLabel } from './planFocus';
+import { SampleButton } from './SampleButton';
 import page from './Page.module.css';
 import styles from './PlanList.module.css';
 
@@ -34,9 +35,12 @@ export function PlanList({ plans, sel, openId, onToggle, onOpen }: Props) {
 
   if (groups.length === 0) {
     return (
-      <p className={page.muted}>
-        {plans.length === 0 ? '아직 플랜이 없습니다. 위쪽의 + 를 눌러 새 플랜을 만드세요.' : '이 보기에 해당하는 일정이 없습니다.'}
-      </p>
+      <>
+        <p className={page.muted}>
+          {plans.length === 0 ? '아직 플랜이 없습니다. 위쪽의 + 를 눌러 새 플랜을 만드세요.' : '이 보기에 해당하는 일정이 없습니다.'}
+        </p>
+        {plans.length === 0 && <SampleButton />}
+      </>
     );
   }
 
@@ -56,7 +60,7 @@ export function PlanList({ plans, sel, openId, onToggle, onOpen }: Props) {
                 aria-controls={`plan-${plan.id}`}
               >
                 <svg className={`ico ${styles.chev}`} aria-hidden="true"><use href="/icons.svg#i-chev" /></svg>
-                <span className={styles.planTitle}>{plan.title}</span>
+                <span className={styles.planTitle} translate="no">{plan.title}</span>
                 {plan.importedFrom && (
                   <span
                     style={{

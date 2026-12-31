@@ -5,6 +5,7 @@ import { connectGoogleDrive, getDriveAccessToken, type User } from '../services/
 import type { Plan } from '../types/plan';
 import { createPlanFromData, describeError } from '../services/planStore';
 import { ShByos, exportPlanAsByosFile, hydrateByosPlan, planToByos } from '../services/byosPlan';
+import { LANGS, currentLang, setLang } from '../i18n';
 import { syncWithGoogleDrive } from '../services/byosStorage';
 import { countFirestorePlans, migrateFirestoreToByos } from '../services/firestoreMigrate';
 import { useByosSyncState } from '../services/hooks';
@@ -166,6 +167,12 @@ export function SettingsPage({
           <h2 className={styles.groupTitle}>기본세팅</h2>
         </summary>
         <div className={styles.groupBody}>
+          <div className={styles.item}>
+            <span className={styles.itemLabel}>언어 · Language</span>
+            <div className={styles.itemControls} translate="no">
+              <Seg label="Language" value={currentLang()} onChange={setLang} options={LANGS} />
+            </div>
+          </div>
           <div className={styles.item}>
             <span className={styles.itemLabel}>테마</span>
             <div className={styles.itemControls}>

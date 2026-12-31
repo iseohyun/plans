@@ -77,7 +77,7 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
           )}
         </form>
       ) : (
-        text && <p className={styles.text}>{text}</p>
+        text && <p className={styles.text} translate="no">{text}</p>
       )}
       {travel && <p className={styles.note}>{NOTE[travel]}</p>}
       {/* 문진표: 고른 것만 종류마다 한 줄로 */}

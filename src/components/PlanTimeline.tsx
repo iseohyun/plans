@@ -1,3 +1,4 @@
+import { TitleText } from './TitleText';
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -629,7 +630,7 @@ export function PlanTimeline({
                 title={[entryTitle(alt), way && `현재 위치에서 ${way.long}`, alt.memo].filter(Boolean).join(' · ')} aria-label={`${r.e.name}의 후보 ${label}: ${entryTitle(alt)}${way ? `, 현재 위치에서 ${way.long}` : ''}`}>
                 <span className={styles.altTop}>
                   <span className={styles.altLabel}>{label}</span>
-                  <span className={styles.altName}>{entryTitle(alt)}</span>
+                  <span className={styles.altName}><TitleText text={entryTitle(alt)} /></span>
                   {dist && <span className={styles.altDist}>{dist}</span>}
                 </span>
                 {(rated.length > 0 || park) && (
@@ -838,11 +839,11 @@ export function PlanTimeline({
               ) : note2 || parkHere ? (
                 // 이름 아래 흐린 줄: 주차 배지와 메모 첫 줄(전체는 마우스를 올리면). 숙소도 같고, 메모가 없으면 줄을 두지 않는다
                 <span className={`${styles.title} ${styles.withMemo}`}>
-                  <span className={styles.trRoute}>{st ? st.name : entryTitle(e)}</span>
-                  <span className={styles.memoLine}>{parkHere && <span className={styles.parkBadge} title={parking?.note ?? '이곳에 주차할 수 있습니다'}>주차공간 있음</span>}{note2}</span>
+                  <span className={styles.trRoute}><TitleText text={st ? st.name : entryTitle(e)} /></span>
+                  <span className={styles.memoLine}>{parkHere && <span className={styles.parkBadge} title={parking?.note ?? '이곳에 주차할 수 있습니다'}>주차공간 있음</span>}{note2 && <span translate="no">{note2}</span>}</span>
                 </span>
               ) : (
-                <span className={styles.title}>{st ? st.name : entryTitle(e)}</span>
+                <span className={styles.title}><TitleText text={st ? st.name : entryTitle(e)} /></span>
               )}
               {!hasPoint(e) && !e.transport && !st && <span className={styles.noPoint}>위치 없음</span>}
               {/* 다른 곳에서 가져온 일정: 원본도 바뀌고 내가 고친 것 · 원본에서 빠진 것(출처 줄의 「고르기」에서 정한다) */}

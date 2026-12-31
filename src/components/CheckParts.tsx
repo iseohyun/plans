@@ -78,7 +78,7 @@ export function PlanCheckBar({ plan, car, onOpen }: { plan: Pick<Plan, 'entries'
           <li key={entry.id}>
             <button type="button" onClick={() => onOpen(entry.id)}>
               <span className={styles.when}>{Number(entry.date.slice(5, 7))}/{Number(entry.date.slice(8))} {entry.time}</span>
-              <b>{entry.name}</b>
+              <b translate="no">{entry.name}</b>
             </button>
             <CheckRows items={items.filter((i) => i.level !== 'ok')} />
           </li>

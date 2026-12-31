@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { signInWithGoogle, signOutUser, type User } from '../services/firebase';
+import { SampleButton } from './SampleButton';
 import page from './Page.module.css';
 
 /**
@@ -50,6 +51,7 @@ export function LoginPage({ user, onDone }: { user: User | null; onDone: () => v
             <button className={page.btnPrimary} onClick={login} disabled={busy}>Google 계정으로 로그인</button>
           </div>
           {error && <p className={page.error}>{error}</p>}
+          <SampleButton />
           <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '14px 0' }} />
           <div className={page.row}>
             <a className={page.btn} href="mailto:iseohyun@naver.com?subject=%5BPlans%5D%20%EB%AC%B8%EC%9D%98">메일 문의</a>

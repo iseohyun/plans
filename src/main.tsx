@@ -10,12 +10,13 @@ import './styles/app-tokens.css';
 import './styles/base.css';
 import App from './App';
 import { AppLoginPage } from './components/AppLoginPage';
+import { startLang } from './i18n';
 import { appLoginNonce } from './services/appLogin';
 
 const loginNonce = appLoginNonce();
 
-createRoot(document.getElementById('root')!).render(
+void startLang().then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {loginNonce ? <AppLoginPage nonce={loginNonce} /> : <App />}
   </StrictMode>,
-);
+));
