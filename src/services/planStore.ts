@@ -1,4 +1,5 @@
 import type { Feed } from './feed';
+import { addFollowUp } from './planCandidates';
 import { hashOf, stableJson, type MappedFeed } from './feedMap';
 import {
   CHOICE_LABEL,
@@ -442,6 +443,18 @@ export function changeMove(uid: string, planId: string, entryId: string, field: 
   );
   moveQueue = run.catch(() => undefined);
   return run;
+}
+
+/** 후보 하나를 그 일정 바로 뒤의 새 일정으로. 남은 후보는 새 일정으로 옮긴다. 새 일정을 돌려준다 */
+export async function insertFollowUp(uid: string, planId: string, entryId: string, altId: string): Promise<PlanEntry> {
+  const id = newId();
+  let added: PlanEntry | undefined;
+  await mutateEntries(uid, planId, (entries) => {
+    const next = addFollowUp(entries, entryId, altId, id);
+    added = next.find((e) => e.id === id);
+    return next;
+  });
+  return added!;
 }
 
 export function removeEntry(uid: string, planId: string, entryId: string) {

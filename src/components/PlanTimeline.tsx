@@ -1,12 +1,15 @@
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { TRANSPORT_LABEL, entryPhoneOf, hasPoint, parkingOf, planAltLabel, transportRoute, transportVehicle, type Move, type MoveOption, type PlanEntry, type Stay } from '../types/plan';
+import { TRANSPORT_LABEL, entryPhoneOf, hasPoint, parkingOf, planAltLabel, transportRoute, transportVehicle, type Move, type MoveOption, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
 import { entryMisuse } from '../services/entryRules';
 import { memoLine } from '../services/entryTitle';
 import { categoryIcon, findCategory } from '../services/categories';
 import { areaGroups, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
+import { AVERAGE, ratingsOf } from '../services/ratings';
+import { parkingLine } from '../services/planCandidates';
+import { RatingBar } from './Ratings';
 import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
 import type { ActualTrack, ActualVisit } from '../types/plan';
 import { distanceKm } from '../services/nearStation';
@@ -24,6 +27,9 @@ const DATE_H = 34;
 const ENTRY_H = 40;
 /** 일정의 후보(Plan B ~) 한 줄 */
 const ALT_H = 28;
+/** 평점이나 주차를 적어 둔 후보는 둘째 줄이 있다 */
+const ALT_H2 = 48;
+const altHeight = (a: PlanAlternative) => (ratingsOf(a).length || parkingLine(a) ? ALT_H2 : ALT_H);
 /** 일정 사이 이동 요약 줄(「21분 3호선」) */
 const MOVE_H = 22;
 /** 정거장 · 비용을 아는 이동은 이름 아래 둘째 줄에 적는다(폰에서 이름이 잘리지 않게) */
@@ -110,7 +116,7 @@ interface Props {
   /** … → 상세설정 아이콘 클릭 시 일정 확장 상세(JSON) 서랍 열기 */
   onOpenDetails?: (e: PlanEntry) => void;
   /** Plan B 배지 또는 … → B 아이콘 클릭 시 시나리오(Plan B/C/D) 서랍 열기 */
-  onOpenScenarios?: (e: PlanEntry) => void;
+  onOpenScenarios?: (e: PlanEntry, altIndex?: number) => void;
   /** 현재 위치에서 후보까지의 안내(열쇠: reachKey). 펼친 후보 줄 오른쪽에 적는다 */
   reach?: Map<string, Reach>;
 }
@@ -341,9 +347,9 @@ export function PlanTimeline({
     rows.push({ type: 'entry', e, top, lane: laneIdx[i], idx: i });
     top += ENTRY_H;
     if (showPlanB && onOpenScenarios) {
-      e.alternatives?.forEach((_, idx) => {
+      e.alternatives?.forEach((alt, idx) => {
         rows.push({ type: 'alt', e, top, idx });
-        top += ALT_H;
+        top += altHeight(alt);
       });
     }
     if (actual && decideId === e.id && needsCheck(e, actual.byEntry.get(e.id))) {
@@ -588,13 +594,23 @@ export function PlanTimeline({
           const label = planAltLabel(r.idx, alt.label);
           const way = typeof alt.lat === 'number' && typeof alt.lng === 'number' ? reach?.get(reachKey({ lat: alt.lat, lng: alt.lng })) : undefined;
           const dist = way?.short;
+          const rated = ratingsOf(alt);
+          const park = parkingLine(alt);
           return (
-            <div key={`alt${r.e.id}:${alt.id}`} className={`${styles.row} ${styles.altRow} ${dimPast && r.e.date < today ? styles.past : ''}`} style={{ top: r.top, height: ALT_H, paddingLeft: gutter }}>
-              <button type="button" className={styles.altBtn} onClick={() => onOpenScenarios?.(r.e)}
+            <div key={`alt${r.e.id}:${alt.id}`} className={`${styles.row} ${styles.altRow} ${dimPast && r.e.date < today ? styles.past : ''}`} style={{ top: r.top, height: altHeight(alt), paddingLeft: gutter }}>
+              <button type="button" className={styles.altBtn} onClick={() => onOpenScenarios?.(r.e, r.idx)}
                 title={[entryTitle(alt), way && `현재 위치에서 ${way.long}`, alt.memo].filter(Boolean).join(' · ')} aria-label={`${r.e.name}의 후보 ${label}: ${entryTitle(alt)}${way ? `, 현재 위치에서 ${way.long}` : ''}`}>
-                <span className={styles.altLabel}>{label}</span>
-                <span className={styles.altName}>{entryTitle(alt)}</span>
-                {dist && <span className={styles.altDist}>{dist}</span>}
+                <span className={styles.altTop}>
+                  <span className={styles.altLabel}>{label}</span>
+                  <span className={styles.altName}>{entryTitle(alt)}</span>
+                  {dist && <span className={styles.altDist}>{dist}</span>}
+                </span>
+                {(rated.length > 0 || park) && (
+                  <span className={styles.altFacts}>
+                    {rated.length > 0 && <RatingBar list={rated} site={AVERAGE} />}
+                    {park && <span className={styles.altPark}>{park.ok ? '주차 가능' : park.text.replace('주변 ', '')}</span>}
+                  </span>
+                )}
               </button>
             </div>
           );

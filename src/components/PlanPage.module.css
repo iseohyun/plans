@@ -9,7 +9,7 @@
 .planGridSplit { display: grid; gap: 16px; align-items: start; }
 .mapSlot { position: relative; min-width: 0; scroll-margin-top: 56px; }
 /* 휴대폰에서 후보를 견주는 동안: 지도와 아래 평점 막대가 한 화면에 들어오게 지도를 낮춘다 */
-@media (max-width: 600px) { .mapSlotReview { --map-h: max(280px, calc(100dvh - 470px)); } }
+@media (max-width: 600px) { .mapSlotReview { --map-h: max(310px, calc(100dvh - 500px)); } }
 .planGridSplit .mapSlot { position: sticky; top: 8px; }
 .cornerHandle {
   position: absolute; bottom: 0; width: 20px; height: 20px; z-index: 35; touch-action: none;
@@ -167,8 +167,12 @@
 .scenarioBarLabel { font-weight: 700; color: var(--accent); }
 /* 후보마다 한 줄: 기호 · 이름 · 평점 막대. 네 줄쯤 보이고 나머지는 굴린다 */
 .scenarioRows { display: grid; gap: 2px; max-height: 172px; overflow-y: auto; }
+.scenarioItem { display: flex; align-items: center; gap: 2px; min-width: 0; border-radius: var(--r-md); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.scenarioItem[data-held] { background: var(--surface); box-shadow: 0 4px 16px var(--scrim); }
+.scenarioItem[data-drop="before"] { box-shadow: 0 -2px 0 var(--accent); }
+.scenarioItem[data-drop="after"] { box-shadow: 0 2px 0 var(--accent); }
 .scenarioRow {
-  display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 8px; min-height: 40px; padding: 0 8px;
+  flex: 1; min-width: 0; display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 8px; min-height: 40px; padding: 0 8px;
   border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
 }
 .scenarioRow:hover { background: var(--active); }

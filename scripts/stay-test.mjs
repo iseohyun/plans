@@ -167,7 +167,7 @@ const asEntry = (x) => m.byosToPlan(m.planToByos({ id: 'p', title: 't', stays: [
 eq(blocks('common').length, 3, '공통 예시 읽기');
 const homeStay = m.byosToPlan({ ...m.planToByos({ id: 'p', title: 't', entries: [], stays: [] }).doc, data: { entries: [], stays: [blocks('common')[1]] } }).stays[0];
 eq([homeStay.memo, m.checkInAt(homeStay), m.isHomeName(homeStay.name)], ['밤샘 일정 전 낮잠, 핫팩 챙기기', '17:00', true], '집 예시가 그대로 읽힘');
-eq(['domestic', 'japan'].map((id) => blocks(id)[0].details.rating.split(' · ').map((x) => x.split(' ')[0])), [['네이버', '카카오', '구글'], ['구글', '야후']], '나라마다 평점 사이트');
+eq(['domestic', 'japan'].map((id) => blocks(id)[0].details.rating.split(' · ').map((x) => x.split(' ')[0])), [['카카오', '구글'], ['구글', '야후']], '나라마다 평점 사이트');
 eq(m.parkingOf(asEntry(blocks('domestic')[1]).details.parking), blocks('domestic')[1].details.parking, '국내편 주차장 예시가 그대로 읽힘');
 eq(asEntry(blocks('japan')[1]).move.others[0].info.fare.manual, 1310, '일본편 이동 후보 예시가 그대로 읽힘');
 eq(['라쿠텐', '자란넷', '부킹닷컴'].every((s) => text.japan.includes(s)), true, '일본 숙소 사이트 셋');

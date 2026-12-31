@@ -35,6 +35,17 @@ export function parseRatings(text: unknown): Rating[] {
 
 export const ratingsOf = (p: { details?: Record<string, unknown> }) => parseRatings(p.details?.rating ?? p.details?.['평점']);
 
+/** AI의 평점 수집이 거부된 사이트 */
+export const REFUSED = '네이버';
+/** 수집이 거부된 날(가장 최근). `details.ratingRefused`: 「네이버 2026-12-31」 */
+export function refusedOn(places: { details?: Record<string, unknown> }[]): string | undefined {
+  const days = places.map((p) => {
+    const v = p.details?.ratingRefused;
+    return typeof v === 'string' ? (/네이버\D*(\d{4}-\d{2}-\d{2})/.exec(v)?.[1] ?? '') : '';
+  });
+  return days.sort().pop() || undefined;
+}
+
 /** 후보들에 하나라도 적힌 플랫폼(네이버 · 카카오 · 구글 · 야후, 나머지는 나온 차례) */
 export function ratingSites(lists: Rating[][]): string[] {
   const all = [...new Set(lists.flatMap((l) => l.map((r) => r.site)))];

@@ -5,6 +5,8 @@ import { inSouthKorea } from '../services/geo';
 import { searchPlace } from '../services/geocode';
 import { openInMap } from '../services/mapApp';
 import { distanceKm } from '../services/nearStation';
+import type { MapApp } from '../services/settings';
+import { MAP_APP_TEXT } from './Ratings';
 import { lotLetter, nearParking, walkMinOf } from '../services/parking';
 import { loadKrParking } from '../services/transit';
 import { createBaseMap, disposeMap, textTooltip, watchSize } from './leafletBase';
@@ -21,6 +23,8 @@ export interface PlaceTarget {
   address?: string;
   overseas?: boolean;
   parking?: ParkingInfo;
+  /** 지도 앱 단추를 눌러 왔으면 그 앱: 주차장을 먼저 보이고, 고른 곳을 이 앱으로 연다 */
+  app?: MapApp;
 }
 
 type Point = { lat: number; lng: number };
@@ -130,7 +134,8 @@ export function PlaceSheet({ target, autoParking, onClose }: { target: PlaceTarg
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lat, lng, lots, parking, picked]);
 
-  const open = (x: { name: string; lat?: number; lng?: number; address?: string }) => openInMap({ name: x.name, lat: x.lat, lng: x.lng, address: x.address, overseas: target.overseas });
+  const open = (x: { name: string; lat?: number; lng?: number; address?: string }) => openInMap({ name: x.name, lat: x.lat, lng: x.lng, address: x.address, overseas: target.overseas }, target.app);
+  const appText = target.app && MAP_APP_TEXT[target.app];
   const titleId = `place-${target.id}`;
   const facts = (l: ParkingLot) => {
     const p = pointOf(l);
@@ -147,11 +152,12 @@ export function PlaceSheet({ target, autoParking, onClose }: { target: PlaceTarg
       head={
         <div className={styles.head}>
           <h3 id={titleId} className={styles.title}>{target.name}</h3>
-          <button type="button" className={`${page.btn} ${styles.appBtn}`} onClick={() => open(point ? { ...target, ...point } : target)}>지도 앱</button>
+          <button type="button" className={`${page.btn} ${styles.appBtn}`} onClick={() => open(point ? { ...target, ...point } : target)}>{appText ? '목적지로 열기' : '지도 앱'}</button>
           <button type="button" className="cg-icon-btn" title="닫기" aria-label="지도 서랍 닫기" onClick={onClose}><Icon name="x" /></button>
         </div>
       }
     >
+      {appText && <p className={styles.appGuide}>차를 댈 곳을 고르면 {appText} 지도로 엽니다.</p>}
       {point ? (
         // 지도를 끄는 손짓이 서랍을 움직이지 않게
         <div className={styles.map} ref={mapEl} onPointerDown={(e) => e.stopPropagation()} aria-label={`${target.name} 지도`} />
@@ -175,7 +181,9 @@ export function PlaceSheet({ target, autoParking, onClose }: { target: PlaceTarg
                       {l.memo && <span className={styles.lotFacts}>{l.memo}</span>}
                     </span>
                   </button>
-                  <button type="button" className="cg-icon-btn" title="지도 앱으로 열기" aria-label={`${l.name} 지도 앱으로 열기`} onClick={() => open(l)}><Icon name="pin" /></button>
+                  {appText
+                    ? <button type="button" className={`${page.btn} ${styles.appBtn}`} aria-label={`${l.name} ${appText} 지도로 열기`} onClick={() => open(l)}>{appText}</button>
+                    : <button type="button" className="cg-icon-btn" title="지도 앱으로 열기" aria-label={`${l.name} 지도 앱으로 열기`} onClick={() => open(l)}><Icon name="pin" /></button>}
                 </li>
               ))}
             </ol>

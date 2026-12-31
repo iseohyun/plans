@@ -3,6 +3,13 @@ import { MAP_ROAD_LEVELS, usePatchSettings, useSettings } from '../services/sett
 import { isLegendShown } from './SettingsParts';
 import { LockButton } from './MapLockParts';
 
+/** 후보(Plan B)를 지도에서 견주는 동안의 단추 */
+export interface MapReview {
+  /** 이름표에 짧은 설명을 덧붙였는지 */
+  notes: boolean;
+  onToggleNotes: () => void;
+}
+
 interface Props {
   locked: boolean;
   onToggleLock: () => void;
@@ -11,6 +18,8 @@ interface Props {
   onToggleFullscreen?: () => void;
   /** 초기화: 이동 · 확대 · 재생을 처음으로 되돌림 */
   onReset: (e: MouseEvent<HTMLButtonElement>) => void;
+  /** 후보를 견주는 중이면: 초기화 자리가 「전체 일정으로 돌아오기」가 되고 「?」가 생긴다 */
+  review?: MapReview;
   /** 내 위치 표시 · 이동 토글 (초기화 바로 아래 배치, 표준 map-remote-my-location) */
   located?: boolean;
   locating?: boolean;
@@ -36,6 +45,7 @@ export function MapRemote({
   fullscreen,
   onToggleFullscreen,
   onReset,
+  review,
   located = false,
   locating = false,
   onToggleLocate,
@@ -94,12 +104,24 @@ export function MapRemote({
         <button
           type="button"
           className="cg-map-ctl"
-          title="초기화"
-          aria-label="지도 초기화"
+          title={review ? '전체 일정으로 돌아오기' : '초기화'}
+          aria-label={review ? '전체 일정으로 돌아오기' : '지도 초기화'}
           onClick={onReset}
         >
-          <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-reset" /></svg>
+          <svg className="ico" aria-hidden="true"><use href={`/icons.svg#${review ? 'i-undo' : 'i-reset'}`} /></svg>
         </button>
+        {review && (
+          <button
+            type="button"
+            className={`cg-map-ctl ${review.notes ? 'is-on' : ''}`}
+            onClick={review.onToggleNotes}
+            aria-pressed={review.notes}
+            title={review.notes ? '후보 설명 숨기기' : '후보 설명 보기'}
+            aria-label={review.notes ? '후보 설명 숨기기' : '후보 설명 보기'}
+          >
+            <b aria-hidden="true" style={{ fontSize: '1.1rem', lineHeight: 1 }}>?</b>
+          </button>
+        )}
         {onToggleLocate && (
           <button
             type="button"

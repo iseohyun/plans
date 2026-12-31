@@ -6,7 +6,7 @@ import { LINE_PAD, PathIndex, placeAtPoint, placeBeside, textWidth } from './pat
 import { dayFramePoints } from './playFrame';
 import { asksToMove, useMapLock, type LockedGesture } from './mapLock';
 import { LockToast, refocusRemote } from './MapLockParts';
-import { MapRemote } from './MapRemote';
+import { MapRemote, type MapReview } from './MapRemote';
 import { useMyLocation } from './useMyLocation';
 import {
   buildFocusedStepParts,
@@ -222,6 +222,8 @@ interface Props {
   candidates?: CandidatePin[];
   /** 지도에서 후보를 눌렀을 때 */
   onCandidate?: (altIndex: number) => void;
+  /** 후보를 견주는 동안 리모컨에 더하는 단추 */
+  review?: MapReview;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
   /** 지하철 노선을 그릴 나라(꺼져 있으면 없음) */
@@ -424,6 +426,7 @@ export function RegionMap({
   highlightPin,
   candidates,
   onCandidate,
+  review,
   focusedMove,
   subwayCountries,
   onOpenFocusedMoveDetail,
@@ -598,6 +601,12 @@ export function RegionMap({
     if (focusBounds.seq === focusSeqRef.current) return;
     focusSeqRef.current = focusBounds.seq;
     const mapped = focusBounds.pts.map((p) => shapes.pt([p.lng, p.lat]));
+    if (candidates && mapped.length >= 2) {
+      // 오른쪽 지도 단추에 후보와 이름표가 가리지 않게 그만큼 비운다(설명을 켰으면 더)
+      const [x0, x1] = [Math.min(...mapped.map((p) => p[0])), Math.max(...mapped.map((p) => p[0]))];
+      const tall = Math.max(...mapped.map((p) => p[1])) - Math.min(...mapped.map((p) => p[1]));
+      mapped.push([x1 + Math.max(x1 - x0, tall * 0.6) * (candidates.some((c) => c.note) ? 0.85 : 0.3), mapped[0][1]]);
+    }
     const nextView = mapped.length >= 2
       ? fitPoints(mapped, zoomCapRef.current)
       : (() => {
@@ -1405,7 +1414,8 @@ export function RegionMap({
   /** 고르지 않은 후보와, 고른 후보(그 일정의 점 자리) */
   const others = candidates?.filter((c) => !c.active) ?? [];
   const activeCand = candidates?.find((c) => c.active);
-  const labelLines = spots.map(({ stops }) => activeCand && stops.some((r) => r.id === activeCand.id) ? [`${activeCand.badge} ${activeCand.name}`] :  stops.filter((r) => !dim || r.on).map((r) => (stops.length > 1 ? `${r.n} ${r.label}` : r.label)));
+  const candLines = (c: CandidatePin) => [`${c.badge} ${c.name}`, ...(c.note ? [c.note] : [])];
+  const labelLines = spots.map(({ stops }) => activeCand && stops.some((r) => r.id === activeCand.id) ? candLines(activeCand) :  stops.filter((r) => !dim || r.on).map((r) => (stops.length > 1 ? `${r.n} ${r.label}` : r.label)));
   /** 단추로 켠 지하철 노선이 보이는지 · 이동을 재생하며 까는 노선도가 보이는지 */
   const regionSubway = liveOverlay?.enhanced === 'subway' ? subwayRegionMap : null;
   const subwayOn = !!shapes && subwayTracks.length > 0 && !regionSubway && shapes.scale * ppu >= SUBWAY_MIN_PX_PER_DEG;
@@ -1425,7 +1435,7 @@ export function RegionMap({
   const layoutKey = [
     lz.toFixed(4), mapFontScale.toFixed(2), stopKey, labelLines.map((l) => l.join('/')).join('|'), routeLines ? 1 : 0, cur,
     route?.map((r) => `${r.via?.length ?? 0},${r.road?.length ?? 0}`).join(';') ?? '', actualPaths?.map((p) => p.length).join(',') ?? '',
-    frameView.x, frameView.y, frameView.w, dayOnly ? onlyDay : '', subwayTracks.length, candidates?.map((c) => `${c.altIndex}${c.active ? '*' : ''}${c.name}@${c.lat},${c.lng}`).join(';') ?? '',
+    frameView.x, frameView.y, frameView.w, dayOnly ? onlyDay : '', subwayTracks.length, candidates?.map((c) => `${c.altIndex}${c.active ? '*' : ''}${c.name}/${c.note ?? ''}@${c.lat},${c.lng}`).join(';') ?? '',
   ].join('#');
   const placed = useMemo(() => {
     if (!shapes) return [];
@@ -1469,7 +1479,7 @@ export function RegionMap({
       })),
       ...others.map((c) => {
         const [x, y] = shapes.pt([c.lng, c.lat]);
-        return { x: x * lz, y: y * lz, lines: [`${c.badge} ${c.name}`] };
+        return { x: x * lz, y: y * lz, lines: candLines(c) };
       })],
       segs,
       keep,
@@ -1640,6 +1650,7 @@ export function RegionMap({
           onResetExtra?.();
           refocusRemote(e);
         }}
+        review={review}
         located={myLoc.located}
         locating={myLoc.locating}
         onToggleLocate={myLoc.toggle}
@@ -2363,11 +2374,15 @@ export function RegionMap({
                 {co && !c.active && (
                   <>
                     <path className="cg-map-leader" d={`M${(co.p0[0] - x * lz).toFixed(1)},${(co.p0[1] - y * lz).toFixed(1)}L${(co.ax - x * lz).toFixed(1)},${(co.ay - y * lz).toFixed(1)}h${(co.side * co.w).toFixed(1)}`} />
-                    <text className="cg-map-stop-label" x={co.ax - x * lz + co.side * 3} y={co.ay - y * lz - 5} textAnchor={co.side > 0 ? 'start' : 'end'} style={{ fontSize: 11.5 * mapFontScale, strokeWidth: 3 }}>{`${c.badge} ${c.name}`}</text>
+                    <text className="cg-map-stop-label" x={co.ax - x * lz + co.side * 3} y={co.ay - y * lz - 5 - (candLines(c).length - 1) * linePx} textAnchor={co.side > 0 ? 'start' : 'end'} style={{ fontSize: 11.5 * mapFontScale, strokeWidth: 3 }}>
+                      {candLines(c).map((t, i) => <tspan key={i} x={co.ax - x * lz + co.side * 3} dy={i ? linePx : 0} fontWeight={i ? 400 : undefined}>{t}</tspan>)}
+                    </text>
                   </>
                 )}
                 {!co && c.active && (
-                  <text className="cg-map-stop-label" y={18 + 13 * mapFontScale} textAnchor="middle" style={{ fontSize: 12.5 * mapFontScale, strokeWidth: 3 }}>{c.name}</text>
+                  <text className="cg-map-stop-label" y={18 + 13 * mapFontScale} textAnchor="middle" style={{ fontSize: 12.5 * mapFontScale, strokeWidth: 3 }}>
+                    {[c.name, ...(c.note ? [c.note] : [])].map((t, i) => <tspan key={i} x={0} dy={i ? linePx : 0} fontWeight={i ? 400 : undefined}>{t}</tspan>)}
+                  </text>
                 )}
               </g>
             ))}

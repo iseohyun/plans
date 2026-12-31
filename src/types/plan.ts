@@ -143,8 +143,12 @@ export interface EntryDetails {
   hours?: string;
   closedDays?: string;
   phone?: string;
+  /** 한 줄 소개(20자 안팎). 지도의 후보 이름표에 덧붙인다 */
+  summary?: string;
   /** 평점(AI가 모은 글). 예: 「네이버 4.5 (1,204) · 구글 4.3 (320)」 */
   rating?: string;
+  /** 평점 수집을 거부당한 사이트와 날짜. 예: 「네이버 2026-12-31」 */
+  ratingRefused?: string;
   /** ParkingInfo. 읽을 때는 parkingOf()로 */
   parking?: unknown;
   [key: string]: unknown;

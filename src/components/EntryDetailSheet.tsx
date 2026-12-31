@@ -1,3 +1,4 @@
+import { REFUSED, refusedOn } from '../services/ratings';
 import { useState, type FormEvent } from 'react';
 import type { Reach } from '../services/reach';
 import { BottomSheet } from './BottomSheet';
@@ -62,7 +63,7 @@ const KNOWN_KEYS = new Set([
   'hours', '운영시간',
   'closedDays', '휴무일',
   'phone', '전화번호', 'tel',
-  'rating', '평점',
+  'rating', '평점', 'ratingRefused',
 ]);
 
 function strOf(d: EntryDetails | undefined, ...keys: string[]): string {
@@ -145,6 +146,7 @@ export function EntryDetailSheet({
   const phone = entryPhoneOf(details) || '';
   const parking = parkingOf(details?.parking);
   const rating = strOf(details, 'rating', '평점');
+  const refused = refusedOn([{ details }]);
 
   const [editing, setEditing] = useState(initialEdit && !readOnly);
   const [busy, setBusy] = useState(false);
@@ -189,6 +191,7 @@ export function EntryDetailSheet({
     ...(hours ? [{ label: '운영시간', value: hours }] : []),
     ...(closedDays ? [{ label: '휴무일', value: closedDays }] : []),
     ...(rating ? [{ label: '평점', value: rating }] : []),
+    ...(refused && !rating.includes(REFUSED) ? [{ label: `${REFUSED} 평점`, value: `AI 수집이 거부됨 (${refused})` }] : []),
     ...(parking?.onsite ? [{ label: '주차', value: ['주차공간 있음', parking.note].filter(Boolean).join(' · ') }] : []),
   ];
 

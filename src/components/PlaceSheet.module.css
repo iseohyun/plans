@@ -2,6 +2,7 @@
 .head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .title { flex: 1; min-width: 0; margin: 0; font-size: 1.05rem; line-height: 1.35; overflow-wrap: anywhere; }
 .appBtn { flex: none; white-space: nowrap; }
+.appGuide { margin: 0 0 8px; font-size: 0.875rem; color: var(--muted); }
 .map { height: min(38dvh, 300px); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; isolation: isolate; }
 .parking { display: grid; gap: 8px; margin-top: 12px; justify-items: start; }
 .parking p { margin: 0; }

@@ -26,6 +26,7 @@
   position: absolute; width: max-content; padding: 1px 5px; border-radius: var(--r-sm); background: var(--surface); color: var(--fg); border: 1px solid var(--accent);
   font-family: var(--font-body); font-weight: 600; font-size: calc(12px * var(--map-font-scale, 1)); line-height: 1.3; white-space: nowrap;
 }
+.candidate small { display: block; font-size: 1em; font-weight: 400; }
 .candidateOn span { background: var(--accent); color: var(--surface); font-weight: 700; }
 
 /* 지금 고르는 위치(끌어서 옮김) */

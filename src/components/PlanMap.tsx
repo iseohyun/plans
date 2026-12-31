@@ -3,7 +3,7 @@ import L from 'leaflet';
 import { awayFromFit, createBaseMap, disposeMap, textTooltip, watchLockedGestures, watchSize } from './leafletBase';
 import { useMapLock, type LockedGesture } from './mapLock';
 import { LockToast, refocusRemote } from './MapLockParts';
-import { MapRemote } from './MapRemote';
+import { MapRemote, type MapReview } from './MapRemote';
 import { useMyLocation } from './useMyLocation';
 import {
   buildFocusedStepParts,
@@ -83,6 +83,8 @@ interface Props {
   candidates?: CandidatePin[];
   /** 지도에서 후보를 눌렀을 때 */
   onCandidate?: (altIndex: number) => void;
+  /** 후보를 견주는 동안 리모컨에 더하는 단추 */
+  review?: MapReview;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
   /** 지하철 노선을 그릴 나라(꺼져 있으면 없음) */
@@ -162,6 +164,7 @@ export function PlanMap({
   highlightPin,
   candidates,
   onCandidate,
+  review,
   focusedMove,
   subwayCountries,
   onOpenFocusedMoveDetail,
@@ -1028,9 +1031,9 @@ export function PlanMap({
         return px.slice(1).map((q, i): Seg => [px[i].x, px[i].y, q.x, q.y]);
       });
       const fs = 12.5 * mapFontScale;
-      const texts = candidates.map((c) => `${c.badge} ${c.name}`);
+      const texts = candidates.map((c) => [`${c.badge} ${c.name}`, ...(c.note ? [c.note] : [])]);
       const spots = placeCallouts(
-        candidates.map((c, i) => ({ x: pts[i].x, y: pts[i].y, lines: [texts[i]], first: c.active })),
+        candidates.map((c, i) => ({ x: pts[i].x, y: pts[i].y, lines: texts[i], first: c.active })),
         segs.filter(([x1, y1, x2, y2]) => Math.max(x1, x2) > 0 && Math.max(y1, y2) > 0 && Math.min(x1, x2) < w && Math.min(y1, y2) < h),
         { x0: 4, y0: 4, x1: w - 56, y1: h - 4 },
         (t) => textWidth(t, fs) * 1.08,
@@ -1043,7 +1046,12 @@ export function PlanMap({
         const at = spots[i];
         if (at || c.active) {
           const name = document.createElement('span');
-          name.textContent = texts[i];
+          name.textContent = texts[i][0];
+          if (texts[i][1]) {
+            const note = document.createElement('small');
+            note.textContent = texts[i][1];
+            name.append(note);
+          }
           if (at) {
             const [dx, dy] = [at.ax - pts[i].x, at.ay - pts[i].y];
             const lead = document.createElement('i');
@@ -1109,7 +1117,8 @@ export function PlanMap({
     if (pts.length === 1) {
       map.flyTo(pts[0], Math.max(map.getZoom(), 14), { duration: 0.6 });
     } else {
-      map.flyToBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15, duration: 0.6 });
+      // 후보를 견줄 때는 오른쪽 지도 단추 자리를 더 비운다
+      map.flyToBounds(L.latLngBounds(pts), { paddingTopLeft: [48, 48], paddingBottomRight: [candidates?.some((c) => c.note) ? 170 : candidates ? 96 : 48, 48], maxZoom: 15, duration: 0.6 });
     }
   }, [focusBounds]);
 
@@ -1160,6 +1169,7 @@ export function PlanMap({
           onResetExtra?.();
           refocusRemote(e);
         }}
+        review={review}
         located={myLoc.located}
         locating={myLoc.locating}
         onToggleLocate={myLoc.toggle}

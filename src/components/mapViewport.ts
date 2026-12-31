@@ -14,6 +14,8 @@ export interface CandidatePin {
   /** A · B · C … */
   badge: string;
   name: string;
+  /** 리모컨의 「?」를 켰을 때 이름 아래에 덧붙이는 짧은 설명 */
+  note?: string;
 }
 import {
   buildMoveSteps,

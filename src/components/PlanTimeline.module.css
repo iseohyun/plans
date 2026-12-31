@@ -97,11 +97,15 @@
 /* 헤더에서 Plan B를 켰을 때 일정 아래에 펼치는 후보 줄 */
 .altRow { pointer-events: auto; display: flex; align-items: center; }
 .altBtn {
-  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 74px;
+  flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 6px 0 74px;
   border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer;
 }
 .altBtn:hover { background: var(--active); color: var(--fg); }
 .altLabel { flex: none; padding: 0 7px; border: 1px dashed var(--accent); border-radius: var(--r-pill); color: var(--accent); font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+.altTop, .altFacts { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.altFacts { gap: 10px; }
+.altFacts > :first-child:not(.altPark) { flex: 0 1 165px; }
+.altPark { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .altName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 현재 위치에서의 직선 거리: 이름이 길어도 잘리지 않는다 */
 .altDist { flex: none; margin-left: auto; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }

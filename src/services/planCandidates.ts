@@ -1,0 +1,75 @@
+import { parkingOf, type PlanAlternative, type PlanEntry } from '../types/plan';
+
+/**
+ * 일정의 후보(Plan B ~) 다루기: 순서 바꾸기 · 다음 일정으로 넣기 · 지도의 짧은 설명 · 주차 한 줄.
+ * 사용자 결정, 2026-12-31. 시험: scripts/candidate-test.mjs
+ */
+
+/** 「Plan C」처럼 차례를 뜻하는 이름표는 차례가 바뀌면 틀리므로 뺀다(직접 지은 이름표는 둔다) */
+const freeLabel = (a: PlanAlternative): PlanAlternative => {
+  if (!a.label || !/^\s*plan\s*[a-z]\d*\s*$/i.test(a.label)) return a;
+  const { label: _drop, ...rest } = a;
+  return rest;
+};
+
+/** from 자리의 후보를 to 자리로 */
+export function moveAlternative(alts: PlanAlternative[], from: number, to: number): PlanAlternative[] {
+  if (!alts[from] || to < 0 || to >= alts.length || from === to) return alts;
+  const next = alts.slice();
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next.map(freeLabel);
+}
+
+/** 후속 일정의 시각: 앞 일정이 끝나는 때(없으면 앞 일정의 시각). 그날 다음 일정보다 늦어지지 않게 */
+function followTime(entries: PlanEntry[], i: number): string | undefined {
+  const e = entries[i];
+  const at = e.time && e.end && e.end > e.time ? e.end : e.time;
+  const next = entries.slice(i + 1).find((x) => x.date === e.date && x.time);
+  return at && next?.time && next.time < at ? next.time : at;
+}
+
+/**
+ * 후보를 그 일정 바로 뒤의 새 일정으로 넣는다. 남은 후보들은 새 일정의 후보로 옮긴다.
+ * 이동 메모는 옮기지 않는다(앞뒤 자리가 달라져 다시 찾아야 한다).
+ */
+export function addFollowUp(entries: PlanEntry[], entryId: string, altId: string, newEntryId: string): PlanEntry[] {
+  const i = entries.findIndex((e) => e.id === entryId);
+  const from = entries[i];
+  const alt = from?.alternatives?.find((a) => a.id === altId);
+  if (!from || !alt) throw new Error('넣을 후보를 찾지 못했습니다. 다른 곳에서 바꿨을 수 있습니다.');
+  const rest = from.alternatives!.filter((a) => a !== alt).map(freeLabel);
+  const { id: _id, label: _label, ...place } = alt;
+  const time = followTime(entries, i);
+  const added: PlanEntry = {
+    ...place,
+    id: newEntryId,
+    date: from.date,
+    ...(time ? { time } : {}),
+    ...(from.category ? { category: from.category } : {}),
+    ...(from.meal ? { meal: from.meal } : {}),
+    ...(from.branch ? { branch: from.branch } : {}),
+    ...(rest.length ? { alternatives: rest } : {}),
+  };
+  const { alternatives: _moved, ...kept } = from;
+  return [...entries.slice(0, i), kept, added, ...entries.slice(i + 1)];
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+type Place = Pick<PlanEntry, 'name' | 'memo' | 'details'>;
+
+/** 지도 이름표에 덧붙이는 짧은 설명: 적어 둔 한 줄 소개 → 메뉴 → 메모 첫 문장 */
+export function blurbOf(p: Place, max = 22): string {
+  const d = p.details;
+  const text = str(d?.summary) || str(d?.menuName) || str(d?.['메뉴명']) || str(p.memo).split(/\n|(?<=[.!?。])\s/)[0] || str(d?.menuDesc) || str(d?.['메뉴설명']);
+  const line = text.replace(/\s+/g, ' ').replace(/\.$/, '');
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** 주차 한 줄. ok면 그곳에 댈 수 있음, 모르면 null */
+export function parkingLine(p: Place): { ok: boolean; text: string } | null {
+  const info = parkingOf(p.details?.parking);
+  if (!info) return null;
+  const lots = info.lots?.length ? `주변 주차장 ${info.lots.length}곳` : '';
+  const text = [info.onsite ? '주차 가능' : lots, info.note].filter(Boolean).join(' · ');
+  return { ok: !!info.onsite, text };
+}

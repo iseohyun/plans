@@ -1,14 +1,17 @@
 import { transitCountryAt } from '../services/transit';
-import { usePatchSettings, useSettings, type PlanView } from '../services/settings';
+import { usePatchSettings, useSettings, type MapApp, type PlanView } from '../services/settings';
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
-import { changeMove, createPlan, deletePlan, describeError, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setPlanHidden, patchActual } from '../services/planStore';
+import { changeMove, createPlan, deletePlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setPlanHidden, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
-import { AVERAGE, ratingsOf } from '../services/ratings';
-import { mapTargetOf } from '../services/mapApp';
-import { MapAppButtons, RatingBar, RatingPicker, siteIn } from './Ratings';
+import { AVERAGE, ratingsOf, refusedOn } from '../services/ratings';
+import { isOverseasTarget, mapTargetOf, openInMap } from '../services/mapApp';
+import { blurbOf, moveAlternative } from '../services/planCandidates';
+import { useHoldDrag } from './useHoldDrag';
+import { Icon } from './Icon';
+import { MapAppButtons, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ratings';
 import { reachKey, useReach, type ReachTarget, type TravelBy } from '../services/reach';
 import { showToast } from '../services/toast';
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
@@ -437,7 +440,17 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   /** 상세 서랍 헤더 ↑/↓ 교통편 또는 다시 고르기 버튼으로 열리는 교통편 선택 서랍 */
   const [trPop, setTrPop] = useState<{ entryId: string; dir: 'from' | 'to'; add?: boolean } | null>(null);
   /** 시나리오 검토(Plan B/C/D) 서랍 대상 일정 id */
-  const [scenarioEntryId, setScenarioEntryId] = useState<string | null>(null);
+  const [scenarioEntryId, setScenarioEntryIdOnly] = useState<string | null>(null);
+  /** 대안 검토 서랍을 열며 바로 편집할 후보 */
+  const [scenarioEdit, setScenarioEdit] = useState<number | undefined>(undefined);
+  const setScenarioEntryId = (id: string | null, edit?: number) => {
+    setScenarioEntryIdOnly(id);
+    setScenarioEdit(edit);
+  };
+  /** 주차장 서랍을 닫으면 돌아갈 대안 검토 서랍 */
+  const [placeBack, setPlaceBack] = useState<string | null>(null);
+  /** 지도의 후보 이름표에 짧은 설명을 덧붙이는지(리모컨의 「?」) */
+  const [showNotes, setShowNotes] = useState(false);
   /** 후보까지 안내의 이동 기준과, 후보를 보이는 동안만 묻는 현재 위치 */
   const travelBy: TravelBy = settings.travelBy[plan.id] ?? travelOf(plan.basics?.text) ?? 'car';
   const setTravelBy = (by: TravelBy) => patchSettings({ travelBy: { ...settings.travelBy, [plan.id]: by } });
@@ -574,10 +587,10 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     if (!e) return undefined;
     return [e, ...(e.alternatives ?? [])].flatMap((at, i) =>
       typeof at.lat === 'number' && typeof at.lng === 'number'
-        ? [{ id: e.id, altIndex: i - 1, active: i - 1 === scenarioPreview.altIndex, lat: at.lat, lng: at.lng, badge: i ? planAltLabel(i - 1).slice(5) : 'A', name: at.name }]
+        ? [{ id: e.id, altIndex: i - 1, active: i - 1 === scenarioPreview.altIndex, lat: at.lat, lng: at.lng, badge: i ? planAltLabel(i - 1).slice(5) : 'A', name: at.name, ...(showNotes && blurbOf(at) ? { note: blurbOf(at) } : {}) }]
         : [],
     );
-  }, [plan.entries, scenarioPreview]);
+  }, [plan.entries, scenarioPreview, showNotes]);
 
   /** 일정(Plan A 또는 Plan B/C/D)의 상세 JSON 정보 저장 */
   const saveEntryDetails = async (
@@ -617,6 +630,37 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   const saveEntryAlternatives = async (entryId: string, alts: PlanAlternative[]) => {
     await patchEntry(uid, plan.id, entryId, { alternatives: alts.length ? alts : undefined });
     showToast('시나리오 목록을 저장했습니다');
+  };
+
+  /** 후보 순서 바꾸기. 지도에서 보던 후보는 자리가 바뀌어도 그대로 고른 채로 둔다 */
+  const reorderAlternatives = async (entryId: string, from: number, to: number) => {
+    const alts = plan.entries.find((x) => x.id === entryId)?.alternatives ?? [];
+    const next = moveAlternative(alts, from, to);
+    if (next === alts) return;
+    const seen = scenarioPreview?.entryId === entryId ? alts[scenarioPreview.altIndex]?.id : undefined;
+    try {
+      await patchEntry(uid, plan.id, entryId, { alternatives: next });
+    } catch (err) {
+      showToast(describeError(err));
+      return;
+    }
+    if (seen) setScenarioPreview({ entryId, altIndex: next.findIndex((a) => a.id === seen) });
+    showToast(`「${next[to].name}」 → ${planAltLabel(to, next[to].label)}`);
+  };
+
+  /** 후보를 바로 다음 일정으로 넣는다. 남은 후보는 새 일정의 후보가 된다 */
+  const followAlternative = async (entryId: string, altIndex: number) => {
+    const alt = plan.entries.find((x) => x.id === entryId)?.alternatives?.[altIndex];
+    if (!alt) return;
+    try {
+      const added = await insertFollowUp(uid, plan.id, entryId, alt.id);
+      const more = added.alternatives?.length ?? 0;
+      if (scenarioEntryId) setScenarioEntryId(more ? added.id : null);
+      setScenarioPreview(more ? { entryId: added.id, altIndex: -1 } : null);
+      showToast(`다음 일정으로 넣음: ${added.time ? `${added.time} ` : ''}${added.name}${more ? ` · 후보 ${more}곳 옮김` : ''}`);
+    } catch (err) {
+      showToast(describeError(err));
+    }
   };
 
   /** Plan B/C/D 후보를 Plan A(대표 일정)와 교체 */
@@ -1361,6 +1405,50 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     // 서랍이 닫히며 초점을 돌려준 뒤에 지도로 굴린다
     window.setTimeout(() => mapSlotRef.current?.scrollIntoView({ behavior: 'smooth', block: isSplit ? 'nearest' : 'start' }), 60);
   };
+  /** Plan B를 누르면 바로 지도에서 견주기. 위치가 있는 후보가 없으면 대안 검토 서랍 */
+  const openPlanB = (e: PlanEntry, altIndex = -1) => {
+    const has = (i: number) => {
+      const p = i < 0 ? e : e.alternatives?.[i];
+      return typeof p?.lat === 'number' && typeof p?.lng === 'number';
+    };
+    const at = [altIndex, -1, ...(e.alternatives ?? []).map((_, i) => i)].find(has);
+    if (!e.alternatives?.some((_, i) => has(i)) || at === undefined) setScenarioEntryId(e.id);
+    else showCandidate(e, at, 'all');
+  };
+  /** 지도 앱 단추: 차로 가면 바로 열지 않고 주차장부터 보인다. 대중교통이면 바로 연다 */
+  const openAppFor = (e: PlanEntry, altIndex: number, app: MapApp, back: string | null) => {
+    const p = altIndex < 0 ? e : e.alternatives?.[altIndex];
+    if (!p) return;
+    const t = mapTargetOf(p);
+    const overseas = p.scope ? p.scope === 'overseas' : isOverseasTarget(t);
+    const parking = parkingOf(p.details?.parking);
+    // 해외는 적어 둔 주차장만 있으므로 없으면 보일 것이 없다
+    if (travelBy === 'transit' || (overseas && !parking)) {
+      openInMap({ ...t, overseas }, app);
+      return;
+    }
+    setScenarioEntryId(null);
+    setPlaceBack(back);
+    setPlace({ id: `app-${p.id}`, name: t.name, lat: t.lat, lng: t.lng, address: t.address, overseas, parking, app });
+  };
+  const reviewEntry = scenarioPreview ? plan.entries.find((x) => x.id === scenarioPreview.entryId) : undefined;
+  const rowHold = useHoldDrag({
+    enabled: !readOnly,
+    onHold: (i) => {
+      if (!reviewEntry) return;
+      if (i < 0) setDetailTarget({ entryId: reviewEntry.id, initialEdit: true });
+      else setScenarioEntryId(reviewEntry.id, i);
+    },
+    onMove: (from, to) => reviewEntry && void reorderAlternatives(reviewEntry.id, from, to),
+  });
+  const review = scenarioPreview ? {
+    notes: showNotes,
+    onToggleNotes: () => {
+      setShowNotes(!showNotes);
+      // 이름표가 길어지므로 다시 맞춘다
+      if (!showNotes && reviewEntry) setFocusBounds({ pts: candidatePoints(reviewEntry), seq: Date.now() });
+    },
+  } : undefined;
   const pickCandidate = (altIndex: number) => {
     const e = plan.entries.find((x) => x.id === scenarioPreview?.entryId);
     if (e) showCandidate(e, altIndex, 'none');
@@ -1483,6 +1571,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
               highlightPin={highlightPin}
               candidates={candidates}
               onCandidate={pickCandidate}
+              review={review}
               focusedMove={activeFocusedMove}
               subwayCountries={subwayCountries}
               onOpenFocusedMoveDetail={focusedMoveRef ? openFocusedMoveDetail : undefined}
@@ -1520,6 +1609,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
               highlightPin={highlightPin}
               candidates={candidates}
               onCandidate={pickCandidate}
+              review={review}
               focusedMove={activeFocusedMove}
               subwayCountries={subwayCountries}
               onOpenFocusedMoveDetail={focusedMoveRef ? openFocusedMoveDetail : undefined}
@@ -1537,19 +1627,22 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           return (
             <div className={styles.scenarioBar} role="region" aria-label="시나리오 지도 검토">
               <div className={styles.scenarioHead}>
-                <span className={styles.scenarioBarLabel}>시나리오 검토</span>
-                <button type="button" className={styles.scenarioExit} onClick={() => setScenarioPreview(null)}>전체 경로</button>
+                <span className={styles.scenarioBarLabel}>Plan B 검토</span>
+                <button type="button" className={styles.scenarioExit} onClick={() => setScenarioEntryId(se.id)}>자세히 견주기</button>
               </div>
               {picked && (
                 <div className={styles.scenarioHead}>
                   <span className={styles.scenarioName}>{picked.name}</span>
-                  <MapAppButtons target={mapTargetOf(picked)} label={picked.name} />
+                  <MapAppButtons target={mapTargetOf(picked)} label={picked.name} onOpen={(app) => openAppFor(se, scenarioPreview.altIndex, app, null)} />
                 </div>
               )}
-              <RatingPicker lists={lists} site={site} onChange={setRatingSite} />
+              {picked && <ParkingNote place={picked} overseas={isOverseasTarget(mapTargetOf(picked))} />}
+              <RatingPicker lists={lists} site={site} overseas={se.scope === 'overseas' || isOverseasTarget(mapTargetOf(se))} refused={refusedOn(points)} onChange={setRatingSite} />
               <div
                 className={styles.scenarioRows}
+                {...rowHold.list}
                 ref={(el) => {
+                  rowHold.list.ref(el);
                   // 고른 후보가 바뀌면 목록 안에서만 굴려 보이게 한다
                   const on = el?.children[scenarioPreview.altIndex + 1] as HTMLElement | undefined;
                   if (el && on && el.dataset.at !== String(scenarioPreview.altIndex)) {
@@ -1561,11 +1654,18 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
                 }}
               >
                 {points.map((p, i) => (
-                  <button key={p.id} type="button" className={styles.scenarioRow} aria-pressed={i - 1 === scenarioPreview.altIndex} onClick={() => showCandidate(se, i - 1, 'one')}>
-                    <b>{i ? planAltLabel(i - 1).slice(5) : 'A'}</b>
-                    <span className={styles.scenarioName}>{p.name}</span>
-                    <RatingBar list={lists[i]} site={site} />
-                  </button>
+                  <div key={p.id} className={styles.scenarioItem} {...rowHold.item(i - 1)}>
+                    <button type="button" className={styles.scenarioRow} aria-pressed={i - 1 === scenarioPreview.altIndex} onClick={() => showCandidate(se, i - 1, 'one')}>
+                      <b>{i ? planAltLabel(i - 1).slice(5) : 'A'}</b>
+                      <span className={styles.scenarioName}>{p.name}</span>
+                      <RatingBar list={lists[i]} site={site} />
+                    </button>
+                    {i > 0 && !readOnly && (
+                      <button type="button" className="cg-icon-btn" title="다음 일정으로 넣기 (남은 후보도 그 일정으로 옮김)" aria-label={`${p.name} 다음 일정으로 넣기`} onClick={() => void followAlternative(se.id, i - 1)}>
+                        <Icon name="plus" />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
@@ -1764,7 +1864,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           onEntryActual={actualView && !readOnly ? setEntryActual : undefined}
           readOnly={readOnly}
           onOpenDetails={(e) => setDetailTarget({ entryId: e.id })}
-          onOpenScenarios={(e) => setScenarioEntryId(e.id)}
+          onOpenScenarios={openPlanB}
           reach={reach}
         />
         {formOpen && !editingId && entryFormBox}
@@ -1810,6 +1910,15 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
         if (!se) return null;
         return (
           <ScenarioSheet
+            key={se.id}
+            initialEdit={scenarioEdit}
+            onEditMain={() => {
+              setScenarioEntryId(null);
+              setDetailTarget({ entryId: se.id, initialEdit: true });
+            }}
+            onFollowUp={(altIdx) => followAlternative(se.id, altIdx)}
+            onReorder={(from, to) => reorderAlternatives(se.id, from, to)}
+            onOpenApp={(altIdx, app) => openAppFor(se, altIdx, app, se.id)}
             entry={se}
             prevEntry={plan.entries[idx - 1]}
             nextEntry={plan.entries[idx + 1]}
@@ -2010,7 +2119,11 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           onClose={() => setMoveEdit(null)}
         />
       )}
-      {place && <PlaceSheet key={place.id} target={place} autoParking={travelOf(plan.basics?.text) !== 'transit'} onClose={() => setPlace(null)} />}
+      {place && <PlaceSheet key={place.id} target={place} autoParking={!!place.app || travelOf(plan.basics?.text) !== 'transit'} onClose={() => {
+        setPlace(null);
+        if (place.app && placeBack) setScenarioEntryId(placeBack);
+        setPlaceBack(null);
+      }} />}
       {trView && (
         <TransportView
           entry={trView}

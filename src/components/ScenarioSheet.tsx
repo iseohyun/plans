@@ -7,9 +7,11 @@ import { lookupRegion } from '../services/regionLookup';
 import { distanceText, type Here } from '../services/here';
 import { reachKey, type Reach, type TravelBy } from '../services/reach';
 import { useLayer } from '../services/layers';
-import { mapTargetOf } from '../services/mapApp';
-import { ratingsOf } from '../services/ratings';
-import { MapAppButtons, RatingBar, RatingPicker, siteIn } from './Ratings';
+import { isOverseasTarget, mapTargetOf } from '../services/mapApp';
+import type { MapApp } from '../services/settings';
+import { ratingsOf, refusedOn } from '../services/ratings';
+import { MapAppButtons, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ratings';
+import { useHoldDrag } from './useHoldDrag';
 import { TravelSeg } from './TravelSeg';
 import { newId } from '../services/planStore';
 import { entryPhoneOf, hasPoint, planAltLabel, type EntryDetails, type PlanAlternative, type PlanEntry } from '../types/plan';
@@ -42,6 +44,16 @@ interface Props {
   onSaveAlternatives: (alts: PlanAlternative[]) => Promise<void> | void;
   /** 특정 후보를 Plan A(현재 일정)와 교체 */
   onPromoteAlt: (altIndex: number) => Promise<void> | void;
+  /** 처음부터 이 후보의 편집 칸을 연다 */
+  initialEdit?: number;
+  /** Plan A를 길게 누르면: 일정 편집 */
+  onEditMain: () => void;
+  /** 후보를 다음 일정으로 넣고 남은 후보를 그리로 옮긴다 */
+  onFollowUp: (altIndex: number) => Promise<void> | void;
+  /** 후보 순서 바꾸기 */
+  onReorder: (from: number, to: number) => Promise<void> | void;
+  /** 지도 앱 단추: 바로 열지 않고 주차장부터 보인다 */
+  onOpenApp: (altIndex: number, app: MapApp) => void;
 }
 
 interface AltDraft {
@@ -121,10 +133,16 @@ export function ScenarioSheet({
   onSelectForDetail,
   onSaveAlternatives,
   onPromoteAlt,
+  initialEdit,
+  onEditMain,
+  onFollowUp,
+  onReorder,
+  onOpenApp,
 }: Props) {
   const alts = entry.alternatives ?? [];
-  const [editingIdx, setEditingIdx] = useState<number | 'new' | null>(null);
-  const [draft, setDraft] = useState<AltDraft>(emptyAltDraft);
+  const firstEdit = !readOnly && initialEdit !== undefined ? alts[initialEdit] : undefined;
+  const [editingIdx, setEditingIdx] = useState<number | 'new' | null>(firstEdit ? initialEdit! : null);
+  const [draft, setDraft] = useState<AltDraft>(() => (firstEdit ? draftFromAlt(firstEdit) : emptyAltDraft()));
   const [searchBusy, setSearchBusy] = useState(false);
   const [results, setResults] = useState<GeoResult[]>([]);
   const [searchErr, setSearchErr] = useState<string | null>(null);
@@ -153,6 +171,20 @@ export function ScenarioSheet({
     setResults([]);
     setSearchErr(null);
     setEditingIdx(idx);
+  };
+
+  const hold = useHoldDrag({
+    enabled: !readOnly && !busy,
+    onHold: (i) => (i < 0 ? onEditMain() : openEdit(i)),
+    onMove: (from, to) => void run(() => onReorder(from, to)),
+  });
+  const run = async (job: () => Promise<void> | void) => {
+    setBusy(true);
+    try {
+      await job();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const doSearch = async (overrideQuery?: string) => {
@@ -284,11 +316,11 @@ export function ScenarioSheet({
 
   const ratingLists = [entry, ...alts].map(ratingsOf);
   const shownSite = siteIn(ratingSite, ratingLists);
-  /** 카드 아래 줄: 평점 막대와 지도 앱 단추 */
+  /** 카드 아래 줄: 주차와 지도 앱 단추 */
   const renderFoot = (p: PlanEntry | PlanAlternative, i: number, label: string) => (
     <div className={s.cardFoot}>
-      <RatingBar list={ratingLists[i]} site={shownSite} />
-      <MapAppButtons target={mapTargetOf(p)} label={label} />
+      <ParkingNote place={p} overseas={isOverseasTarget(mapTargetOf(p))} />
+      <MapAppButtons target={mapTargetOf(p)} label={label} onOpen={(app) => onOpenApp(i - 1, app)} />
     </div>
   );
 
@@ -414,7 +446,7 @@ export function ScenarioSheet({
             <span>{here ? '현재 위치에서' : '이동 기준'}</span>
             <TravelSeg by={travelBy} onChange={onTravelBy} />
           </div>
-          <RatingPicker lists={ratingLists} site={shownSite} onChange={onRatingSite} />
+          <RatingPicker lists={ratingLists} site={shownSite} overseas={entry.scope === 'overseas' || isOverseasTarget(mapTargetOf(entry))} refused={refusedOn([entry, ...alts])} onChange={onRatingSite} />
           <p className={s.contextLine}>
             {prevEntry ? `이전: ${prevEntry.place || prevEntry.name}` : '이전 일정 없음'}
             {' → '}
@@ -423,9 +455,10 @@ export function ScenarioSheet({
             {nextEntry ? `다음: ${nextEntry.place || nextEntry.name}` : '다음 일정 없음'}
           </p>
 
-          <ul className={s.cards}>
+          {!readOnly && alts.length > 0 && <p className={s.holdHint}>길게 누르면 편집, 누른 채 끌면 순서 바꾸기</p>}
+          <ul className={s.cards} {...hold.list}>
             {/* Plan A (현재 확정 일정) */}
-            <li className={`${s.card} ${activeAltIndex === -1 ? s.cardOn : ''}`}>
+            <li className={`${s.card} ${activeAltIndex === -1 ? s.cardOn : ''}`} {...hold.item(-1)}>
               <button
                 type="button"
                 className={s.cardMain}
@@ -436,7 +469,10 @@ export function ScenarioSheet({
               >
                 <span className={`${s.tag} ${s.tagA}`}>Plan A</span>
                 <span className={s.cardInfo}>
-                  <strong>{entry.name}{entry.place && entry.place !== entry.name ? ` (${entry.place})` : ''}</strong>
+                  <strong className={s.cardTitleRow}>
+                    <span>{entry.name}{entry.place && entry.place !== entry.name ? ` (${entry.place})` : ''}</span>
+                    <RatingBar list={ratingLists[0]} site={shownSite} />
+                  </strong>
                   <span className={s.cardSub}>
                     {(entry.details?.menuName || entry.details?.['메뉴명'] || entry.memo || '현재 대표 일정') as string}
                   </span>
@@ -464,7 +500,7 @@ export function ScenarioSheet({
               const rec = alt.details?.recommended ?? alt.details?.['추천여부'];
               const isOn = activeAltIndex === idx;
               return (
-                <li key={alt.id} className={`${s.card} ${isOn ? s.cardOn : ''}`}>
+                <li key={alt.id} className={`${s.card} ${isOn ? s.cardOn : ''}`} {...hold.item(idx)}>
                   <button
                     type="button"
                     className={s.cardMain}
@@ -478,6 +514,7 @@ export function ScenarioSheet({
                       <strong className={s.cardTitleRow}>
                         <span>{alt.name}{alt.place && alt.place !== alt.name ? ` (${alt.place})` : ''}</span>
                         {Boolean(rec) && <span className={s.recChip}>{rec === true ? '추천' : String(rec)}</span>}
+                        <RatingBar list={ratingLists[idx + 1]} site={shownSite} />
                       </strong>
                       {menu && <span className={s.cardSub}>{menu}</span>}
                       {renderDist(alt)}
@@ -494,7 +531,19 @@ export function ScenarioSheet({
                       <Icon name="map" />
                     </button>
                     {!readOnly && (
-                      <div className={s.moreWrap} data-alt-more>
+                      <button
+                        type="button"
+                        className="cg-icon-btn"
+                        title="다음 일정으로 넣기 (남은 후보도 그 일정으로 옮김)"
+                        aria-label={`${label} 다음 일정으로 넣기`}
+                        disabled={busy}
+                        onClick={() => void run(() => onFollowUp(idx))}
+                      >
+                        <Icon name="plus" />
+                      </button>
+                    )}
+                    {!readOnly && (
+                      <div className={s.moreWrap} data-alt-more data-no-hold>
                         <button
                           type="button"
                           className="cg-icon-btn"
