@@ -9,6 +9,8 @@ import { PlanList } from './components/PlanList';
 import { PlanPage } from './components/PlanPage';
 import { LoginPage } from './components/LoginPage';
 import { SharedPlanPage } from './components/SharedPlanPage';
+import { AskPage } from './components/AskPage';
+import { useAskInbox } from './services/useAskInbox';
 import { AboutPage } from './components/AboutPage';
 import { OpenSourcePage } from './components/OpenSourcePage';
 import { HelpPage } from './components/HelpPage';
@@ -47,8 +49,8 @@ import {
 import page from './components/Page.module.css';
 import styles from './App.module.css';
 
-/** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에. share: 공유받은 플랜(#s/열쇠) */
-type PageId = 'home' | SidePage | 'plan' | 'share';
+/** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에. share: 공유받은 플랜(#s/열쇠). ask: 부탁받은 문진표(#ask/열쇠) */
+type PageId = 'home' | SidePage | 'plan' | 'share' | 'ask';
 const PAGES: PageId[] = ['home', 'login', 'about', 'opensource', 'help', 'qna', 'guides', 'settings', 'plan'];
 const OLD_TABS = ['map', 'history', 'list'];
 
@@ -57,15 +59,18 @@ interface Route {
   sel: ViewSel;
   planId: string;
   token?: string;
+  /** #plan/{id}/survey: 문진표를 바로 연다 */
+  survey?: boolean;
 }
 
 function readHash(prevSel: ViewSel): Route {
   const raw = location.hash.replace(/^#/, '');
   // #s/ 뒤 전체를 token으로 보존(기존 32자 Firestore 토큰과 BYOS #s/z/... · #s/url/... · #s/gd/... · #s/od/... 모두 수용)
   if (raw.startsWith('s/')) return { page: 'share', sel: prevSel, planId: '', token: raw.slice(2) };
-  const [p, s] = raw.split('/');
+  if (raw.startsWith('ask/')) return { page: 'ask', sel: prevSel, planId: '', token: raw.slice(4) };
+  const [p, s, sub] = raw.split('/');
   const pageId = (PAGES.includes(p as PageId) && !OLD_TABS.includes(p) ? p : 'home') as PageId;
-  if (pageId === 'plan') return { page: 'plan', sel: prevSel, planId: s || 'new' };
+  if (pageId === 'plan') return { page: 'plan', sel: prevSel, planId: s || 'new', survey: sub === 'survey' };
   return { page: pageId, sel: parseSel(s), planId: '' };
 }
 
@@ -81,6 +86,7 @@ export default function App() {
   const { user, ready } = useAuthUser();
   const { plans, error, loaded } = usePlans(user?.uid ?? null);
   const shares = useMyShares(user?.uid ?? null, plans, loaded && !error);
+  useAskInbox(user?.uid ?? null, plans, loaded && !error);
   const [sharedTitle, setSharedTitle] = useState('');
   const [sharedMeta, setSharedMeta] = useState('');
   const landing = useRef(!location.hash.replace(/^#/, ''));
@@ -254,6 +260,7 @@ export default function App() {
     if (route.page === 'qna') return 'QnA';
     if (route.page === 'guides') return 'AI 입력 가이드';
     if (route.page === 'share') return sharedTitle || 'Plans';
+    if (route.page === 'ask') return '여행 문진표';
     if (route.page === 'plan') return route.planId === 'new' ? '새 플랜' : currentPlan?.title || 'Plans';
     return 'Plans';
   })();
@@ -287,6 +294,7 @@ export default function App() {
         />
       );
     }
+    if (route.page === 'ask') return <AskPage token={route.token ?? ''} />;
     if (!ready) return <p className={page.muted}>불러오는 중…</p>;
     if (route.page === 'share') {
       return (
@@ -315,6 +323,12 @@ export default function App() {
             onBack={() => go('home')}
             prefetch={{ state: prefetch, progress: prefetchProgress }}
             resetSeq={viewReset}
+            openSurvey={route.survey}
+            onSurveyClosed={() => {
+              if (!route.survey) return;
+              history.replaceState(null, '', `#plan/${route.planId}`);
+              setRoute((r) => ({ ...r, survey: false }));
+            }}
           />
         </>
       );

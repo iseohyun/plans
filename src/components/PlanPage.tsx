@@ -23,6 +23,7 @@ import { PlaceSheet, type PlaceTarget } from './PlaceSheet';
 import { travelOf } from '../services/planBasics';
 import { PlanCheckBar } from './CheckParts';
 import { altTarget, checkEntry, prevOf } from '../services/feasibility';
+import { CompanionBar } from './CompanionBar';
 import { PlanBasicsBar } from './PlanBasicsBar';
 import { MoveSheet } from './MoveSheet';
 import { MoveDetailSheet } from './MoveDetailSheet';
@@ -144,18 +145,21 @@ interface Props {
   prefetch?: Prefetch;
   /** 헤더의 초기화 단추를 누를 때마다 커지는 수 */
   resetSeq?: number;
+  /** 주소가 #plan/{id}/survey면 문진표를 바로 연다 */
+  openSurvey?: boolean;
+  onSurveyClosed?: () => void;
 }
 
 /** 지도 자료 미리 받기 상태와 「지금 받기」 진행 */
 type Prefetch = { state: PrefetchState | null; progress: { done: number; total: number } | null };
 
-export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, onBack, prefetch, resetSeq }: Props) {
+export function PlanPage({ uid, plans, planId, loaded, editMode, view, onOpen, onBack, prefetch, resetSeq, openSurvey, onSurveyClosed }: Props) {
   if (planId === 'new') return <NewPlan uid={uid} onCreated={(id) => onOpen(id, true)} />;
   const plan = plans.find((p) => p.id === planId);
   if (!plan) {
     return loaded ? <PlanNotFound uid={uid} onBack={onBack} /> : <p className={page.muted}>불러오는 중…</p>;
   }
-  return <PlanEditor key={plan.id} uid={uid} plan={plan} allPlans={plans} editMode={editMode} view={view} onBack={onBack} prefetch={prefetch} resetSeq={resetSeq} />;
+  return <PlanEditor key={plan.id} uid={uid} plan={plan} allPlans={plans} editMode={editMode} view={view} onBack={onBack} prefetch={prefetch} resetSeq={resetSeq} openSurvey={openSurvey} onSurveyClosed={onSurveyClosed} />;
 }
 
 function PlanNotFound({ uid, onBack }: { uid: string; onBack: () => void }) {
@@ -275,7 +279,7 @@ type MapMode = 'street' | 'region';
  * 지도는 거리 지도 ↔ 행정경계로 바꾸고, 크게 보기는 지도로 화면을 가득 채운다(리모컨의 「원래 크기로」 · Esc · 뒤로 가기로 닫음).
  * 타임라인 · 지도에서 일정이나 날짜에 마우스를 올리거나 고르면 양쪽에서 같이 진하게 보인다.
  */
-function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly = false, prefetch, resetSeq = 0 }: {
+function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly = false, prefetch, resetSeq = 0, openSurvey, onSurveyClosed }: {
   uid: string;
   plan: Plan;
   allPlans?: Plan[];
@@ -287,6 +291,8 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   prefetch?: Prefetch;
   /** 헤더의 초기화 단추를 누를 때마다 커지는 수 */
   resetSeq?: number;
+  openSurvey?: boolean;
+  onSurveyClosed?: () => void;
 }) {
   const [title, setTitle] = useState(plan.title);
   const [titleBusy, setTitleBusy] = useState(false);
@@ -1835,7 +1841,8 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       )}
       {error && !formOpen && <p className={page.error}>{error}</p>}
       <PlanBasicsBar key={plan.id} text={plan.basics?.text} survey={plan.basics?.survey} onSave={readOnly ? undefined : (text) => setBasics(uid, plan.id, text)}
-        onSaveSurvey={readOnly ? undefined : (s) => setSurvey(uid, plan.id, s)} />
+        onSaveSurvey={readOnly ? undefined : (s) => setSurvey(uid, plan.id, s)} openSurvey={openSurvey} onSurveyClosed={onSurveyClosed}
+        companions={readOnly ? undefined : <CompanionBar uid={uid} planId={plan.id} companions={plan.basics?.companions} />} />
       <PlanCheckBar plan={plan} car={travelBy === 'car'} onOpen={(entryId) => setDetailTarget({ entryId })} />
       {/* 다른 곳에서 복사해 온 플랜: 출처 · 확인 · 고르기 · 기록. 열 때 저절로 한 번 확인한다 */}
       {plan.source && !readOnly && <SourceBar uid={uid} plan={plan} editMode={editMode} />}

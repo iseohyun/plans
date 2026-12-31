@@ -10,6 +10,12 @@
   border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg);
 }
 .btns { display: flex; gap: 8px; }
+/* 일행의 문진 답 */
+.companions { display: grid; gap: 8px; }
+.companions ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.companions li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.9rem; line-height: 1.5; }
+.who { flex: 1 1 12em; display: grid; min-width: 0; overflow-wrap: anywhere; word-break: keep-all; }
+
 /* 문진표에서 고른 것 */
 .survey { display: grid; gap: 4px; margin: 2px 0 0; font-size: 0.9rem; line-height: 1.5; }
 .survey div { display: grid; grid-template-columns: 2.6em 1fr; gap: 8px; }

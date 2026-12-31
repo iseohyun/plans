@@ -81,3 +81,41 @@
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if shareOwner();
     }
+
+    // 12. 일행에게 부탁한 문진(plans.iseohyun.com/#ask/{열쇠}): planAsks/{token}
+    //     = { owner, ref: 일행 id, status: 'open' | 'answered', expiresAt, createdAt, survey?, answeredAt? }. 문서 id가 곧 링크의 비밀 열쇠(무작위 32자)다.
+    //     이름 · 플랜 제목 · 일정은 올리지 않는다.
+    //     받은 사람은 로그인 없이, 열려 있고 기한이 남은 문서에 답을 한 번만 적는다. 적은 뒤에는 주인만 읽는다(목록도 주인만).
+    //     관리자 명부에 있는 주인만 만들고 지운다. 기한은 지금부터 15일 안.
+    match /planAsks/{token} {
+      function askOwner() {
+        return request.auth != null && resource.data.owner == request.auth.uid && isAdmin();
+      }
+      function askOpen() {
+        return resource.data.status == 'open' && resource.data.expiresAt > request.time;
+      }
+      function shortList(s, key) {
+        return !(key in s) || (s[key] is list && s[key].size() <= 40);
+      }
+      function validAnswer() {
+        let d = request.resource.data;
+        return d.diff(resource.data).affectedKeys().hasOnly(['survey', 'status', 'answeredAt'])
+          && d.status == 'answered' && d.answeredAt == request.time
+          && d.survey is map && d.survey.size() > 0
+          && d.survey.keys().hasOnly(['who', 'tour', 'meal', 'stay', 'wait'])
+          && shortList(d.survey, 'who') && shortList(d.survey, 'tour') && shortList(d.survey, 'meal') && shortList(d.survey, 'stay')
+          && (!('wait' in d.survey) || (d.survey.wait is map && d.survey.wait.keys().hasOnly(['askMin', 'dropMin'])));
+      }
+      allow get: if askOwner() || askOpen();
+      allow list: if askOwner();
+      allow create: if request.auth != null && isAdmin() && token.size() >= 32 && token.size() <= 64
+        && request.resource.data.keys().hasOnly(['owner', 'ref', 'status', 'expiresAt', 'createdAt'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.ref is string && request.resource.data.ref.size() > 0 && request.resource.data.ref.size() <= 80
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt < request.time + duration.value(15, 'd');
+      allow update: if askOpen() && validAnswer();
+      allow delete: if askOwner();
+    }

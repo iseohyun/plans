@@ -4,14 +4,16 @@
  */
 
 import type { PlanBasics } from '../types/plan';
+import { companionsOf } from './companions';
 import { surveyOf } from './planSurvey';
 
 export const BASICS_MAX = 2000;
 
-/** 글과 문진표를 한 덩이로. 둘 다 비었으면 undefined */
-export function basicsOf(text: string | undefined, survey: unknown): PlanBasics | undefined {
+/** 글 · 문진표 · 일행의 답을 한 덩이로. 모두 비었으면 undefined */
+export function basicsOf(text: string | undefined, survey: unknown, companions?: unknown): PlanBasics | undefined {
   const s = surveyOf(survey);
-  return text || s ? { text: text ?? '', ...(s ? { survey: s } : {}) } : undefined;
+  const c = companionsOf(companions);
+  return text || s || c ? { text: text ?? '', ...(s ? { survey: s } : {}), ...(c ? { companions: c } : {}) } : undefined;
 }
 
 const MODE = /(자차|자가용|자동차|승용차|렌트|랜트|렌터카|렌타카|운전|own car|rental car|by car|driving)|(대중교통|도보|뚜벅이|버스|지하철|전철|기차|열차|KTX|public transit|public transport|subway|on foot|by train)/gi;

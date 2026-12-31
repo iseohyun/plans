@@ -1,4 +1,5 @@
 import { basicsOf } from './planBasics';
+import { withAnswer, type Companion } from './companions';
 import type { PlanSurvey } from './planSurvey';
 import type { Feed } from './feed';
 import { addFollowUp } from './planCandidates';
@@ -496,13 +497,30 @@ export function removeStay(uid: string, planId: string, stayId: string) {
 /** 플랜 기본정보 글을 저장한다. 빈 글이면 글만 지우고 문진표는 둔다 */
 export async function setBasics(_uid: string, planId: string, text: string) {
   const { row, plan } = await readPlanRow(planId);
-  await writePlanRow({ ...plan, basics: basicsOf(text, plan.basics?.survey) }, row);
+  await writePlanRow({ ...plan, basics: basicsOf(text, plan.basics?.survey, plan.basics?.companions) }, row);
 }
 
 /** 여행 문진표를 저장한다. 글은 그대로 둔다 */
 export async function setSurvey(_uid: string, planId: string, survey: PlanSurvey | undefined) {
   const { row, plan } = await readPlanRow(planId);
-  await writePlanRow({ ...plan, basics: basicsOf(plan.basics?.text, survey) }, row);
+  await writePlanRow({ ...plan, basics: basicsOf(plan.basics?.text, survey, plan.basics?.companions) }, row);
+}
+
+async function writeCompanions(planId: string, change: (list: Companion[]) => Companion[]) {
+  const { row, plan } = await readPlanRow(planId);
+  const before = plan.basics?.companions ?? [];
+  const next = change(before);
+  if (next !== before) await writePlanRow({ ...plan, basics: basicsOf(plan.basics?.text, plan.basics?.survey, next) }, row);
+}
+
+/** 일행을 넣거나 고친다. null이면 뺀다 */
+export function setCompanion(planId: string, id: string, c: Companion | null) {
+  return writeCompanions(planId, (list) => (!c ? list.filter((x) => x.id !== id) : list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? c : x)) : [...list, c]));
+}
+
+/** 수집함에 온 답을 그 일행에 적는다 */
+export function saveCompanionAnswer(planId: string, id: string, survey: unknown, answeredAt: string) {
+  return writeCompanions(planId, (list) => withAnswer(list, id, survey, answeredAt));
 }
 
 export async function setActual(_uid: string, planId: string, actual: ActualTrack | null) {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { BASICS_MAX, travelOf } from '../services/planBasics';
 import { describeError, refreshPlansFromDrive } from '../services/planStore';
 import { SURVEY_PARTS, waitText, type PlanSurvey } from '../services/planSurvey';
@@ -11,12 +11,17 @@ import styles from './PlanBasicsBar.module.css';
 const NOTE = { car: '교통편은 자동차 길부터 찾습니다.', transit: '교통편은 대중교통부터 찾습니다.' };
 
 /** 플랜 맨 위의 기본정보: 이동 방법 · 일행 · 숙소 같은 조건을 글로 적는다. 비어 있으면 바로 적을 수 있게 칸을 연다 */
-export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
+export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey, openSurvey = false, onSurveyClosed, companions }: {
   text?: string;
   survey?: PlanSurvey;
   /** 없으면 보기만 */
   onSave?: (text: string) => Promise<void>;
   onSaveSurvey?: (s: PlanSurvey | undefined) => Promise<void>;
+  /** 주소(#plan/{id}/survey)로 왔으면 문진표를 바로 연다 */
+  openSurvey?: boolean;
+  onSurveyClosed?: () => void;
+  /** 문진표 아래: 일행에게 부탁한 문진 */
+  companions?: ReactNode;
 }) {
   const [asking, setAsking] = useState(false);
   /** 고치는 중인 글. null이면 보기 */
@@ -24,6 +29,9 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sync = useByosSyncState();
+  useEffect(() => {
+    if (openSurvey) setAsking(true);
+  }, [openSurvey]);
 
   if (!onSave && !text && !survey) return null;
   const picked = [{ id: 'who' as const, label: '동행' }, ...SURVEY_PARTS].filter((p) => survey?.[p.id]?.length);
@@ -90,7 +98,8 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
       {onSaveSurvey && (
         <button type="button" className={`${page.btn} ${styles.ask}`} onClick={() => setAsking(true)}>{picked.length || wait ? '문진표 고치기' : '문진표로 고르기'}</button>
       )}
-      {asking && onSaveSurvey && <SurveySheet survey={survey} onSave={onSaveSurvey} onClose={() => setAsking(false)} />}
+      {asking && onSaveSurvey && <SurveySheet survey={survey} onSave={onSaveSurvey} onClose={() => { setAsking(false); onSurveyClosed?.(); }} />}
+      {companions}
       {onSave && unsent && (
         <p className={styles.unsent} role="status">
           <span>고친 내용이 이 기기에만 있습니다. 다른 기기와 AI는 아직 볼 수 없습니다.</span>

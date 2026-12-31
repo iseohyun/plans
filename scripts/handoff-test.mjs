@@ -29,6 +29,7 @@ const row = { remoteFileId: 'FILE1', dirty: false };
 
 const a = m.buildHandoff(plan(kr), row, [], 'ko');
 ok(a.file === 'drive' && a.text.includes('https://drive.google.com/file/d/FILE1/view') && a.text.includes('iseohyun-data/plans/plan-1.plan.json'), '플랜 파일 주소와 이름');
+ok(a.text.includes('https://plans.iseohyun.com/#plan/plan-1/survey'), '문진표를 바로 여는 주소');
 ok(a.text.includes('/guides/common.md') && a.text.includes('/guides/domestic.md') && !a.text.includes('/guides/japan.md'), '국내 플랜: 공통 · 국내편');
 ok(!a.text.includes('비밀 장소') && !a.text.includes('T-999'), '플랜 내용은 넣지 않음');
 const b = m.buildHandoff(plan(jp), row, [], 'ko').text;

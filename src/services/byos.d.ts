@@ -152,6 +152,8 @@ export interface ByosPlanBasics {
   text?: string;
   /** 여행 문진표에서 고른 항목의 글(who · tour · meal · stay) */
   survey?: { who?: string[]; tour?: string[]; meal?: string[]; stay?: string[]; wait?: { askMin: number; dropMin: number } };
+  /** 일행의 문진 답(services/companions.ts) */
+  companions?: Array<{ id: string; name: string; ask?: { token: string; expiresAt: string }; survey?: ByosPlanBasics['survey']; answeredAt?: string }>;
 }
 
 export interface ByosPlanData {

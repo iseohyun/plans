@@ -25,6 +25,7 @@ import {
   type Transport,
 } from '../types/plan';
 import { basicsOf, basicsText } from './planBasics';
+import { AI_GUIDE_URL } from '../constants/site';
 import { lookupRegion, type RegionInfo } from './regionLookup';
 
 const ShByos: ByosApi = (globalThis as unknown as { ShByos: ByosApi }).ShByos;
@@ -216,8 +217,9 @@ export function planToByos(
     };
   });
 
+  const basics = basicsOf(plan.basics?.text, plan.basics?.survey, plan.basics?.companions);
   const data: ByosPlanData = {
-    ...(basicsOf(plan.basics?.text, plan.basics?.survey) ? { basics: basicsOf(plan.basics?.text, plan.basics?.survey) } : {}),
+    ...(basics ? { basics } : {}),
     entries,
     ...(stays.length ? { stays } : {}),
     ...(plan.actual ? { actual: plan.actual as unknown as Record<string, unknown> } : {}),
@@ -251,6 +253,8 @@ export function planToByos(
       ...(sh.sourceHash ? { sourceHash: sh.sourceHash } : {}),
     }));
   }
+  // 파일만 본 AI도 작성 방법을 찾게 한다. 저장할 때마다 앱이 다시 적는다
+  doc.extensions = { ...(doc.extensions ?? {}), aiGuide: AI_GUIDE_URL };
   if (plan.source) {
     doc.extensions = { ...(doc.extensions ?? {}), plansSource: plan.source };
   }
@@ -417,7 +421,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
     })
     .sort(compareStays);
 
-  const basics = basicsOf(basicsText(env.data.basics), env.data.basics?.survey);
+  const basics = basicsOf(basicsText(env.data.basics), env.data.basics?.survey, env.data.basics?.companions);
   const importedFrom = env.meta.importedFrom?.ref
     ? {
         ref: env.meta.importedFrom.ref,

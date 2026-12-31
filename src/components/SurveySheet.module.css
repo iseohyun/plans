@@ -27,3 +27,7 @@
 .wait label span { display: flex; justify-content: space-between; gap: 8px; }
 .wait input[type="range"] { width: 100%; height: 40px; margin: 0; accent-color: var(--accent); }
 .wait .hint { margin: 0; }
+
+/* 부탁받은 사람의 화면 */
+.askTitle { margin: 0 0 6px; font-size: 1.2rem; }
+.send { justify-self: start; min-height: 44px; }

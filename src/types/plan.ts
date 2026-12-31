@@ -1,3 +1,4 @@
+import type { Companion } from '../services/companions';
 import type { PlanSurvey } from '../services/planSurvey';
 
 /**
@@ -692,6 +693,8 @@ export interface PlanBasics {
   text: string;
   /** 여행 문진표에서 고른 조건 */
   survey?: PlanSurvey;
+  /** 일행에게 부탁한 문진과 답 */
+  companions?: Companion[];
 }
 
 export interface Plan {
