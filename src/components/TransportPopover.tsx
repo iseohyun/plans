@@ -28,7 +28,7 @@ import styles from './TransportPopover.module.css';
 
 const stayGeoCache = new Map<string, { lat: number; lng: number } | null>();
 
-async function ensureCoords(ep: RouteEndpoint): Promise<RouteEndpoint> {
+async function ensureCoords(ep: RouteEndpoint, abroad: boolean): Promise<RouteEndpoint> {
   if (typeof ep.lat === 'number' && typeof ep.lng === 'number') return ep;
   const q = (ep.address || ep.name || '').trim();
   if (!q) return ep;
@@ -37,7 +37,7 @@ async function ensureCoords(ep: RouteEndpoint): Promise<RouteEndpoint> {
     return cached ? { ...ep, lat: cached.lat, lng: cached.lng } : ep;
   }
   try {
-    const hits = await searchPlace(q);
+    const hits = await searchPlace(q, abroad);
     const first = hits[0];
     if (first) {
       stayGeoCache.set(q, { lat: first.lat, lng: first.lng });
@@ -167,7 +167,7 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
       setSelectedId(null);
       setNote('');
       try {
-        const [resolvedFrom, resolvedTo] = await Promise.all([ensureCoords(from), ensureCoords(to)]);
+        const [resolvedFrom, resolvedTo] = await Promise.all([ensureCoords(from, entry.scope === 'overseas'), ensureCoords(to, entry.scope === 'overseas')]);
         if (rid !== reqIdRef.current) return;
         const city = nextMode === 'bus' ? await recommendPublicTransit(resolvedFrom, resolvedTo, meansRef.current) : null;
         const list = city?.list ?? (await recommendTransitRoutes({ mode: nextMode, from: resolvedFrom, to: resolvedTo }));

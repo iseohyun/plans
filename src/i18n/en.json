@@ -2179,5 +2179,11 @@
 "체크인 날짜를 골라 주세요.": "Pick the check-in date.",
 "나서는 날이 귀가 날짜보다 빠릅니다.": "The leaving date is before the return date.",
 "체크아웃이 체크인보다 빠릅니다.": "Check-out is before check-in.",
-"「{0}」 들르기를 넣었습니다": "Added a visit to \"{0}\""
+"「{0}」 들르기를 넣었습니다": "Added a visit to \"{0}\"",
+"번지를 못 찾아 길이나 동까지만 찾았습니다. 고른 뒤 지도에서 정확한 자리를 눌러 맞춰 주세요.": "The exact number was not found, only the street or area. Pick it, then tap the exact spot on the map.",
+"번지를 못 찾아 길이나 동까지만 찾았습니다.": "The exact number was not found, only the street or area.",
+"해외 장소로 찾기": "Search outside Korea",
+"검색: 카카오맵": "Search: KakaoMap",
+"국내: 카카오맵 주소 · 장소 검색(키를 넣은 판만). 해외이거나 못 찾으면": "In Korea: KakaoMap address and place search (only in builds with a key). Abroad, or if nothing is found:",
+"대한민국": "South Korea"
 }

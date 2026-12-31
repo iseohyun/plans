@@ -1,7 +1,9 @@
+import { kakaoReady, searchKakao } from './kakaoSearch';
+
 /**
- * 주소 · 장소 이름 → 좌표. OpenStreetMap의 공개 Nominatim 서버를 쓴다.
+ * 주소 · 장소 이름 → 좌표. 국내는 카카오(kakaoSearch.ts), 해외이거나 카카오에서 못 찾으면 OpenStreetMap의 공개 Nominatim 서버를 쓴다.
  *
- * 이용 규칙(https://operations.osmfoundation.org/policies/nominatim/)을 이 파일에서 지킨다.
+ * Nominatim 이용 규칙(https://operations.osmfoundation.org/policies/nominatim/)을 이 파일에서 지킨다.
  * - 앱 전체에서 1초에 1건까지: 요청을 한 줄로 세우고 앞 요청과 1.1초 이상 띄운다.
  * - 자동완성 금지: 글자를 칠 때 부르지 않는다. 화면에서 「찾기」를 눌렀을 때만 부른다.
  * - 같은 검색을 되풀이하지 않는다: 이번 접속 동안 결과를 기억한다. 고른 좌표는 일정에 저장되므로 다시 묻지 않는다.
@@ -23,6 +25,25 @@ export interface GeoResult {
   country?: string;
   /** 결과 주소를 이루는 이름들(시도 · 시군구 · 동 …). 지역을 정할 때 경계 자료보다 먼저 쓴다 */
   adminNames: string[];
+  source?: 'kakao';
+  /** 번지는 못 찾고 길이나 동까지만 찾은 것 */
+  rough?: boolean;
+}
+
+/** 도로명 · 지번처럼 번호로 끝나는 주소인가: 「범어천로 62」 · 「남산동 92-1」 */
+export const hasNumber = (q: string) => /(?:[로길동리가]|번지)\s*\d+(?:-\d+)?(?:번지)?$/.test(q.trim());
+
+/** 번지를 찾았는데 길까지만 나왔으면 그렇게 표시하고, 구간마다 되풀이되는 같은 길은 하나로 */
+export function markRough(q: string, rows: (GeoResult & { number?: string })[]): GeoResult[] {
+  const wants = hasNumber(q);
+  const seen = new Set<string>();
+  return rows.flatMap(({ number, ...r }) => {
+    if (!wants || number) return [r];
+    const road = r.label.replace(/, \d{5}(?=,)/, '');
+    if (seen.has(road)) return [];
+    seen.add(road);
+    return [{ ...r, rough: true }];
+  });
 }
 
 const cache = new Map<string, GeoResult[]>();
@@ -52,20 +73,36 @@ async function request(q: string): Promise<GeoResult[]> {
     lon: string;
     address?: Record<string, string>;
   }[];
-  return rows.map((r) => ({
+  return markRough(q, rows.map((r) => ({
+    number: r.address?.house_number,
     label: r.display_name,
     lat: Number(r.lat),
     lng: Number(r.lon),
     countryCode: r.address?.country_code,
     country: r.address?.country,
     adminNames: Object.values(r.address ?? {}).filter((v): v is string => typeof v === 'string'),
-  }));
+  })));
 }
 
-/** 「찾기」를 눌렀을 때만 부른다. */
-export function searchPlace(query: string): Promise<GeoResult[]> {
+const kakaoCache = new Map<string, GeoResult[]>();
+
+/** 「찾기」를 눌렀을 때만 부른다. abroad면 카카오를 거치지 않는다(국내의 비슷한 이름이 나오지 않게) */
+export async function searchPlace(query: string, abroad = false): Promise<GeoResult[]> {
   const q = normalize(query);
-  if (!q) return Promise.resolve([]);
+  if (!q) return [];
+  if (kakaoReady && !abroad) {
+    try {
+      const rows = kakaoCache.get(q) ?? (await searchKakao(q));
+      kakaoCache.set(q, rows);
+      if (rows.length) return rows;
+    } catch (err) {
+      console.error('[plans] 카카오 검색 실패, Nominatim으로 찾습니다', err);
+    }
+  }
+  return searchOsm(q);
+}
+
+function searchOsm(q: string): Promise<GeoResult[]> {
   const hit = cache.get(q);
   if (hit) return Promise.resolve(hit);
   const run = queue.then(() => request(q));
@@ -76,6 +113,9 @@ export function searchPlace(query: string): Promise<GeoResult[]> {
     return results;
   });
 }
+
+/** 결과를 찾은 곳 */
+export const creditOf = (results: GeoResult[]) => (results[0]?.source === 'kakao' ? { text: '검색: 카카오맵', href: 'https://map.kakao.com' } : GEOCODER_CREDIT);
 
 export const GEOCODER_CREDIT = {
   text: '검색: Nominatim · © OpenStreetMap 기여자',

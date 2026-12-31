@@ -61,6 +61,7 @@ export function OpenSourcePage() {
             <tr>
               <td>주소 검색</td>
               <td>
+                국내: 카카오맵 주소 · 장소 검색(키를 넣은 판만). 해외이거나 못 찾으면{' '}
                 Nominatim (OpenStreetMap, ODbL 1.0) — 「찾기」를 눌렀을 때만 검색어 전송 ·{' '}
                 <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noreferrer">이용 규칙</a>
               </td>

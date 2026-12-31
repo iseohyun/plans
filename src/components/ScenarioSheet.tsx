@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icon';
-import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
+import { creditOf, searchPlace, type GeoResult } from '../services/geocode';
 import { openKoreanAddressSearch } from '../services/addressSearch';
 import { lookupRegion } from '../services/regionLookup';
 import { distanceText, type Here } from '../services/here';
@@ -186,14 +186,16 @@ export function ScenarioSheet({
     }
   };
 
-  const doSearch = async (overrideQuery?: string) => {
+  const doSearch = async (overrideQuery?: string, abroad = entry.scope === 'overseas', pick = false) => {
     const q = (overrideQuery ?? (draft.address || draft.place || draft.name)).trim();
     if (!q || searchBusy) return;
     setSearchBusy(true);
     setSearchErr(null);
     try {
-      const list = await searchPlace(q);
+      const list = await searchPlace(q, abroad);
+      if (pick && list.length === 1 && !list[0].rough) return pickResult(list[0]);
       setResults(list);
+      if (list.length && list.every((r) => r.rough)) setSearchErr('번지를 못 찾아 길이나 동까지만 찾았습니다.');
       if (!list.length) setSearchErr('검색 결과가 없습니다.');
     } catch (err) {
       setSearchErr(err instanceof Error ? err.message : String(err));
@@ -214,7 +216,7 @@ export function ScenarioSheet({
         place: d.place.trim() ? d.place : picked.buildingName ?? '',
         address: picked.address,
       }));
-      void doSearch(picked.roadAddress || picked.address);
+      void doSearch(picked.roadAddress || picked.address, false, true);
     } catch (err) {
       setSearchErr(err instanceof Error ? err.message : String(err));
     }
@@ -401,7 +403,7 @@ export function ScenarioSheet({
                       </button>
                     </li>
                   ))}
-                  <li className={s.credit}>{GEOCODER_CREDIT.text}</li>
+                  <li className={s.credit}>{creditOf(results).text}</li>
                 </ul>
               )}
             </label>

@@ -30,7 +30,10 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/check-app.mjs" https://iseohyun.com/sh-standard/webapp-common-gui/check-app.mjs
           node "$RUNNER_TEMP/check-app.mjs" . --base https://iseohyun.com/sh-standard/webapp-common-gui/
+      # 카카오 JavaScript 키: 저장소 변수(Settings → Secrets and variables → Actions → Variables). 없으면 국내 주소도 Nominatim으로 찾는다
       - run: npm run build
+        env:
+          VITE_KAKAO_JS_KEY: ${{ vars.VITE_KAKAO_JS_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist

@@ -56,7 +56,7 @@ export function PlaceSheet({ target, autoParking, onClose }: { target: PlaceTarg
   useEffect(() => {
     if (given) return;
     let alive = true;
-    searchPlace(query)
+    searchPlace(query, target.overseas)
       .then((hits) => alive && hits[0] && setFound({ lat: hits[0].lat, lng: hits[0].lng }))
       .catch(() => {})
       .finally(() => alive && setPlacing(false));

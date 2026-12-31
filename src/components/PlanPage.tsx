@@ -520,7 +520,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         const q = (st.address || st.name).trim();
         if (!q) continue;
         try {
-          const hits = await searchPlace(q);
+          const hits = await searchPlace(q, !!abroad);
           if (!alive) return;
           if (hits[0]) {
             setStayCoords((prev) => {

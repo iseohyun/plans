@@ -1,6 +1,6 @@
 import { checkOf } from '../services/feasibility';
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
+import { creditOf, searchPlace, type GeoResult } from '../services/geocode';
 import { openKoreanAddressSearch, type KoreanAddressPick } from '../services/addressSearch';
 import { lookupRegion, type RegionInfo } from '../services/regionLookup';
 import { regionLabel } from '../constants/regions';
@@ -277,13 +277,18 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
 
   /** 「찾기」를 눌렀을 때만 검색한다(자동완성 금지). */
   const [pickedAddr, setPickedAddr] = useState<KoreanAddressPick | null>(null);
-  const search = async (overrideQuery?: string) => {
+  /** abroad: 해외 장소로 찾기. pick: 번지까지 하나로 찾았으면 바로 고른다 */
+  const search = async (overrideQuery?: string, opts: { abroad?: boolean; pick?: boolean } = {}) => {
     const q = (overrideQuery ?? draft.address).trim();
     if (!q || searching) return;
     setSearching(true);
     setSearchError(null);
     try {
-      setResults(await searchPlace(q));
+      const found = await searchPlace(q, opts.abroad ?? !!abroad);
+      if (opts.pick && found.length === 1 && !found[0].rough) {
+        onChooseResult(found[0]);
+        setResults(null);
+      } else setResults(found);
     } catch (err) {
       console.error('[plans] 주소 검색 실패', err);
       setSearchError((err as Error).message);
@@ -305,7 +310,7 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
         place: draft.place.trim() ? draft.place : picked.buildingName ?? '',
         address: picked.address,
       });
-      void search(picked.roadAddress || picked.address);
+      void search(picked.roadAddress || picked.address, { abroad: false, pick: true });
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : String(err));
     }
@@ -560,12 +565,12 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
             </button>
           </div>
           {pickedAddr && pickedAddr.roadAddress && pickedAddr.jibunAddress && (
-            <div className={styles.seg} role="radiogroup" aria-label="주소 형식 선택">
+            <div className={styles.catChips} role="radiogroup" aria-label="주소 형식 선택">
               <button
                 type="button"
                 role="radio"
                 aria-checked={pickedAddr.selectedType === 'R'}
-                className={pickedAddr.selectedType === 'R' ? styles.segOn : ''}
+                className={`${styles.catChipBtn} ${pickedAddr.selectedType === 'R' ? styles.catChipBtnOn : ''}`}
                 onClick={() => switchPickedAddr('R')}
               >
                 도로명
@@ -574,7 +579,7 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
                 type="button"
                 role="radio"
                 aria-checked={pickedAddr.selectedType === 'J'}
-                className={pickedAddr.selectedType === 'J' ? styles.segOn : ''}
+                className={`${styles.catChipBtn} ${pickedAddr.selectedType === 'J' ? styles.catChipBtnOn : ''}`}
                 onClick={() => switchPickedAddr('J')}
               >
                 지번
@@ -597,6 +602,8 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
                     : '찾지 못했습니다. 번지를 빼고 도로 이름까지만 적거나, 장소 이름으로 찾거나, 지도에서 직접 눌러 주세요. 해외 장소라면 현지어나 영어 이름으로 찾아 보세요.'}
                 </p>
               ) : (
+                <>
+                {results.every((r) => r.rough) && <p className={styles.note}>번지를 못 찾아 길이나 동까지만 찾았습니다. 고른 뒤 지도에서 정확한 자리를 눌러 맞춰 주세요.</p>}
                 <ul>
                   {results.map((r, i) => (
                     <li key={`${r.lat},${r.lng},${i}`}>
@@ -613,9 +620,13 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
                     </li>
                   ))}
                 </ul>
+                </>
               )}
-              <a className={styles.credit} href={GEOCODER_CREDIT.href} target="_blank" rel="noreferrer">
-                {GEOCODER_CREDIT.text}
+              {results[0]?.source === 'kakao' && (
+                <button type="button" className={styles.linkBtn} onClick={() => void search(undefined, { abroad: true })} disabled={searching}>해외 장소로 찾기</button>
+              )}
+              <a className={styles.credit} href={creditOf(results).href} target="_blank" rel="noreferrer">
+                {creditOf(results).text}
               </a>
             </div>
           )}
