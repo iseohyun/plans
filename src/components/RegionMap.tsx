@@ -8,6 +8,7 @@ import { asksToMove, useMapLock, type LockedGesture } from './mapLock';
 import { LockToast, refocusRemote } from './MapLockParts';
 import { MapRemote, type MapReview } from './MapRemote';
 import { useMyLocation } from './useMyLocation';
+import { RideTrackButton, RideTrackNote, useRideTrack } from './RideTrackParts';
 import {
   buildFocusedStepParts,
   buildLegSegments,
@@ -919,6 +920,7 @@ export function RegionMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [focusedMove, subwayRegionMap, subwayHydrateTick],
   );
+  const ride = useRideTrack(focusedMove, focusedParts);
 
   const viewForStepPart = (fp: FocusedStepPart) => {
     if (!shapes) return null;
@@ -1004,6 +1006,14 @@ export function RegionMap({
     setDrawn([homeRef.current]);
   }, [resetSeq]);
 
+  // 위치 추적: 타고 있는 구간이 바뀌면 그 구간을 비춘다
+  const rideIdx = ride.on && !playing ? ride.overlay?.stepPart.idx ?? null : null;
+  useEffect(() => {
+    const nv = rideIdx !== null && focusedParts[rideIdx] ? viewForStepPart(focusedParts[rideIdx]) : null;
+    if (nv) setView(nv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideIdx]);
+
   const jumpToFocusedStep = (stepIdx: number) => {
     const fp = focusedParts[stepIdx];
     if (!fp) return;
@@ -1031,6 +1041,7 @@ export function RegionMap({
   // 실시간 GPS 또는 시뮬레이션 중 현재 통과 중인 교통편(걷기/버스/지하철) 상태 계산
   const liveOverlay = useMemo<LiveTransitOverlay | null>(() => {
     if (focusedMove && focusedParts.length) {
+      if (ride.on && !playing) return ride.overlay;
       if (focusPlayFrac !== null) return resolveLiveTransitFromProgress(focusedParts, focusPlayFrac);
       if (myLoc.loc) return resolveLiveTransitFromGps(focusedParts, myLoc.loc);
       return null;
@@ -1070,7 +1081,7 @@ export function RegionMap({
       return best;
     }
     return null;
-  }, [focusedMove, focusedParts, focusPlayFrac, myLoc.loc, playLegProgress, route]);
+  }, [focusedMove, focusedParts, focusPlayFrac, myLoc.loc, ride.on, ride.overlay, playing, playLegProgress, route]);
 
   // 지하철 구간이 포함된 이동을 집중하면 즉시 권역 전체 노선도를 프리로드(탑승 즉시 끊김 없이 출력)
   const preloadSubwayRegion = useMemo(() => {
@@ -1636,7 +1647,8 @@ export function RegionMap({
   const focusTaken: Box[] = [];
   const linePx = LINE_PX * mapFontScale;
   shapesRef.current = shapes;
-  const myLocPt = myLoc.loc ? shapes.pt([myLoc.loc.lng, myLoc.loc.lat]) : null;
+  const myAt = ride.fix ?? myLoc.loc;
+  const myLocPt = myAt ? shapes.pt([myAt.lng, myAt.lat]) : null;
 
   return wrap(
     <>
@@ -1701,6 +1713,14 @@ export function RegionMap({
             >
               <svg className="ico ico-14" aria-hidden="true"><use href={`/icons.svg#i-${playing ? 'pause' : 'play'}`} /></svg>
             </button>
+            <RideTrackButton
+              view={ride}
+              onStart={() => {
+                if (playing) onTogglePlay?.();
+                focusPlayFracRef.current = 0;
+                setFocusPlayFrac(null);
+              }}
+            />
             <button
               type="button"
               className={markStyles.simBtn}
@@ -1711,7 +1731,9 @@ export function RegionMap({
               <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-chevr" /></svg>
             </button>
             <span className={markStyles.simStatus}>
-              {liveOverlay?.liveLabel
+              {ride.status && !playing
+                ? ride.status
+                : liveOverlay?.liveLabel
                 ? liveOverlay.liveLabel
                 : liveOverlay
                   ? `${liveOverlay.stepPart.label} · ${liveOverlay.stepPart.step.destName} (${Math.round(liveOverlay.stepFrac * 100)}%)`
@@ -1736,13 +1758,15 @@ export function RegionMap({
             className={markStyles.simRange}
             min={0}
             max={1000}
-            value={Math.round((focusPlayFrac ?? 0) * 1000)}
+            value={Math.round((ride.on && !playing ? ride.simFrac : focusPlayFrac ?? 0) * 1000)}
+            disabled={ride.on && !playing}
             aria-label="이동 시뮬레이션 진행률"
             onPointerDown={() => { isScrubbingRef.current = true; }}
             onPointerUp={() => { isScrubbingRef.current = false; }}
             onPointerCancel={() => { isScrubbingRef.current = false; }}
             onChange={(e) => scrubFocusedProgress(Number(e.target.value) / 1000)}
           />
+          <RideTrackNote view={ride} />
         </div>
       )}
       {!focusedMove && playing && cur >= 0 && route && route.length > 0 && (() => {

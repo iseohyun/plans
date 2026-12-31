@@ -73,3 +73,9 @@ self.addEventListener('fetch', (e) => {
       ),
   );
 });
+
+// 위치 추적 알림(src/components/rideTrack.ts)을 누르면 열려 있는 화면으로 돌아간다
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((ws) => (ws[0] ? ws[0].focus() : self.clients.openWindow('/'))));
+});

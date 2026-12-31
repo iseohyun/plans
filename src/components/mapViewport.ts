@@ -537,7 +537,7 @@ export function buildFocusedStepParts(
   return out;
 }
 
-function interpolateLatLngs(pts: Array<{ lat: number; lng: number }>, frac: number): { lat: number; lng: number } {
+export function interpolateLatLngs(pts: Array<{ lat: number; lng: number }>, frac: number): { lat: number; lng: number } {
   if (!pts.length) return { lat: 0, lng: 0 };
   if (pts.length === 1) return pts[0];
   const cum = [0];
@@ -688,6 +688,9 @@ function buildOverlayForStep(
     liveLabel: `${shortMode} · ${formatMinutes(remMin)}`,
   };
 }
+
+/** 위치 추적: 이미 맞춘 구간 · 자리의 표시 */
+export const overlayAt = (part: FocusedStepPart, frac: number, pt: { lat: number; lng: number }) => buildOverlayForStep('gps', part, frac, pt);
 
 /** 환승 · 구간 경계 정확 진입용 진행률(0~1) */
 export function checkpointFracForStep(parts: FocusedStepPart[], idx: number): number {

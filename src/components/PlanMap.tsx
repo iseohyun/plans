@@ -5,6 +5,7 @@ import { useMapLock, type LockedGesture } from './mapLock';
 import { LockToast, refocusRemote } from './MapLockParts';
 import { MapRemote, type MapReview } from './MapRemote';
 import { useMyLocation } from './useMyLocation';
+import { RideTrackButton, RideTrackNote, useRideTrack } from './RideTrackParts';
 import {
   buildFocusedStepParts,
   buildLegSegments,
@@ -214,6 +215,7 @@ export function PlanMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [focusedMove, subwayRegionMap, subwayHydrateTick],
   );
+  const ride = useRideTrack(focusedMove, focusedParts);
   const myLoc = useMyLocation((pos) => {
     const map = mapRef.current;
     if (map) map.flyTo([pos.lat, pos.lng], Math.max(map.getZoom(), 15), { duration: 0.6 });
@@ -515,6 +517,13 @@ export function PlanMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusedMove, playing, focusedParts]);
 
+  // 위치 추적: 타고 있는 구간이 바뀌면 그 구간을 비춘다
+  const rideIdx = ride.on && !playing ? ride.overlay?.stepPart.idx ?? null : null;
+  useEffect(() => {
+    if (rideIdx !== null && focusedParts[rideIdx]) flyToStepPart(focusedParts[rideIdx], 0.5);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideIdx]);
+
   const jumpToFocusedStep = (stepIdx: number) => {
     const fp = focusedParts[stepIdx];
     if (!fp) return;
@@ -534,11 +543,12 @@ export function PlanMap({
 
   const liveOverlay = useMemo(() => {
     if (focusedMove && focusedParts.length) {
+      if (ride.on && !playing) return ride.overlay;
       if (focusPlayFrac !== null) return resolveLiveTransitFromProgress(focusedParts, focusPlayFrac);
       if (myLoc.loc) return resolveLiveTransitFromGps(focusedParts, myLoc.loc);
     }
     return null;
-  }, [focusedMove, focusedParts, focusPlayFrac, myLoc.loc]);
+  }, [focusedMove, focusedParts, focusPlayFrac, myLoc.loc, ride.on, ride.overlay, playing]);
 
   const preloadSubwayRegion = useMemo(() => {
     if (liveOverlay?.enhanced === 'subway' && liveOverlay.activeSubwayRegion) return liveOverlay.activeSubwayRegion;
@@ -1122,12 +1132,13 @@ export function PlanMap({
     }
   }, [focusBounds]);
 
+  const myAt = ride.fix ?? myLoc.loc;
   useEffect(() => {
     const grp = myLocLayerRef.current;
     if (!grp) return;
     grp.clearLayers();
-    if (!myLoc.loc) return;
-    const { lat, lng, accuracy } = myLoc.loc;
+    if (!myAt) return;
+    const { lat, lng, accuracy } = myAt;
     if (accuracy > 10) {
       L.circle([lat, lng], {
         radius: Math.min(accuracy, 2000),
@@ -1147,7 +1158,7 @@ export function PlanMap({
     })
       .bindTooltip(textTooltip('내 위치'), { direction: 'top' })
       .addTo(grp);
-  }, [myLoc.loc]);
+  }, [myAt]);
 
   return (
     <>
@@ -1217,6 +1228,14 @@ export function PlanMap({
             >
               <svg className="ico ico-14" aria-hidden="true"><use href={`/icons.svg#i-${playing ? 'pause' : 'play'}`} /></svg>
             </button>
+            <RideTrackButton
+              view={ride}
+              onStart={() => {
+                if (playing) onTogglePlay?.();
+                focusPlayFracRef.current = 0;
+                setFocusPlayFrac(null);
+              }}
+            />
             <button
               type="button"
               className={styles.simBtn}
@@ -1227,7 +1246,9 @@ export function PlanMap({
               <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-chevr" /></svg>
             </button>
             <span className={styles.simStatus}>
-              {liveOverlay?.liveLabel
+              {ride.status && !playing
+                ? ride.status
+                : liveOverlay?.liveLabel
                 ? liveOverlay.liveLabel
                 : liveOverlay
                   ? `${liveOverlay.stepPart.label} · ${liveOverlay.stepPart.step.destName} (${Math.round(liveOverlay.stepFrac * 100)}%)`
@@ -1252,13 +1273,15 @@ export function PlanMap({
             className={styles.simRange}
             min={0}
             max={1000}
-            value={Math.round((focusPlayFrac ?? 0) * 1000)}
+            value={Math.round((ride.on && !playing ? ride.simFrac : focusPlayFrac ?? 0) * 1000)}
+            disabled={ride.on && !playing}
             aria-label="이동 시뮬레이션 진행률"
             onPointerDown={() => { isScrubbingRef.current = true; }}
             onPointerUp={() => { isScrubbingRef.current = false; }}
             onPointerCancel={() => { isScrubbingRef.current = false; }}
             onChange={(e) => scrubFocusedProgress(Number(e.target.value) / 1000)}
           />
+          <RideTrackNote view={ride} />
         </div>
       )}
       {!focusedMove && playing && playId && (() => {

@@ -6,6 +6,8 @@ import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved }
 import { changeMove, createPlan, deletePlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setSurvey, setPlanHidden, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
+import { rememberBack, stopTrack } from './rideTrack';
+import { trackKeyOf, useTrack } from './RideTrackParts';
 import { AVERAGE, ratingsOf, refusedOn } from '../services/ratings';
 import { appFor, isOverseasTarget, mapTargetOf, openInMap } from '../services/mapApp';
 import { blurbOf, moveAlternative, parkingLine } from '../services/planCandidates';
@@ -1384,6 +1386,22 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusedMoveRef, plan.entries, plan.stays, stayPoints, mapEntries, legs, roads, abroad]);
+  /** 켜 둔 위치 추적(rideTrack.ts). 이 이동을 보고 있으면 돌아올 자리를 적어 두고, 다른 것을 보는 동안에는 지도 타이틀바의 단추로 돌아온다 */
+  const rideTrack = useTrack();
+  const trackedHere = !!rideTrack && !!activeFocusedMove && trackKeyOf(activeFocusedMove) === rideTrack.key;
+  useEffect(() => {
+    if (trackedHere && rideTrack) rememberBack(rideTrack.key, { planId: plan.id, move: focusedMoveRef });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trackedHere, rideTrack?.key, focusedMoveRef]);
+  const backToTrack = () => {
+    const back = rideTrack?.back;
+    if (back?.planId === plan.id) {
+      setPlaying(false);
+      setFocusedMoveRef(back.move as typeof focusedMoveRef);
+    } else {
+      stopTrack();
+    }
+  };
   const subwayCountries = useMemo(
     () => (settings.mapSubway ? [...new Set(plan.entries.flatMap((e) => (hasPoint(e) ? transitCountryAt([e.lat, e.lng]) ?? [] : [])))] : undefined),
     [settings.mapSubway, plan.entries],
@@ -1615,6 +1633,14 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           >
             <svg className="ico" aria-hidden="true"><use href={`/icons.svg#i-${playing ? 'pause' : 'play'}`} /></svg>
           </button>
+          {rideTrack?.on && !trackedHere && (() => {
+            const label = rideTrack.back?.planId === plan.id ? '위치 추적 중인 이동 보기' : '다른 플랜의 위치 추적 끄기';
+            return (
+              <button type="button" className="cg-map-tb-btn is-on" title={label} aria-label={label} onClick={backToTrack}>
+                <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-trail" /></svg>
+              </button>
+            );
+          })()}
         </div>
         <div className="cg-map-body">
           {mapMode === 'street' ? (
