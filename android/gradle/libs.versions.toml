@@ -1,0 +1,17 @@
+[versions]
+agp = "9.3.3"
+activity = "1.13.0"
+coreKtx = "1.19.0"
+webkit = "1.14.0"
+playLocation = "21.3.0"
+fragment = "1.8.9"
+
+[libraries]
+androidx-activity = { group = "androidx.activity", name = "activity-ktx", version.ref = "activity" }
+androidx-core = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
+play-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playLocation" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

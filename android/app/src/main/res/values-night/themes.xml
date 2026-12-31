@@ -1,0 +1,7 @@
+<resources>
+    <color name="app_bg">#161817</color>
+    <style name="Theme.Plans" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/app_bg</item>
+        <item name="android:colorAccent">@color/brand</item>
+    </style>
+</resources>

@@ -9,9 +9,13 @@ import './styles/map.css';
 import './styles/app-tokens.css';
 import './styles/base.css';
 import App from './App';
+import { AppLoginPage } from './components/AppLoginPage';
+import { appLoginNonce } from './services/appLogin';
+
+const loginNonce = appLoginNonce();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {loginNonce ? <AppLoginPage nonce={loginNonce} /> : <App />}
   </StrictMode>,
 );

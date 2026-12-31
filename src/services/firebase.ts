@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   getAuth,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -15,6 +16,8 @@ import {
   persistentMultipleTabManager,
   terminate,
 } from 'firebase/firestore';
+import { askAppLogin, takeAppLogin, type AppLogin } from './appLogin';
+import { isNative } from './native';
 import { clearOffline } from './offline';
 
 // iseohyun.com과 같은 Firebase 프로젝트. 웹용 설정값이라 공개되어도 된다.
@@ -129,7 +132,32 @@ export function watchAuth(cb: (user: User | null) => void) {
   });
 }
 
+/** 안드로이드 앱: 크롬에서 받은 로그인으로 들어간다 */
+async function enterWithAppLogin(r: AppLogin): Promise<string> {
+  const res = await signInWithCredential(auth, GoogleAuthProvider.credential(r.id, r.access));
+  setDriveAccessToken(r.access, 55 * 60_000, res.user.uid);
+  return r.access;
+}
+if (isNative) {
+  void takeAppLogin()
+    .then((r) => (r ? enterWithAppLogin(r) : null))
+    .catch((err) => console.warn('[plans] 앱 로그인을 잇지 못함', err));
+}
+
+/** 크롬에서 연 앱 로그인 화면이 쓴다. 앱에 넘길 구글 로그인 정보만 받는다 */
+export async function googlePopup() {
+  const provider = new GoogleAuthProvider();
+  provider.addScope(DRIVE_SCOPE);
+  const cred = GoogleAuthProvider.credentialFromResult(await signInWithPopup(auth, provider));
+  return { idToken: cred?.idToken, accessToken: cred?.accessToken };
+}
+
 export async function signInWithGoogle(withDrive = true): Promise<string | null> {
+  if (isNative) {
+    const r = await askAppLogin();
+    if (r) return enterWithAppLogin(r);
+    throw Object.assign(new Error('로그인을 마치지 않았습니다'), { code: 'auth/popup-closed-by-user' });
+  }
   const provider = new GoogleAuthProvider();
   if (withDrive) provider.addScope(DRIVE_SCOPE);
   try {

@@ -1,3 +1,4 @@
+import { callNative, isNative } from './native';
 import { createContext, useContext } from 'react';
 import { CUSTOM_VARS, HEX_RE, SKY, deriveTheme, fitSea, type CustomTheme, type SeaContext } from './themeColors';
 import { DEFAULT_CATEGORIES, type PlanCategory } from './categories';
@@ -373,6 +374,7 @@ function applyCustomTheme(c: CustomTheme | null) {
 export function syncSystemBars() {
   const color = getComputedStyle(document.documentElement).getPropertyValue('--sunken').trim();
   if (!color) return;
+  if (isNative && /^#[0-9a-f]{6}$/i.test(color)) void callNative('bars', { color }).catch(() => {});
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   metas.forEach((m, i) => {
     if (i === 0) {

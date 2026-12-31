@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { interpolateLatLngs, overlayAt, type FocusedMoveSpec, type FocusedStepPart, type LiveTransitOverlay } from './mapViewport';
 import { getTrack, refineTrack, shownPos, startTrack, stopTrack, subscribeTrack, type Fix } from './rideTrack';
+import { isNative } from '../services/native';
 import styles from './MapMarks.module.css';
 
 export const useTrack = () => useSyncExternalStore(subscribeTrack, getTrack);
@@ -51,7 +52,7 @@ export function useRideTrack(move: FocusedMoveSpec | null | undefined, parts: Fo
     : t.last
       ? `${t.last.title} · ${t.last.body}`
       : t.on
-        ? `${t.muted ? '알림이 꺼져 있어 진동과 이 줄로만 알립니다. ' : ''}내릴 곳 앞에서 알립니다. 화면을 켜 두세요.`
+        ? `${t.muted ? '알림이 꺼져 있어 진동과 이 줄로만 알립니다. ' : ''}내릴 곳 앞에서 알립니다. ${isNative ? '화면을 꺼도 됩니다.' : '화면을 켜 두세요.'}`
         : '';
   return {
     on: !!t?.on,

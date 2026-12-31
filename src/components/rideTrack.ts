@@ -3,8 +3,10 @@
  * 내릴 곳에 다가가면 알림 · 진동으로 알린다. 화면을 옮겨도 이어지도록 컴포넌트가 아니라 여기서 한 이동만 맡는다.
  * - 위치는 기기 안에서만 쓰고 저장하거나 내보내지 않는다.
  * - 브라우저는 화면이 꺼지거나 다른 앱을 보는 동안 위치를 주지 않는다. 그래서 켜 둔 동안 화면이 꺼지지 않게 붙잡는다.
+ * - 안드로이드 앱(android/의 RideService)에서는 앱이 위치와 시각을 이어 주므로 화면을 꺼도 되고, 알림도 앱이 띄운다.
  * - 지하라 위치가 끊기면 마지막으로 확인한 자리에서 걸리는 시간만큼 나아간 것으로 짐작하고, 짐작임을 적는다.
  */
+import { callNative, isNative, onNative } from '../services/native';
 import { distanceKm } from '../services/nearStation';
 import { showToast } from '../services/toast';
 import type { FocusedStepPart } from './mapViewport';
@@ -230,6 +232,10 @@ const canNotify = () => 'Notification' in window && Notification.permission === 
 
 async function ring(a: RideAlert) {
   showToast(a.title);
+  if (isNative) {
+    await callNative('alert', { title: a.title, body: a.body }).catch((e) => console.warn('[plans] 알림을 띄우지 못함', e));
+    return;
+  }
   try {
     navigator.vibrate?.([400, 150, 400]);
   } catch {
@@ -265,10 +271,24 @@ function apply(r: { st: RideState; alerts: RideAlert[] }, more: Partial<RideTrac
   set({ ...track, ...more, st: r.st, last: r.alerts[r.alerts.length - 1] ?? track.last });
   r.alerts.forEach((a) => void ring(a));
   if (r.st.done) halt();
+  else if (isNative) tellApp();
+}
+
+let told = '';
+/** 앱의 「추적 중」 알림에 지금 구간을 적는다. 글이 바뀔 때만 */
+function tellApp() {
+  const p = track && shownPos(track.parts, track.st, track.now);
+  const part = p && track?.parts[p.idx];
+  const text = track?.st.off ? '길에서 벗어남 · 계속 확인 중' : part ? `${part.label} → ${placeName(part.step.destName)}` : '위치 찾는 중';
+  if (text === told) return;
+  told = text;
+  void callNative('rideText', { text }).catch(() => {});
 }
 
 /** 위치 받기를 멈춘다. 마지막 모습은 남긴다 */
 function halt() {
+  if (isNative && track?.on) void callNative('ride', { on: false }).catch(() => {});
+  told = '';
   if (watchId !== null) navigator.geolocation.clearWatch(watchId);
   if (timer !== null) window.clearInterval(timer);
   document.removeEventListener('visibilitychange', holdScreen);
@@ -282,13 +302,42 @@ export function stopTrack() {
   set(null);
 }
 
+function gotFix(fix: Fix) {
+  if (!track?.on) return;
+  const now = Date.now();
+  apply(onFix(track.parts, track.st, fix, now), { fix, now });
+}
+function tick() {
+  if (!track?.on) return;
+  const now = Date.now();
+  apply(onTick(track.parts, track.st, now), { now });
+}
+if (isNative) {
+  onNative<Fix>('fix', gotFix);
+  onNative('tick', tick);
+  // 알림의 「추적 끄기」를 눌렀거나 앱이 이어 가지 못함
+  onNative('rideEnd', stopTrack);
+}
+
 export function startTrack(key: string, parts: FocusedStepPart[]) {
-  if (!('geolocation' in navigator)) {
+  if (!isNative && !('geolocation' in navigator)) {
     showToast('이 브라우저는 위치 정보를 지원하지 않습니다');
     return;
   }
   stopTrack();
-  set({ key, on: true, parts, st: EMPTY_RIDE, fix: null, now: Date.now(), last: null, muted: !canNotify() });
+  set({ key, on: true, parts, st: EMPTY_RIDE, fix: null, now: Date.now(), last: null, muted: !isNative && !canNotify() });
+  if (isNative) {
+    callNative<{ notify: boolean }>('ride', { on: true }).then(
+      (r) => {
+        if (track?.on && track.key === key) set({ ...track, muted: !r.notify });
+      },
+      (e: Error) => {
+        if (track?.key === key) stopTrack();
+        showToast(e.message);
+      },
+    );
+    return;
+  }
   if ('Notification' in window && Notification.permission === 'default') {
     void Promise.resolve(Notification.requestPermission()).then(() => {
       if (track) set({ ...track, muted: !canNotify() });
@@ -296,10 +345,7 @@ export function startTrack(key: string, parts: FocusedStepPart[]) {
   }
   watchId = navigator.geolocation.watchPosition(
     (p) => {
-      if (!track?.on) return;
-      const fix = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || 0 };
-      const now = Date.now();
-      apply(onFix(track.parts, track.st, fix, now), { fix, now });
+      gotFix({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || 0 });
     },
     (err) => {
       // 지하에서 잠깐 못 찾는 것은 계속 기다린다
@@ -309,11 +355,7 @@ export function startTrack(key: string, parts: FocusedStepPart[]) {
     },
     { enableHighAccuracy: true, timeout: 20_000, maximumAge: 5_000 },
   );
-  timer = window.setInterval(() => {
-    if (!track?.on) return;
-    const now = Date.now();
-    apply(onTick(track.parts, track.st, now), { now });
-  }, 5_000);
+  timer = window.setInterval(tick, 5_000);
   document.addEventListener('visibilitychange', holdScreen);
   void holdScreen();
 }

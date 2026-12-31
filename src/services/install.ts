@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isNative } from './native';
 
 /** 브라우저가 앱 설치(홈 화면에 추가)를 제안할 수 있을 때 주는 이벤트 */
 interface InstallPromptEvent extends Event {
@@ -13,7 +14,7 @@ const notify = () => listeners.forEach((f) => f());
 /** 설치한 앱으로 열렸는지(설치를 마쳤으면 레일의 설치 단추를 숨긴다) */
 const standalone = () =>
   window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-let installed = typeof window !== 'undefined' && standalone();
+let installed = typeof window !== 'undefined' && (isNative || standalone());
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => {
