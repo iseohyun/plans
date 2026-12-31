@@ -1,3 +1,4 @@
+import { checkOf } from '../services/feasibility';
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
 import { openKoreanAddressSearch, type KoreanAddressPick } from '../services/addressSearch';
@@ -48,12 +49,18 @@ export interface Draft {
   phone: string;
   hours: string;
   closedDays: string;
+  /** 일정 검증에 쓰는 값(details.check) */
+  entryBy: string;
+  breakTime: string;
+  lastOrder: string;
+  /** 선착순: 예 · 아니오 · 모름('') */
+  firstCome: '' | 'yes' | 'no';
   /** 이곳에 주차공간이 있음(details.parking.onsite) */
   parking: boolean;
 }
 
 export const emptyDraft = (date = ''): Draft => ({
-  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', category: '', branch: '', address: '', point: null, links: [], phone: '', hours: '', closedDays: '', parking: false,
+  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', category: '', branch: '', address: '', point: null, links: [], phone: '', hours: '', closedDays: '', entryBy: '', breakTime: '', lastOrder: '', firstCome: '', parking: false,
 });
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -70,6 +77,7 @@ function detailStr(d: EntryDetails | undefined, ...keys: string[]): string {
 
 /** 저장된 일정 → 상자 값 */
 export function draftFrom(e: PlanEntry): Draft {
+  const check = checkOf(e.details);
   return {
     name: e.name,
     date: e.date,
@@ -92,6 +100,10 @@ export function draftFrom(e: PlanEntry): Draft {
     phone: entryPhoneOf(e.details) ?? '',
     hours: detailStr(e.details, 'hours', '운영시간'),
     closedDays: detailStr(e.details, 'closedDays', '휴무일'),
+    entryBy: check.entryBy ?? '',
+    breakTime: check.breakTime ?? '',
+    lastOrder: check.lastOrder ?? '',
+    firstCome: check.firstCome === undefined ? '' : check.firstCome ? 'yes' : 'no',
     parking: !!parkingOf(e.details?.parking)?.onsite,
   };
 }
@@ -109,6 +121,16 @@ export function detailsFromDraft(draft: Draft, prev?: EntryDetails): EntryDetail
   if (draft.phone.trim()) next.phone = draft.phone.trim();
   if (draft.hours.trim()) next.hours = draft.hours.trim();
   if (draft.closedDays.trim()) next.closedDays = draft.closedDays.trim();
+  const { entryBy: _by, breakTime: _rest, lastOrder: _last, firstCome: _first, ...others } = (prev?.check ?? {}) as Record<string, unknown>;
+  const check = {
+    ...others,
+    ...(draft.entryBy.trim() ? { entryBy: draft.entryBy.trim() } : {}),
+    ...(draft.breakTime.trim() ? { breakTime: draft.breakTime.trim() } : {}),
+    ...(draft.lastOrder.trim() ? { lastOrder: draft.lastOrder.trim() } : {}),
+    ...(draft.firstCome ? { firstCome: draft.firstCome === 'yes' } : {}),
+  };
+  if (Object.keys(check).length) next.check = check;
+  else delete next.check;
   const park = parkingOf(prev?.parking);
   if (!!park?.onsite !== draft.parking) {
     const { onsite: _onsite, ...rest } = park ?? {};
@@ -617,6 +639,27 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
         <label>
           <span>휴무일</span>
           <input value={draft.closedDays} onChange={(e) => set('closedDays', e.target.value)} maxLength={120} placeholder="예: 매주 월요일" />
+        </label>
+        {/* 일정 검증에 쓰는 값: 확인해서 없으면 「없음」이라고 적는다 */}
+        <label>
+          <span>입장 마감</span>
+          <input value={draft.entryBy} onChange={(e) => set('entryBy', e.target.value)} maxLength={60} placeholder="예: 20:30 (없으면 없음)" />
+        </label>
+        <label>
+          <span>선착순</span>
+          <select value={draft.firstCome} onChange={(e) => set('firstCome', e.target.value as Draft['firstCome'])}>
+            <option value="">모름</option>
+            <option value="yes">선착순 · 인원 제한 있음</option>
+            <option value="no">선착순 아님</option>
+          </select>
+        </label>
+        <label>
+          <span>브레이크타임</span>
+          <input value={draft.breakTime} onChange={(e) => set('breakTime', e.target.value)} maxLength={60} placeholder="예: 15:00~17:00" />
+        </label>
+        <label>
+          <span>라스트오더</span>
+          <input value={draft.lastOrder} onChange={(e) => set('lastOrder', e.target.value)} maxLength={60} placeholder="예: 20:30" />
         </label>
 
         <label className={`${styles.wide} ${styles.check}`}>

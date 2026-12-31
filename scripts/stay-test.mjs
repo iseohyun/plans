@@ -166,7 +166,7 @@ eq([files.size, (await m.cachedGuides()).length], [0, 0], '되돌리면 파일�
 const text = Object.fromEntries(m.DEFAULT_GUIDES.map(({ id }) => [id, readFileSync(join(root, `public/guides/${id}.md`), 'utf8')]));
 const blocks = (id) => [...text[id].matchAll(/```json\r?\n([\s\S]*?)```/g)].map((x) => (x[1].trim().startsWith('{') ? JSON.parse(x[1]) : JSON.parse(`{${x[1]}}`)));
 const asEntry = (x) => m.byosToPlan(m.planToByos({ id: 'p', title: 't', stays: [], entries: [E('a', D1, '10:00', x)] }).doc).entries[0];
-eq(blocks('common').length, 3, '공통 예시 읽기');
+eq(blocks('common').length, 4, '공통 예시 읽기');
 const homeStay = m.byosToPlan({ ...m.planToByos({ id: 'p', title: 't', entries: [], stays: [] }).doc, data: { entries: [], stays: [blocks('common')[1]] } }).stays[0];
 eq([homeStay.memo, m.checkInAt(homeStay), m.isHomeName(homeStay.name)], ['밤샘 일정 전 낮잠, 핫팩 챙기기', '17:00', true], '집 예시가 그대로 읽힘');
 eq(['domestic', 'japan'].map((id) => blocks(id)[0].details.rating.split(' · ').map((x) => x.split(' ')[0])), [['카카오', '구글'], ['구글', '야후']], '나라마다 평점 사이트');

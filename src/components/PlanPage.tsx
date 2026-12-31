@@ -21,6 +21,8 @@ import { isStayId, neighborsOf, moveSlots, stayEntry, stayOfId, withStayStops } 
 import { BottomSheet } from './BottomSheet';
 import { PlaceSheet, type PlaceTarget } from './PlaceSheet';
 import { travelOf } from '../services/planBasics';
+import { PlanCheckBar } from './CheckParts';
+import { altTarget, checkEntry, prevOf } from '../services/feasibility';
 import { PlanBasicsBar } from './PlanBasicsBar';
 import { MoveSheet } from './MoveSheet';
 import { MoveDetailSheet } from './MoveDetailSheet';
@@ -1813,6 +1815,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       {error && !formOpen && <p className={page.error}>{error}</p>}
       <PlanBasicsBar key={plan.id} text={plan.basics?.text} survey={plan.basics?.survey} onSave={readOnly ? undefined : (text) => setBasics(uid, plan.id, text)}
         onSaveSurvey={readOnly ? undefined : (s) => setSurvey(uid, plan.id, s)} />
+      <PlanCheckBar plan={plan} car={travelBy === 'car'} onOpen={(entryId) => setDetailTarget({ entryId })} />
       {/* 다른 곳에서 복사해 온 플랜: 출처 · 확인 · 고르기 · 기록. 열 때 저절로 한 번 확인한다 */}
       {plan.source && !readOnly && <SourceBar uid={uid} plan={plan} editMode={editMode} />}
       {/* BYOS 실시간 공유 링크에서 받아 연동된 플랜: 버전 비교 · 업데이트 반영 · 끊김 피드백 */}
@@ -2024,6 +2027,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             entry={de}
             altIndex={altIdx}
             badgeLabel={badgeLabel}
+            checks={checkEntry(alt ? altTarget(de, alt) : de, { prev: prevOf(plan.entries, plan.stays ?? [], de), car: travelBy === 'car' })}
             reach={typeof alt?.lat === 'number' && typeof alt.lng === 'number' ? reach.get(reachKey({ lat: alt.lat, lng: alt.lng })) : undefined}
             overseas={de.scope ? de.scope === 'overseas' : !!abroad}
             abroad={abroad}

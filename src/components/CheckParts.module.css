@@ -1,0 +1,25 @@
+/* 일정 검증: 플랜 맨 위의 줄과 상세 서랍의 묶음 */
+.bar { border-bottom: 1px solid var(--line); }
+.bar summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 44px; cursor: pointer; list-style: none; }
+.bar summary::-webkit-details-marker { display: none; }
+.bar[open] summary > :first-child { transform: rotate(180deg); }
+.barTitle { font-size: 0.95rem; font-weight: 700; margin-right: 4px; }
+.level { flex: none; padding: 1px 8px; border-radius: var(--r-pill); font-size: 0.875rem; font-weight: 700; white-space: nowrap; color: var(--muted); border: 1px solid var(--line); }
+.level[data-level='bad'] { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+.level[data-level='warn'] { border-color: var(--danger); color: var(--danger); }
+.list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; }
+.list button { display: flex; gap: 8px; align-items: baseline; width: 100%; min-height: 36px; padding: 4px 0; border: 0; background: none; font: inherit; color: var(--fg); text-align: left; cursor: pointer; }
+.when { flex: none; color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rows li { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 0.9rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.rows .level { justify-self: start; }
+.section { display: grid; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.section h4 { margin: 0; font-size: 0.9rem; }
+.head { display: flex; justify-content: space-between; gap: 8px; }
+.head small { font-weight: 400; font-size: 0.875rem; color: var(--muted); }
+.more { justify-self: start; min-height: 36px; padding: 0; border: 0; background: none; font: inherit; font-size: 0.875rem; color: var(--accent); cursor: pointer; }
+.notes { display: grid; gap: 6px; }
+.notes ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 0.9rem; line-height: 1.5; }
+.notes li { overflow-wrap: anywhere; }
+.notes a, .notes small { display: flex; align-items: center; gap: 4px; font-size: 0.875rem; color: var(--accent); }
+.notes small { color: var(--muted); }

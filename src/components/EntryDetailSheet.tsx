@@ -1,6 +1,8 @@
 import { REFUSED, refusedOn } from '../services/ratings';
 import { useState, type FormEvent } from 'react';
 import type { Reach } from '../services/reach';
+import type { CheckItem } from '../services/feasibility';
+import { CheckSection } from './CheckParts';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icon';
 import { EntryForm, detailsFromDraft, draftFrom, type Draft } from './EntryForm';
@@ -30,6 +32,8 @@ interface Props {
   initialEdit?: boolean;
   /** 현재 위치에서 이 후보까지의 안내(알 때만). 후보 상세의 첫 줄 */
   reach?: Reach;
+  /** 이 일정(후보)이 소화되는지 살핀 결과 */
+  checks?: CheckItem[];
   onClose: () => void;
   /** 지도 아이콘: 행선지 지도 · 주차장 서랍 */
   onMap: (target: Omit<PlaceTarget, 'id'>) => void;
@@ -63,7 +67,7 @@ const KNOWN_KEYS = new Set([
   'hours', '운영시간',
   'closedDays', '휴무일',
   'phone', '전화번호', 'tel',
-  'rating', '평점', 'ratingRefused',
+  'rating', '평점', 'ratingRefused', 'check',
 ]);
 
 function strOf(d: EntryDetails | undefined, ...keys: string[]): string {
@@ -111,6 +115,7 @@ export function EntryDetailSheet({
   readOnly = false,
   initialEdit = false,
   reach,
+  checks,
   onClose,
   onMap,
   onSaveEntry,
@@ -465,6 +470,7 @@ export function EntryDetailSheet({
         </form>
       ) : (
         <div className={s.body}>
+          <CheckSection items={checks ?? []} details={details} />
           {!hasPrimary ? (
             <p className={page.muted}>
               {detailRows.length > 0
