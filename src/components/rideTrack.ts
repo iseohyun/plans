@@ -6,6 +6,7 @@
  * - 안드로이드 앱(android/의 RideService)에서는 앱이 위치와 시각을 이어 주므로 화면을 꺼도 되고, 알림도 앱이 띄운다.
  * - 지하라 위치가 끊기면 마지막으로 확인한 자리에서 걸리는 시간만큼 나아간 것으로 짐작하고, 짐작임을 적는다.
  */
+import { t } from '../i18n';
 import { callNative, isNative, onNative } from '../services/native';
 import { distanceKm } from '../services/nearStation';
 import { showToast } from '../services/toast';
@@ -233,7 +234,7 @@ const canNotify = () => 'Notification' in window && Notification.permission === 
 async function ring(a: RideAlert) {
   showToast(a.title);
   if (isNative) {
-    await callNative('alert', { title: a.title, body: a.body }).catch((e) => console.warn('[plans] 알림을 띄우지 못함', e));
+    await callNative('alert', { title: t(a.title), body: t(a.body) }).catch((e) => console.warn('[plans] 알림을 띄우지 못함', e));
     return;
   }
   try {
@@ -242,12 +243,12 @@ async function ring(a: RideAlert) {
     // 진동이 없는 기기
   }
   if (!canNotify()) return;
-  const opts = { body: a.body, tag: 'plans-ride', renotify: true, icon: '/icon-192.png', vibrate: [400, 150, 400] } as NotificationOptions;
+  const opts = { body: t(a.body), tag: 'plans-ride', renotify: true, icon: '/icon-192.png', vibrate: [400, 150, 400] } as NotificationOptions;
   try {
     // 안드로이드 크롬은 서비스 워커로만 알림을 띄울 수 있다
     const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) await reg.showNotification(a.title, opts);
-    else new Notification(a.title, opts);
+    if (reg) await reg.showNotification(t(a.title), opts);
+    else new Notification(t(a.title), opts);
   } catch (e) {
     console.warn('[plans] 알림을 띄우지 못함', e);
   }
@@ -282,7 +283,7 @@ function tellApp() {
   const text = track?.st.off ? '길에서 벗어남 · 계속 확인 중' : part ? `${part.label} → ${placeName(part.step.destName)}` : '위치 찾는 중';
   if (text === told) return;
   told = text;
-  void callNative('rideText', { text }).catch(() => {});
+  void callNative('rideText', { text: t(text) }).catch(() => {});
 }
 
 /** 위치 받기를 멈춘다. 마지막 모습은 남긴다 */

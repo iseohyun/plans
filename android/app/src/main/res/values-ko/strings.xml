@@ -1,0 +1,11 @@
+<resources>
+    <string name="ride_on">위치 추적 중</string>
+    <string name="ride_alerts">내릴 곳 알림</string>
+    <string name="ride_stop">추적 끄기</string>
+    <string name="ride_finding">위치 찾는 중</string>
+    <string name="ride_lost">위치 추적이 끊겼습니다</string>
+    <string name="ride_lost_body">눌러서 앱을 열고 추적을 다시 켜 주세요</string>
+    <string name="location_blocked">위치 권한이 막혀 있습니다. 앱 설정에서 정확한 위치를 허용해 주세요.</string>
+    <string name="webview_old">Play 스토어에서 「Android 시스템 WebView」를 업데이트한 뒤 다시 열어 주세요.</string>
+    <string name="offline">인터넷에 연결되지 않았습니다.\n연결한 뒤 화면을 누르면 다시 엽니다.</string>
+</resources>

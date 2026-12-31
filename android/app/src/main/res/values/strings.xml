@@ -1,3 +1,12 @@
 <resources>
-    <string name="app_name">Plans</string>
+    <string name="app_name" translatable="false">Plans</string>
+    <string name="ride_on">Tracking your ride</string>
+    <string name="ride_alerts">Get-off alerts</string>
+    <string name="ride_stop">Stop tracking</string>
+    <string name="ride_finding">Finding your location</string>
+    <string name="ride_lost">Ride tracking stopped</string>
+    <string name="ride_lost_body">Tap to open the app and turn tracking on again</string>
+    <string name="location_blocked">Location permission is blocked. Allow precise location in the app settings.</string>
+    <string name="webview_old">Update \"Android System WebView\" in the Play Store, then open the app again.</string>
+    <string name="offline">No internet connection.\nConnect, then tap the screen to try again.</string>
 </resources>

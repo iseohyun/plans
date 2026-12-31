@@ -101,11 +101,11 @@ class RideService : Service() {
         private fun send(ev: String, data: Any?) = listener?.invoke(ev, data) ?: Unit
 
         private var running: RideService? = null
-        private var text = "위치 찾는 중"
+        private var text = ""
         val isRunning get() = running != null
 
         fun start(c: Context) {
-            text = "위치 찾는 중"
+            text = c.getString(R.string.ride_finding)
             ContextCompat.startForegroundService(c, Intent(c, RideService::class.java))
         }
 

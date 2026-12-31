@@ -46,7 +46,7 @@ class Bridge(private val act: MainActivity) {
                     if (located) {
                         RideService.start(act)
                         ok(JSONObject().put("notify", Notices.canNotify(act)))
-                    } else fail("위치 권한이 막혀 있습니다. 앱 설정에서 정확한 위치를 허용해 주세요.")
+                    } else fail(act.getString(R.string.location_blocked))
                 } else {
                     RideService.stop(act)
                     ok(null)

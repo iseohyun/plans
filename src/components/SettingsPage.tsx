@@ -5,7 +5,7 @@ import { connectGoogleDrive, getDriveAccessToken, type User } from '../services/
 import type { Plan } from '../types/plan';
 import { createPlanFromData, describeError } from '../services/planStore';
 import { ShByos, exportPlanAsByosFile, hydrateByosPlan, planToByos } from '../services/byosPlan';
-import { LANGS, currentLang, setLang } from '../i18n';
+import { LANGS, currentLang, setLang, t } from '../i18n';
 import { syncWithGoogleDrive } from '../services/byosStorage';
 import { countFirestorePlans, migrateFirestoreToByos } from '../services/firestoreMigrate';
 import { useByosSyncState } from '../services/hooks';
@@ -413,7 +413,7 @@ export function SettingsPage({
                         />
                         <input
                           className={styles.catNameInput}
-                          value={cat.name}
+                          value={DEFAULT_CATEGORIES.some((d) => d.id === cat.id && d.name === cat.name) ? t(cat.name) : cat.name}
                           maxLength={24}
                           aria-label="카테고리 이름"
                           onChange={(e) => {

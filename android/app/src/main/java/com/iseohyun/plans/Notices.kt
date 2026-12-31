@@ -17,8 +17,8 @@ object Notices {
     private val BUZZ = longArrayOf(0, 400, 150, 400, 150, 400)
 
     private fun channels(c: Context) = NotificationManagerCompat.from(c).createNotificationChannelsCompat(listOf(
-        NotificationChannelCompat.Builder(RIDE, NotificationManagerCompat.IMPORTANCE_LOW).setName("위치 추적 중").build(),
-        NotificationChannelCompat.Builder(ALERT, NotificationManagerCompat.IMPORTANCE_HIGH).setName("내릴 곳 알림")
+        NotificationChannelCompat.Builder(RIDE, NotificationManagerCompat.IMPORTANCE_LOW).setName(c.getString(R.string.ride_on)).build(),
+        NotificationChannelCompat.Builder(ALERT, NotificationManagerCompat.IMPORTANCE_HIGH).setName(c.getString(R.string.ride_alerts))
             .setVibrationEnabled(true).setVibrationPattern(BUZZ).build(),
     ))
 
@@ -36,13 +36,13 @@ object Notices {
         return NotificationCompat.Builder(c, RIDE)
             .setSmallIcon(R.drawable.ic_stat_plans)
             .setColor(c.getColor(R.color.brand))
-            .setContentTitle("위치 추적 중")
+            .setContentTitle(c.getString(R.string.ride_on))
             .setContentText(text)
             .setContentIntent(open(c))
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
-            .addAction(0, "추적 끄기", stop)
+            .addAction(0, c.getString(R.string.ride_stop), stop)
             .build()
     }
 

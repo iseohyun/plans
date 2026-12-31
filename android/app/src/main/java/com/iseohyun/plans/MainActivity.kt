@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            root.addView(note("Play 스토어에서 「Android 시스템 WebView」를 업데이트한 뒤 다시 열어 주세요."))
+            root.addView(note(getString(R.string.webview_old)))
             return
         }
         gotLogin(intent)
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
 
             // 통신이 없으면 서비스 워커(public/sw.js)의 저장본이 열린다. 한 번도 열지 못한 때만 여기로 온다
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame && offline == null) offline = note("인터넷에 연결되지 않았습니다.\n연결한 뒤 화면을 누르면 다시 엽니다.").also {
+                if (request.isForMainFrame && offline == null) offline = note(getString(R.string.offline)).also {
                     it.setOnClickListener { _ ->
                         root.removeView(offline)
                         offline = null
@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
     private fun rideLost() {
         if (!RideService.isRunning) return
         RideService.stop(this)
-        Notices.alert(this, "위치 추적이 끊겼습니다", "눌러서 앱을 열고 추적을 다시 켜 주세요")
+        Notices.alert(this, getString(R.string.ride_lost), getString(R.string.ride_lost_body))
     }
 
     // ── 화면(웹)이 시키는 일 ──

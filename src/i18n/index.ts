@@ -31,6 +31,10 @@ export function setLang(lang: Lang) {
   location.reload();
 }
 
+/** 화면에 그려지지 않는 글(기기 알림 · 입력 칸의 값)을 화면 언어로. 한국어면 그대로 */
+let active: Translate = (s) => s;
+export const t: Translate = (s) => active(s);
+
 const ATTRS = ['title', 'aria-label', 'placeholder', 'alt', 'aria-valuetext', 'label'];
 const SKIP = 'script,style,textarea,[translate="no"],[contenteditable="true"]';
 
@@ -82,7 +86,8 @@ export async function startLang(): Promise<void> {
   try {
     const loading = import('./en.json').then((m) => {
       document.documentElement.lang = lang;
-      watch(compile(m.default as Record<string, string>));
+      active = compile(m.default as Record<string, string>);
+      watch(active);
     });
     loading.catch(() => {});
     // 통신이 느려도 빈 화면으로 붙잡지 않는다. 늦게 오면 그때 바뀐다
