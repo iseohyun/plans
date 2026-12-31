@@ -20,6 +20,7 @@ import { showToast } from './toast';
  *   ├── index.json
  *   ├── plans/{planId}.plan.json
  *   ├── plans/assets/{planId}-{assetId}.jpg
+ *   ├── guides/{guideId}.guide.json
  *   └── shared/{shareId}.share.json
  * - 다른 기기 · myLore(구글 캘린더) · LLM이 같은 플랜을 고쳤으면 통째로 고르지 않고 칸마다 합친다(services/planMerge.ts).
  */
@@ -484,6 +485,36 @@ export async function deleteDriveShareFile(fileId: string): Promise<void> {
   const token = getDriveAccessToken();
   if (!token) throw new Error('Google Drive에 먼저 연결해 주세요.');
   await deleteDriveFile(token, fileId);
+}
+
+// ── AI 입력 가이드(guides/{id}.guide.json). 규칙은 services/guides.ts ──
+
+export interface DriveGuideFile {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+}
+
+const guideFolder = async (token: string) => ensureFolder(token, (await ensureDriveFolders(token)).rootId, 'guides');
+
+export const listDriveGuides = async (token: string): Promise<DriveGuideFile[]> =>
+  (await listDriveFilesIn(token, await guideFolder(token))).filter((f) => f.name.endsWith('.guide.json'));
+
+export const readDriveGuide = (token: string, fileId: string) => downloadDriveJson(token, fileId);
+
+export async function putDriveGuide(token: string, name: string, doc: unknown, fileId?: string): Promise<{ id: string; modifiedTime?: string }> {
+  const meta = fileId ? {} : { name, parents: [await guideFolder(token)] };
+  return uploadDriveMultipart(token, meta, JSON.stringify(doc, null, 2), 'application/json', fileId);
+}
+
+/** 완전히 지우지 않고 Drive 휴지통으로 */
+export async function trashDriveGuide(token: string, fileId: string): Promise<void> {
+  const res = await driveFetch(token, `${DRIVE_API}/files/${encodeURIComponent(fileId)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ trashed: true }),
+  });
+  if (!res.ok && res.status !== 404) throw new Error(`Google Drive 삭제 실패 (HTTP ${res.status})`);
 }
 
 // ── Local-First ↔ Google Drive 양방향 동기화 ─────────────────────────────────

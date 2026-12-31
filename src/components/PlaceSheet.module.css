@@ -1,0 +1,27 @@
+/* 지도 아이콘 서랍: 행선지 지도와 주차장 A ~ Z */
+.head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.title { flex: 1; min-width: 0; margin: 0; font-size: 1.05rem; line-height: 1.35; overflow-wrap: anywhere; }
+.appBtn { flex: none; white-space: nowrap; }
+.map { height: min(38dvh, 300px); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; isolation: isolate; }
+.parking { display: grid; gap: 8px; margin-top: 12px; justify-items: start; }
+.parking p { margin: 0; }
+.subTitle { margin: 0; font-size: 0.95rem; }
+.lots { list-style: none; margin: 0; padding: 0; width: 100%; }
+.lot { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+.lot:last-child { border-bottom: 0; }
+.lotOn { background: var(--active); }
+.lotMain {
+  flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 9px 4px;
+  border: 0; background: transparent; color: var(--fg); text-align: left; cursor: pointer;
+}
+.letter, .lotPin {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--accent); color: var(--bg); font-size: 0.875rem; font-weight: 700; line-height: 1;
+}
+.lotPin { border: 2px solid var(--bg); box-sizing: border-box; }
+.lotPinOn { outline: 3px solid var(--fg); }
+.destPin { display: block; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; background: var(--fg); border: 5px solid var(--bg); outline: 2px solid var(--fg); }
+.lotText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lotName { font-weight: 700; overflow-wrap: anywhere; }
+.lotFacts, .note { font-size: 0.875rem; color: var(--muted); line-height: 1.45; }
+.onsite { font-size: 0.95rem; }

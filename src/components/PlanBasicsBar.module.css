@@ -1,0 +1,12 @@
+/* 플랜 맨 위의 기본정보 */
+.bar { display: grid; gap: 6px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.title { margin: 0; font-size: 0.95rem; }
+.text { margin: 0; font-size: 0.95rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.form { display: grid; gap: 8px; }
+.input {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; font: inherit; font-size: 1rem; line-height: 1.5; color: var(--fg); resize: vertical;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg);
+}
+.btns { display: flex; gap: 8px; }

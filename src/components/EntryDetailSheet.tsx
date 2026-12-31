@@ -3,8 +3,8 @@ import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icon';
 import { EntryForm, detailsFromDraft, draftFrom, type Draft } from './EntryForm';
 import type { GeoResult } from '../services/geocode';
-import { openInMap } from '../services/mapApp';
-import { MEAL_LABEL, entryPhoneOf, isPosterLink, type EntryDetails, type EntryLink, type PlanAlternative, type PlanEntry } from '../types/plan';
+import type { PlaceTarget } from './PlaceSheet';
+import { MEAL_LABEL, entryPhoneOf, isPosterLink, parkingOf, type EntryDetails, type EntryLink, type PlanAlternative, type PlanEntry } from '../types/plan';
 import { safeUrl } from '../constants/platforms';
 import { useSettings } from '../services/settings';
 import { findCategory } from '../services/categories';
@@ -27,6 +27,8 @@ interface Props {
   /** true이면 서랍을 열자마자 편집 모드로 시작 */
   initialEdit?: boolean;
   onClose: () => void;
+  /** 지도 아이콘: 행선지 지도 · 주차장 서랍 */
+  onMap: (target: Omit<PlaceTarget, 'id'>) => void;
   /** Plan A 전체 일정 저장 (EntryForm 통합 편집) */
   onSaveEntry?: (draft: Draft, details?: EntryDetails) => Promise<void> | void;
   /** Plan A 일정 삭제 (확인은 EntryForm 내부에서 수행) */
@@ -57,6 +59,7 @@ const KNOWN_KEYS = new Set([
   'hours', '운영시간',
   'closedDays', '휴무일',
   'phone', '전화번호', 'tel',
+  'rating', '평점',
 ]);
 
 function strOf(d: EntryDetails | undefined, ...keys: string[]): string {
@@ -104,6 +107,7 @@ export function EntryDetailSheet({
   readOnly = false,
   initialEdit = false,
   onClose,
+  onMap,
   onSaveEntry,
   onDeleteEntry,
   onQuickTransit,
@@ -135,6 +139,8 @@ export function EntryDetailSheet({
   const hours = strOf(details, 'hours', '운영시간');
   const closedDays = strOf(details, 'closedDays', '휴무일');
   const phone = entryPhoneOf(details) || '';
+  const parking = parkingOf(details?.parking);
+  const rating = strOf(details, 'rating', '평점');
 
   const [editing, setEditing] = useState(initialEdit && !readOnly);
   const [busy, setBusy] = useState(false);
@@ -160,7 +166,7 @@ export function EntryDetailSheet({
   const extraPairs: Array<[string, string]> = [];
   if (details) {
     for (const [k, v] of Object.entries(details)) {
-      if (KNOWN_KEYS.has(k)) continue;
+      if (KNOWN_KEYS.has(k) || (k === 'parking' && parking)) continue;
       const txt = formatExtraValue(v);
       if (txt) extraPairs.push([k, txt]);
     }
@@ -177,6 +183,8 @@ export function EntryDetailSheet({
     ...(phone ? [{ label: '전화번호', value: phone, isPhone: true }] : []),
     ...(hours ? [{ label: '운영시간', value: hours }] : []),
     ...(closedDays ? [{ label: '휴무일', value: closedDays }] : []),
+    ...(rating ? [{ label: '평점', value: rating }] : []),
+    ...(parking?.onsite ? [{ label: '주차', value: ['주차공간 있음', parking.note].filter(Boolean).join(' · ') }] : []),
   ];
 
   // 2차 노출(위로 스크롤 또는 잡아 올리면 출력): 일시 · 분류 · 주소 · 레거시 상세 JSON
@@ -340,9 +348,9 @@ export function EntryDetailSheet({
                 <button
                   type="button"
                   className="cg-icon-btn"
-                  title="지도 앱으로 열기"
-                  aria-label="지도 앱으로 열기"
-                  onClick={() => openInMap({ name: shopName || targetName, lat: targetLat, lng: targetLng, address, overseas })}
+                  title="지도 · 주차장"
+                  aria-label="지도와 주차장 보기"
+                  onClick={() => onMap({ name: shopName || targetName, lat: targetLat, lng: targetLng, address, overseas, parking })}
                 >
                   <Icon name="pin" />
                 </button>

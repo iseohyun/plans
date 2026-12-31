@@ -106,9 +106,9 @@ const angleGap = (a: number, b: number) => {
 
 /**
  * 점마다 글 자리를 고른다. 이동선(routeSegs)은 화면 px 선분들, keep은 될 수 있으면 글을 둘 범위(처음 보기),
- * width는 글 한 줄의 너비(화면 px). 붐비는 점부터 고르고, 고르지 못한 점은 null.
+ * width는 글 한 줄의 너비(화면 px). covers가 참인 자리(지하철 노선을 덮음)는 화면 안에 다른 자리가 없을 때만 쓴다. 붐비는 점부터 고르고, 고르지 못한 점은 null.
  */
-export function placeCallouts(spots: CalloutSpot[], routeSegs: Seg[], keep: Box | null, width: (t: string) => number): (Callout | null)[] {
+export function placeCallouts(spots: CalloutSpot[], routeSegs: Seg[], keep: Box | null, width: (t: string) => number, covers?: (b: Box) => boolean): (Callout | null)[] {
   const out: (Callout | null)[] = spots.map(() => null);
   const boxes: Box[] = [];
   const leaders: Seg[] = [];
@@ -181,6 +181,7 @@ export function placeCallouts(spots: CalloutSpot[], routeSegs: Seg[], keep: Box 
           const out = away[i];
           if (out != null) cost += 18 * (1 - Math.cos(angleGap(out, t)));
           if (keep && (box.x0 < keep.x0 || box.x1 > keep.x1 || box.y0 < keep.y0 || box.y1 > keep.y1)) cost += 300;
+          if ((!best || cost < best.cost) && covers?.(box)) cost += 250;
           if (!best || cost < best.cost) best = { cost, c: { ax, ay, side, w, p0, box } };
         }
       }

@@ -93,6 +93,7 @@ export function SettingsPage({
         entries: plan.entries,
         stays: plan.stays,
         actual: plan.actual,
+        basics: plan.basics,
       });
       showToast(
         hydratedCount > 0

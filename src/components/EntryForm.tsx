@@ -3,9 +3,10 @@ import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocod
 import { openKoreanAddressSearch, type KoreanAddressPick } from '../services/addressSearch';
 import { lookupRegion, type RegionInfo } from '../services/regionLookup';
 import { regionLabel } from '../constants/regions';
-import { entryPhoneOf, hasPoint, isPosterLink, type Branch, type EntryDetails, type EntryInput, type EntryLink, type MealKind, type PlanEntry } from '../types/plan';
+import { entryPhoneOf, parkingOf, hasPoint, isPosterLink, type Branch, type EntryDetails, type EntryInput, type EntryLink, type MealKind, type PlanEntry } from '../types/plan';
 import { safeUrl } from '../constants/platforms';
 import { usePatchSettings, useSettings } from '../services/settings';
+import { MISUSE_HINT, entryMisuse } from '../services/entryRules';
 import { UNIPALETTE_7X3, findCategory, pickNextCategoryColor } from '../services/categories';
 import { MERGE_MARK, SPLIT_MARK } from './branches';
 import type { LatLng } from './PlanMap';
@@ -31,9 +32,6 @@ export interface Draft {
   category: string;
   /** 나뉜 구간에서 가는 갈래('' 두 갈래가 같이) */
   branch: Branch | '';
-  /** 앞 일정에서 여기까지 이동: 걸린 분 · 수단 */
-  moveMin: string;
-  moveBy: string;
   /** 자세한 주소나 검색할 글자. 「찾기」로 검색하고, 일정에도 그대로 남긴다 */
   address: string;
   point: LatLng | null;
@@ -50,10 +48,12 @@ export interface Draft {
   phone: string;
   hours: string;
   closedDays: string;
+  /** 이곳에 주차공간이 있음(details.parking.onsite) */
+  parking: boolean;
 }
 
 export const emptyDraft = (date = ''): Draft => ({
-  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', category: '', branch: '', moveMin: '', moveBy: '', address: '', point: null, links: [], phone: '', hours: '', closedDays: '',
+  name: '', date, time: '', end: '', memo: '', place: '', area: '', meal: '', category: '', branch: '', address: '', point: null, links: [], phone: '', hours: '', closedDays: '', parking: false,
 });
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -81,8 +81,6 @@ export function draftFrom(e: PlanEntry): Draft {
     meal: e.meal ?? '',
     category: e.category ?? '',
     branch: e.branch ?? '',
-    moveMin: e.move?.min != null ? String(e.move.min) : '',
-    moveBy: e.move?.by ?? '',
     address: e.address ?? '',
     point: hasPoint(e) ? { lat: e.lat, lng: e.lng } : null,
     country: e.country,
@@ -94,6 +92,7 @@ export function draftFrom(e: PlanEntry): Draft {
     phone: entryPhoneOf(e.details) ?? '',
     hours: detailStr(e.details, 'hours', '운영시간'),
     closedDays: detailStr(e.details, 'closedDays', '휴무일'),
+    parking: !!parkingOf(e.details?.parking)?.onsite,
   };
 }
 
@@ -110,6 +109,13 @@ export function detailsFromDraft(draft: Draft, prev?: EntryDetails): EntryDetail
   if (draft.phone.trim()) next.phone = draft.phone.trim();
   if (draft.hours.trim()) next.hours = draft.hours.trim();
   if (draft.closedDays.trim()) next.closedDays = draft.closedDays.trim();
+  const park = parkingOf(prev?.parking);
+  if (!!park?.onsite !== draft.parking) {
+    const { onsite: _onsite, ...rest } = park ?? {};
+    const parking = parkingOf({ ...rest, onsite: draft.parking });
+    if (parking) next.parking = parking;
+    else delete next.parking;
+  }
   return Object.keys(next).length ? next : undefined;
 }
 
@@ -131,9 +137,7 @@ export function entryInputFrom(draft: Draft, region: RegionInfo | null): EntryIn
     meal: draft.meal || undefined,
     category: draft.category || undefined,
     branch: draft.branch || undefined,
-    move: draft.moveMin.trim() || draft.moveBy.trim()
-      ? { ...(draft.moveMin.trim() ? { min: Number(draft.moveMin) } : {}), ...(draft.moveBy.trim() ? { by: draft.moveBy.trim() } : {}) }
-      : undefined,
+    // 이동(move)은 이 상자에서 고치지 않는다. 넣지 않으면 저장할 때 있던 것이 그대로 남는다(planStore.ts KEEP_KEYS)
     address: draft.address.trim() || undefined,
     lat: p ? round6(p.lat) : undefined,
     lng: p ? round6(p.lng) : undefined,
@@ -295,6 +299,8 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
   };
 
   const activeCat = !customMode ? findCategory(categories, draft.category) : undefined;
+  // 이동 · 귀가를 일정으로 넣으려 하면 알맞은 입력 자리를 알려 준다(막지는 않음)
+  const misuse = entryMisuse(draft.name, activeCat?.name);
   const activeColor = customMode ? customColor : activeCat?.color ?? pickNextCategoryColor(categories);
 
   const pickCategoryColor = (hex: string) => {
@@ -503,6 +509,8 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           </div>
         </div>
 
+        {misuse && <p className={`${styles.wide} ${styles.note}`} role="status"><b>{MISUSE_HINT[misuse]}</b></p>}
+
         {/* 5. 분류 (관광 · 식사 · 업무 · 활동 · 직접입력 + 오른쪽 정렬 색상 pair 선택) */}
         <div className={`${styles.wide} ${styles.catField}`}>
           <span className={styles.placeLabel}>분류</span>
@@ -609,6 +617,11 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
         <label>
           <span>휴무일</span>
           <input value={draft.closedDays} onChange={(e) => set('closedDays', e.target.value)} maxLength={120} placeholder="예: 매주 월요일" />
+        </label>
+
+        <label className={`${styles.wide} ${styles.check}`}>
+          <input type="checkbox" checked={draft.parking} onChange={(e) => set('parking', e.target.checked)} />
+          <span>주차공간 있음</span>
         </label>
 
         {/* 9. URL · 포스터 (여러 개 추가 가능) */}

@@ -158,6 +158,33 @@ export async function loadBusTerminals(cc = 'kr'): Promise<TransitBusTerminal[]>
   }
 }
 
+/** 전국 주차장 표준데이터의 한 곳 */
+export interface KrParkingLot {
+  id: string;
+  name: string;
+  div: 'public' | 'private';
+  type: 'offstreet' | 'onstreet' | 'attached';
+  fee: 'free' | 'paid' | 'mixed';
+  lat: number | null;
+  lng: number | null;
+  addr?: string;
+  spots?: number;
+  hours?: { wd?: [string, string]; sat?: [string, string]; hol?: [string, string] };
+  rate?: { baseMin?: number; baseWon?: number; addMin?: number; addWon?: number; dayWon?: number };
+  phone?: string;
+}
+
+/** 그 자리가 들어가는 시도의 주차장. 받지 못하면 오류를 던진다(「없음」과 구별하려고) */
+export async function loadKrParking([lat, lng]: [number, number]): Promise<KrParkingLot[]> {
+  const idx = (await transitStore().parking('kr')) as { provinces?: { code: string; bbox: [number, number, number, number] }[] } | null;
+  if (!idx?.provinces) throw new Error('주차장 목록을 받지 못했습니다');
+  const pad = 0.03;
+  const codes = idx.provinces.filter(({ bbox: [w, s, e, n] }) => lng >= w - pad && lng <= e + pad && lat >= s - pad && lat <= n + pad).map((p) => p.code);
+  const docs = (await Promise.all(codes.map((c) => transitStore().parking('kr', c)))) as ({ lots?: KrParkingLot[] } | null)[];
+  if (docs.some((d) => !d?.lots)) throw new Error('주차장 자료를 받지 못했습니다');
+  return docs.flatMap((d) => d!.lots!);
+}
+
 /** 한국 국내 · 국제 정기 항공편 */
 export async function loadKrAirSchedules(): Promise<AirSchedulesDoc | null> {
   try {
@@ -182,6 +209,7 @@ export interface TransitSubwayStation {
 export interface TransitSubwayLine {
   id: string;
   name: string;
+  type?: string;
   shortName?: string;
   color?: string;
   stationOrder?: string[];
@@ -252,7 +280,10 @@ export async function loadKrSubwaySchedules(): Promise<TransitSubwaySchedulesDoc
 
 /** 좌표가 어느 나라(준비된 국가)에 가까운지 대략 판정 */
 export function transitCountryAt([lat, lng]: [number, number]): 'kr' | 'jp' | 'tw' | 'th' | null {
-  if (lat >= 32.8 && lat <= 38.9 && lng >= 124.2 && lng <= 132.1) return 'kr';
+  // 네모난 한국 범위에는 규슈 · 쓰시마 · 야마구치 · 시마네가 함께 들어 있어, 대한해협을 따라 계단으로 자른다
+  const southOfStrait =
+    (lat < 34 && lng >= 128) || (lat < 34.85 && lng >= 129.1) || (lat < 35.7 && lng >= 130.5);
+  if (!southOfStrait && lat >= 32.8 && lat <= 38.9 && lng >= 124.2 && lng <= 132.1) return 'kr';
   if (lat >= 24.0 && lat <= 46.0 && lng >= 122.5 && lng <= 146.5) return 'jp';
   if (lat >= 21.8 && lat <= 25.5 && lng >= 119.3 && lng <= 122.1) return 'tw';
   if (lat >= 5.5 && lat <= 20.6 && lng >= 97.3 && lng <= 105.7) return 'th';

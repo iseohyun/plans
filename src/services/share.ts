@@ -73,7 +73,7 @@ const ENTRY_MEMO = ['memo', 'move', 'moveAfter'] as const;
 const TRANSPORT_BASE = ['kind', 'carrier', 'number', 'from', 'via', 'to', 'arriveDate', 'arriveTime'] as const;
 const TRANSPORT_SEATS = ['terminal', 'passengers', 'seats', 'seatClass'] as const;
 const TRANSPORT_BOOKING = ['ticketNo', 'payments', 'price', 'currency', 'site', 'paidAt'] as const;
-const STAY_BASE = ['id', 'name', 'address', 'addressEn', 'checkIn', 'checkInFrom', 'checkInTo', 'checkOut', 'checkOutBy'] as const;
+const STAY_BASE = ['id', 'name', 'address', 'addressEn', 'checkIn', 'checkInFrom', 'checkInTo', 'checkOut', 'checkOutBy', 'parking', 'rating'] as const;
 const STAY_BOOKING = ['bookingNo', 'guestName', 'guestNameEn', 'phone', 'room', 'breakfast', 'price', 'currency', 'vatIncluded', 'payment', 'site', 'cancelPolicy'] as const;
 // 늘 빼는 칸: 출처 표시(src), 영수증 · 예약 화면 사진(receipt · capture), 예약 PIN · 예약 화면 주소 · 예약자 메일
 

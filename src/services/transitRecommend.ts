@@ -36,6 +36,7 @@ import {
   type TransitSubwayLine,
   type TransitSubwayStation,
 } from './transit';
+import { sharedSubwayLine, subwayLineLabel } from './subwayNames';
 
 export type TransitMode = 'walk' | 'car' | 'bus' | 'train' | 'plane' | 'ship';
 
@@ -623,7 +624,8 @@ async function findSubwayConnection(
   toPt: { lat?: number; lng?: number },
   cc: 'kr' | 'jp' | 'tw' | 'th' | null,
 ): Promise<SubwayConn | null> {
-  if (!cc || !hasCoords(fromPt) || !hasCoords(toPt)) return null;
+  // 일본 자료에는 노선마다 역 순서가 없어 엉뚱한 노선을 잇는다(우메다 → 난바를 주오선으로). 실제 편은 recommendJapanRail이 찾는다
+  if (!cc || cc === 'jp' || !hasCoords(fromPt) || !hasCoords(toPt)) return null;
   const directKm = distanceKm([fromPt.lat, fromPt.lng], [toPt.lat, toPt.lng]);
   if (directKm < 0.7) return null;
 
@@ -1758,6 +1760,10 @@ async function recommendBus(
   const refTime = extractRefTime(from);
   const dirUrl = cc === 'kr' ? kakaoRouteUrl(from, to) : googleTransitUrl(from, to);
 
+  // 일본은 「대중교통」도 실제 열차 · 지하철 편을 보인다(버스 자료는 없음)
+  const japan = await recommendJapanRail(from, to, cc);
+  if (japan?.list) return japan.list;
+
   // 0) 같은 도시철도권이면 도시철도 직통/환승 추천 포함
   const directSubway = await findSubwayConnection(from, to, cc);
   if (directSubway) {
@@ -1806,7 +1812,7 @@ async function recommendBus(
     out.push(attachAccessToRec(subRec, subFrom, subTo));
   }
 
-  if (cc && hasCoords(from) && hasCoords(to)) {
+  if (cc && !japan && hasCoords(from) && hasCoords(to)) {
     const [terminals, intercity] = await Promise.all([
       loadBusTerminals(cc),
       cc === 'kr' ? loadKrIntercityBus() : Promise.resolve<KrIntercityRoute[]>([]),
@@ -2030,7 +2036,7 @@ async function recommendBus(
       stopsCount: localCorridor?.stopsCount,
       headwayText: realDirectBus
         ? `${realDirectBus.startName} ↔ ${realDirectBus.endName} (전체 ${realDirectBus.fullRouteStops.length}정거장)`
-        : '실시간 버스 번호·배차는 지도 길찾기에서 확인',
+        : japan?.missNote ?? '실시간 버스 번호·배차는 지도 길찾기에서 확인',
       durationText: `예상 ${formatMinutes(transitMin)} (도보·환승 포함)`,
       refTime,
       hasTimetable: false,
@@ -2045,9 +2051,27 @@ async function recommendBus(
   return out.slice(0, 4);
 }
 
+/** 지하철을 운영하는 곳(JR · 사철이 같은 역 사이를 달려도 지하철로 적지 않게) */
+const SUBWAY_OPERATOR = /交通局|地下鉄|東京メトロ|大阪市高速電気軌道|metro/i;
+
 /** 일본 역 이름 → 한국어. 같은 이름이 여러 곳이면 가까운 역(near)의 것 */
-async function japanStationNamer(): Promise<(name: string, near: [number, number]) => string> {
-  const [rail, subway] = await Promise.all([loadRailStations('jp'), loadSubwayStations('jp')]);
+interface JapanStations {
+  ko: (name: string, near: [number, number]) => string;
+  /** 이 구간이 지하철이면 그 노선 */
+  subwayOf: (leg: TransitRailLeg) => TransitSubwayLine | undefined;
+}
+
+async function japanStations(): Promise<JapanStations> {
+  const [rail, subway, net] = await Promise.all([loadRailStations('jp'), loadSubwayStations('jp'), loadSubwayNetworks('jp')]);
+  const lineById = new Map((net?.lines ?? []).map((l) => [l.id, l]));
+  const linesAt = (name: string, lat: number, lng: number) =>
+    subway
+      .filter((s) => (s.name === name || s.name === cleanStopName(name)) && typeof s.lat === 'number' && typeof s.lng === 'number' && distanceKm([lat, lng], [s.lat, s.lng]) <= 1)
+      .flatMap((s) => s.lines ?? []);
+  const subwayOf = (l: TransitRailLeg) =>
+    l.highspeed || l.express || !SUBWAY_OPERATOR.test(l.operator ?? '')
+      ? undefined
+      : sharedSubwayLine(linesAt(l.fromName, l.fromLat, l.fromLng), linesAt(l.toName, l.toLat, l.toLng), lineById);
   const byName = new Map<string, Array<{ ko: string; lat: number; lng: number }>>();
   for (const s of [...rail, ...subway]) {
     if (!s.nameKo || typeof s.lat !== 'number' || typeof s.lng !== 'number') continue;
@@ -2056,11 +2080,12 @@ async function japanStationNamer(): Promise<(name: string, near: [number, number
     if (list) list.push(row);
     else byName.set(s.name, [row]);
   }
-  return (name, near) => {
+  const ko = (name: string, near: [number, number]) => {
     const list = byName.get(name) ?? byName.get(cleanStopName(name));
     if (!list) return name;
     return list.reduce((a, b) => (distanceKm(near, [b.lat, b.lng]) < distanceKm(near, [a.lat, a.lng]) ? b : a)).ko;
   };
+  return { ko, subwayOf };
 }
 
 const railLegLabel = (l: TransitRailLeg): string => (!l.named && l.headsign ? `${l.name} ${l.headsign}행` : l.name);
@@ -2071,7 +2096,7 @@ function japanRailRec(
   found: Extract<RailSearchResult, { ok: true }>,
   from: RouteEndpoint,
   to: RouteEndpoint,
-  ko: (name: string, near: [number, number]) => string,
+  { ko, subwayOf }: JapanStations,
 ): TransitRecommendation {
   const legs = it.legs.map((l): TransitRailLeg => {
     const fromName = ko(l.fromName, [l.fromLat, l.fromLng]);
@@ -2080,10 +2105,19 @@ function japanRailRec(
     if (fromName !== l.fromName) next.fromLocal = l.fromName;
     if (toName !== l.toName) next.toLocal = l.toName;
     if (l.headsign) next.headsign = ko(l.headsign, [l.toLat, l.toLng]);
+    const line = subwayOf(l);
+    if (line) {
+      next.subway = true;
+      next.name = `지하철 ${subwayLineLabel(line.name)}`;
+      next.named = false;
+      next.color = line.color ?? l.color;
+    }
     return next;
   });
   const first = legs[0];
   const last = legs[legs.length - 1];
+  // 역까지 걷는 것은 지하철 경로의 일부다(사용자 결정, 2026-12-31)
+  const allSubway = legs.every((l) => l.subway);
   const main = legs.reduce((a, b) => (b.min > a.min ? b : a));
   const mainLabel = railLegLabel(main);
   const { query, usedDate } = found;
@@ -2115,12 +2149,12 @@ function japanRailRec(
   const rec: TransitRecommendation = {
     id: `jp-rail-${idx}`,
     mode: 'train',
-    title: `${it.dep} → ${it.arr} · ${it.transfers ? `환승 ${it.transfers}회` : '바로 감'}`,
+    title: `${allSubway ? '지하철 · ' : ''}${it.dep} → ${it.arr} · ${it.transfers ? `환승 ${it.transfers}회` : '바로 감'}`,
     summary: `${mainLabel}${legs.length > 1 ? ` 외 ${legs.length - 1}` : ''} · ${it.dep}→${it.arr}`,
     detail: legs.map(railLegLabel).join(' → '),
     min: it.min,
     info: {
-      serviceKind: main.highspeed ? '신칸센' : '철도',
+      serviceKind: main.highspeed ? '신칸센' : allSubway ? '지하철' : '철도',
       lineName: `${first.fromName} → ${last.toName}`,
       vehicleLabel: mainLabel,
       board,
@@ -2131,6 +2165,7 @@ function japanRailRec(
       hasTimetable: true,
       selectedDeparture: { dep: first.dep, arr: last.arr, label: mainLabel },
       durationText: `총 ${formatMinutes(it.min)} (걷기 · 갈아타기 포함)`,
+      fare: it.fare,
       sourceUrl: TRANSITOUS_SOURCES_URL,
       sourceLabel: '시간표 출처 Transitous · © OpenStreetMap',
     },
@@ -2152,6 +2187,33 @@ const JP_RAIL_MISS: Record<'none' | 'unreachable', string> = {
   unreachable: '열차 시간표를 받지 못함(연결 확인 뒤 다시 고르기) — 어림 시간',
 };
 
+/** 신칸센을 뺀 편은 가장 빠른 편의 몇 배까지, 몇 개까지 보일지 */
+const JP_SLOW_LIMIT = 3;
+const JP_SLOW_MAX = 3;
+
+/** 일본 안 이동이면 실제 열차 · 지하철 편. 일본이 아니면 null, 찾지 못하면 까닭만 */
+async function recommendJapanRail(
+  from: RouteEndpoint,
+  to: RouteEndpoint,
+  cc: 'kr' | 'jp' | 'tw' | 'th' | null,
+): Promise<{ list?: TransitRecommendation[]; missNote?: string } | null> {
+  if (cc !== 'jp' || !hasCoords(from) || !hasCoords(to) || transitCountryAt([to.lat, to.lng]) !== 'jp') return null;
+  const [found, stations] = await Promise.all([searchJapanRail(from, to), japanStations()]);
+  if (!found.ok) return { missNote: JP_RAIL_MISS[found.reason] };
+  const items = found.items.slice();
+  // 신칸센이 빠르다고 싼 편이 안 보이지 않게, 신칸센이 섞였으면 신칸센을 뺀 편도 몇 개 더 찾는다
+  if (items.some((it) => it.legs.some((l) => l.highspeed))) {
+    const slow = await searchJapanRail(from, to, { noShinkansen: true });
+    if (slow.ok) {
+      const key = (it: RailItinerary) => `${it.dep}|${it.arr}|${it.legs.map((l) => l.name).join('|')}`;
+      const seen = new Set(items.map(key));
+      const limit = Math.min(...items.map((it) => it.min)) * JP_SLOW_LIMIT;
+      items.push(...slow.items.filter((it) => !seen.has(key(it)) && it.min <= limit).slice(0, JP_SLOW_MAX));
+    }
+  }
+  return { list: items.map((it, idx) => japanRailRec(it, idx, found, from, to, stations)) };
+}
+
 async function recommendTrain(
   from: RouteEndpoint,
   to: RouteEndpoint,
@@ -2161,13 +2223,9 @@ async function recommendTrain(
   const out: TransitRecommendation[] = [];
   const refTime = extractRefTime(from);
   const dirUrl = cc === 'kr' ? kakaoRouteUrl(from, to) : googleTransitUrl(from, to);
-  let missNote: string | undefined;
-
-  if (cc === 'jp' && hasCoords(from) && hasCoords(to) && transitCountryAt([to.lat, to.lng]) === 'jp') {
-    const [found, ko] = await Promise.all([searchJapanRail(from, to), japanStationNamer()]);
-    if (found.ok) return found.items.map((it, idx) => japanRailRec(it, idx, found, from, to, ko));
-    missNote = JP_RAIL_MISS[found.reason];
-  }
+  const japan = await recommendJapanRail(from, to, cc);
+  if (japan?.list) return japan.list;
+  const missNote = japan?.missNote;
 
   if (cc && hasCoords(from) && hasCoords(to)) {
     const [stations, ttDoc] = await Promise.all([
@@ -2296,14 +2354,14 @@ async function recommendTrain(
       {
         id: 'rail-highspeed-est',
         mode: 'train',
-        title: `고속열차 (KTX/고속철) · ${from.name} → ${to.name}`,
-        summary: `KTX/고속열차 (${from.name}→${to.name})`,
+        title: `${cc === 'jp' ? '신칸센 · 특급' : '고속열차 (KTX/고속철)'} · ${from.name} → ${to.name}`,
+        summary: `${cc === 'jp' ? '신칸센 · 특급' : 'KTX/고속열차'} (${from.name}→${to.name})`,
         detail: `직선 ${directKm.toFixed(1)}km · 예상 ${formatMinutes(fastMin)} (인근 철도역 환승 필요)`,
         min: fastMin,
         info: {
-          serviceKind: 'KTX · 고속열차',
+          serviceKind: cc === 'jp' ? '신칸센 · 특급' : 'KTX · 고속열차',
           lineName: `${from.name} → ${to.name}`,
-          vehicleLabel: 'KTX',
+          vehicleLabel: cc === 'jp' ? '신칸센 · 특급' : 'KTX',
           mainMin: fastMin,
           board: baseBoard,
           alight: baseAlight,

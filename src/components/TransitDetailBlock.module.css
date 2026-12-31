@@ -382,6 +382,13 @@
   border-radius: var(--r-pill, 999px);
 }
 
+.railDotWalk {
+  width: 0;
+  margin: 0 2px;
+  border-left: 2px dotted var(--muted);
+  border-radius: 0;
+}
+
 .railTime {
   flex: none;
   font-variant-numeric: tabular-nums;

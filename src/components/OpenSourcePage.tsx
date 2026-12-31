@@ -1,3 +1,4 @@
+import { FARE_SOURCES } from '../services/japanFare';
 import { useEffect } from 'react';
 import { JAPAN_GEO_CREDIT, KOREA_GEO_CREDIT } from '../services/geo';
 import { ROADS_CREDIT } from '../services/roads';
@@ -117,7 +118,19 @@ export function OpenSourcePage() {
                 <a href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Transitous</a>{' '}
                 (공개 길찾기, 자료마다 이용 조건이 다름) ·{' '}
                 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>{' '}
-                — 일본 구간에서 「KTX · 기차」를 골랐을 때만 두 지점의 좌표와 시각 전송
+                — 일본 구간에서 「대중교통」 · 「KTX · 기차」를 골랐을 때만 두 지점의 좌표와 시각 전송
+              </td>
+            </tr>
+            <tr>
+              <td>일본 예상 요금</td>
+              <td>
+                {Object.values(FARE_SOURCES).map((s, i) => (
+                  <span key={s.url}>
+                    {i > 0 && ' · '}
+                    <a href={s.url} target="_blank" rel="noreferrer">{s.name}</a>({s.since} 요금, {s.checkedOn} 확인)
+                  </span>
+                ))}{' '}
+                — 공개된 숫자로 앱이 셈한 예상값이며 두 회사가 낸 값이 아님
               </td>
             </tr>
             <tr>

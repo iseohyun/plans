@@ -1,12 +1,13 @@
 /**
  * 일본 철도 편 찾기 — Transitous(자원봉사로 운영하는 공개 길찾기, MOTIS API).
- * - 교통편 서랍에서 「KTX · 기차」를 골랐을 때만 두 지점의 좌표와 시각을 보낸다(이름 · 플랜 내용은 보내지 않음).
+ * - 교통편 서랍에서 「대중교통」 · 「KTX · 기차」를 골랐을 때만 두 지점의 좌표와 시각을 보낸다(이름 · 플랜 내용은 보내지 않음).
  * - 이용 규칙(https://transitous.org/api/): 비상업 · 오픈소스 앱, 출처 링크 표시, 자료를 긁어 모으지 않기.
  *   그래서 한 번에 하나만 부르고, 같은 검색은 기억해 둔 답을 쓰고, 고른 편만 플랜에 저장한다.
  * - 버스는 찾지 않는다(사용자 결정, 2026-12-30).
  * - 시간표는 약 80일 뒤까지만 있다. 그보다 먼 날 · 지난 날은 같은 요일의 시간표로 찾고 `usedDate`로 알린다.
  */
-import type { TransitRailLeg } from '../types/plan';
+import type { MoveFare, TransitRailLeg } from '../types/plan';
+import { estimateJapanFare, isExpressName, type FareLeg } from './japanFare';
 
 const API = 'https://api.transitous.org/api/v5/plan';
 export const TRANSITOUS_SOURCES_URL = 'https://transitous.org/sources/';
@@ -16,6 +17,8 @@ const MAX_WALK_S = 1800;
 /** 갈아타는 최소 시간(분). 서버 기본은 2분이라 처음 가는 역에서 놓치기 쉽다 */
 const MIN_TRANSFER_MIN = 7;
 const MAX_ITEMS = 5;
+const MODES = 'RAIL,TRAM,FUNICULAR';
+const MODES_NO_SHINKANSEN = 'REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN,SUBWAY,TRAM,FUNICULAR';
 /** 묻는 시각에서 이보다 멀리 떨어진 편은 그날의 편이 아니다(시간표가 빈 날 다음 날 편이 오는 것 막기) */
 const MAX_GAP_MS = 6 * 3600_000;
 /** 구간 하나에 저장할 선로 좌표 수 상한 */
@@ -49,6 +52,7 @@ export interface RailItinerary {
   walkToMin: number;
   walkToKm: number;
   legs: TransitRailLeg[];
+  fare: MoveFare;
 }
 
 export type RailSearchResult =
@@ -243,18 +247,33 @@ export function thinTrack(pts: Array<{ lat: number; lng: number }>, max = MAX_TR
 }
 
 const isWalk = (l: ApiLeg) => l.mode === 'WALK';
+/** 원래 열차 이름(내부 번호는 뺌) */
+function rawTrainName(l: ApiLeg): string {
+  const short = (l.routeShortName ?? '').trim();
+  return (l.routeLongName ?? '').trim() || (isInternalNo(short) ? '' : short);
+}
+const isHighspeed = (l: ApiLeg) => l.mode === 'HIGHSPEED_RAIL';
+const isExpress = (l: ApiLeg) => !isHighspeed(l) && isExpressName(rawTrainName(l).normalize('NFKC'));
+/** 따로 내는 돈의 정도: 0 운임만 · 1 특급 · 2 신칸센 */
+const extraClass = (l: ApiLeg) => (isHighspeed(l) ? 2 : isExpress(l) ? 1 : 0);
+const trackOf = (l: ApiLeg) => (l.legGeometry?.points ? decodePolyline(l.legGeometry.points, l.legGeometry.precision) : []);
+const toFareLeg = (l: ApiLeg): FareLeg => ({
+  agency: l.agencyName ?? '',
+  train: rawTrainName(l).normalize('NFKC'),
+  highspeed: isHighspeed(l),
+  stops: [l.from, ...(l.intermediateStops ?? []), l.to].map((p) => ({ name: p.name, lat: p.lat, lng: p.lon })),
+  track: trackOf(l),
+});
 const mins = (s: number) => Math.round(s / 60);
 
 function toRailLeg(l: ApiLeg): TransitRailLeg {
-  const short = (l.routeShortName ?? '').trim();
-  const long = (l.routeLongName ?? '').trim();
-  const named = long || (isInternalNo(short) ? '' : short);
+  const named = rawTrainName(l);
   const headsign = (l.headsign ?? '').replace(/【[^】]*】/g, '').trim();
-  const track = l.legGeometry?.points ? decodePolyline(l.legGeometry.points, l.legGeometry.precision) : [];
+  const track = trackOf(l);
   const leg: TransitRailLeg = {
     name: named ? trainNameKo(named) : l.agencyName || '철도',
     named: !!named,
-    highspeed: l.mode === 'HIGHSPEED_RAIL',
+    highspeed: isHighspeed(l),
     fromName: l.from.name,
     fromLat: round5(l.from.lat),
     fromLng: round5(l.from.lon),
@@ -266,6 +285,7 @@ function toRailLeg(l: ApiLeg): TransitRailLeg {
     min: Math.max(1, mins(l.duration)),
     stopsCount: (l.intermediateStops?.length ?? 0) + 1,
   };
+  if (isExpress(l)) leg.express = true;
   if (l.agencyName) leg.operator = l.agencyName;
   if (headsign) leg.headsign = headsign;
   if (l.routeColor && /^[0-9a-f]{6}$/i.test(l.routeColor)) leg.color = `#${l.routeColor}`;
@@ -289,6 +309,7 @@ export function parseItineraries(plan: ApiPlan, query: RailQueryTime): RailItine
       return {
         start: Date.parse(it.startTime),
         end: Date.parse(it.endTime),
+        cls: Math.max(...rail.map(extraClass)),
         item: {
           dep: jstClock(it.startTime),
           arr: jstClock(it.endTime),
@@ -299,15 +320,16 @@ export function parseItineraries(plan: ApiPlan, query: RailQueryTime): RailItine
           walkToMin: isWalk(last) ? mins(last.duration) : 0,
           walkToKm: isWalk(last) ? (last.distance ?? 0) / 1000 : 0,
           legs: rail.map(toRailLeg),
+          fare: estimateJapanFare(rail.map(toFareLeg)),
         } satisfies RailItinerary,
       };
     });
-  // 더 늦게 떠나 더 일찍 닿고 환승도 많지 않은 편이 있으면 뺀다
+  // 더 늦게 떠나 더 일찍 닿고 환승도 많지 않은 편이 있으면 뺀다. 다만 더 비싼 열차에 밀려 싼 편이 사라지지는 않게
   const best = rows.filter(
     (r, i) =>
       !rows.some((o, j) => {
-        if (i === j || o.start < r.start || o.end > r.end || o.item.transfers > r.item.transfers) return false;
-        const same = o.start === r.start && o.end === r.end && o.item.transfers === r.item.transfers;
+        if (i === j || o.start < r.start || o.end > r.end || o.item.transfers > r.item.transfers || o.cls > r.cls) return false;
+        const same = o.start === r.start && o.end === r.end && o.item.transfers === r.item.transfers && o.cls === r.cls;
         return !same || j < i;
       }),
   );
@@ -328,13 +350,13 @@ export function windowEnd(error?: string): string | null {
   return m ? addDays(m[1], -2) : null;
 }
 
-async function fetchPlan(from: RailPoint, to: RailPoint, q: RailQueryTime, signal: AbortSignal): Promise<ApiPlan> {
+async function fetchPlan(from: RailPoint, to: RailPoint, q: RailQueryTime, modes: string, signal: AbortSignal): Promise<ApiPlan> {
   const params = new URLSearchParams({
     fromPlace: `${round5(from.lat)},${round5(from.lng)}`,
     toPlace: `${round5(to.lat)},${round5(to.lng)}`,
     time: new Date(`${q.date}T${q.time}:00+09:00`).toISOString(),
     arriveBy: String(q.arriveBy),
-    transitModes: 'RAIL,TRAM,FUNICULAR',
+    transitModes: modes,
     language: 'ja',
     minTransferTime: String(MIN_TRANSFER_MIN),
     numItineraries: String(MAX_ITEMS),
@@ -347,15 +369,15 @@ async function fetchPlan(from: RailPoint, to: RailPoint, q: RailQueryTime, signa
   return body;
 }
 
-async function search(from: RailPoint, to: RailPoint, query: RailQueryTime, signal: AbortSignal): Promise<RailSearchResult> {
+async function search(from: RailPoint, to: RailPoint, query: RailQueryTime, modes: string, signal: AbortSignal): Promise<RailSearchResult> {
   const today = jstToday();
   let used = sameWeekdayWithin(query.date, today, timetableEnd ?? '9999-12-31');
-  let body = await fetchPlan(from, to, { ...query, date: used }, signal);
+  let body = await fetchPlan(from, to, { ...query, date: used }, modes, signal);
   const end = windowEnd(body.error);
   if (end) {
     timetableEnd = end;
     used = sameWeekdayWithin(query.date, today, end);
-    body = await fetchPlan(from, to, { ...query, date: used }, signal);
+    body = await fetchPlan(from, to, { ...query, date: used }, modes, signal);
     if (windowEnd(body.error)) return { ok: false, reason: 'none' };
   }
   const items = parseItineraries(body, { ...query, date: used });
@@ -363,16 +385,16 @@ async function search(from: RailPoint, to: RailPoint, query: RailQueryTime, sign
 }
 
 /** 두 지점 사이 철도 편. 새로 찾으면 앞서 찾던 것은 멈춘다(서버에 한 번에 하나만) */
-export function searchJapanRail(from: RailPoint, to: RailPoint): Promise<RailSearchResult> {
+export function searchJapanRail(from: RailPoint, to: RailPoint, opts: { noShinkansen?: boolean } = {}): Promise<RailSearchResult> {
   const query = railQueryTime(from, to);
-  const key = [from.lat.toFixed(4), from.lng.toFixed(4), to.lat.toFixed(4), to.lng.toFixed(4), query.date, query.time, query.arriveBy].join('|');
+  const key = [from.lat.toFixed(4), from.lng.toFixed(4), to.lat.toFixed(4), to.lng.toFixed(4), query.date, query.time, query.arriveBy, !!opts.noShinkansen].join('|');
   const saved = cache.get(key);
   if (saved) return Promise.resolve(saved);
   if (current?.key === key) return current.run;
   current?.ctl.abort();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-  const run = search(from, to, query, ctl.signal)
+  const run = search(from, to, query, opts.noShinkansen ? MODES_NO_SHINKANSEN : MODES, ctl.signal)
     .then((r) => {
       cache.set(key, r);
       return r;

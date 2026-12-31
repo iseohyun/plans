@@ -13,6 +13,7 @@ import { AboutPage } from './components/AboutPage';
 import { OpenSourcePage } from './components/OpenSourcePage';
 import { HelpPage } from './components/HelpPage';
 import { QnaPage } from './components/QnaPage';
+import { GuidesPage } from './components/GuidesPage';
 import { useAuthUser, useMyShares, usePlans } from './services/hooks';
 import {
   SettingsContext,
@@ -47,7 +48,7 @@ import styles from './App.module.css';
 
 /** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에. share: 공유받은 플랜(#s/열쇠) */
 type PageId = 'home' | SidePage | 'plan' | 'share';
-const PAGES: PageId[] = ['home', 'login', 'about', 'opensource', 'help', 'qna', 'settings', 'plan'];
+const PAGES: PageId[] = ['home', 'login', 'about', 'opensource', 'help', 'qna', 'guides', 'settings', 'plan'];
 const OLD_TABS = ['map', 'history', 'list'];
 
 interface Route {
@@ -83,6 +84,8 @@ export default function App() {
   const [sharedMeta, setSharedMeta] = useState('');
   const landing = useRef(!location.hash.replace(/^#/, ''));
   const mainRef = useRef<HTMLElement | null>(null);
+  /** 헤더의 초기화 단추: 플랜 화면을 처음 보기(전체 일정)로 */
+  const [viewReset, setViewReset] = useState(0);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const mapBoxRef = useRef<HTMLElement | null>(null);
   const stacked = useStacked(contentRef);
@@ -248,6 +251,7 @@ export default function App() {
     if (route.page === 'opensource') return '사용된 오픈소스';
     if (route.page === 'help') return '도움말 · 단축키';
     if (route.page === 'qna') return 'QnA';
+    if (route.page === 'guides') return 'AI 입력 가이드';
     if (route.page === 'share') return sharedTitle || 'Plans';
     if (route.page === 'plan') return route.planId === 'new' ? '새 플랜' : currentPlan?.title || 'Plans';
     return 'Plans';
@@ -270,6 +274,7 @@ export default function App() {
     if (route.page === 'opensource') return <OpenSourcePage />;
     if (route.page === 'help') return <HelpPage />;
     if (route.page === 'qna') return <QnaPage />;
+    if (route.page === 'guides') return <GuidesPage />;
     if (route.page === 'settings') {
       return (
         <SettingsPage
@@ -308,6 +313,7 @@ export default function App() {
             onOpen={openPlan}
             onBack={() => go('home')}
             prefetch={{ state: prefetch, progress: prefetchProgress }}
+            resetSeq={viewReset}
           />
         </>
       );
@@ -362,6 +368,7 @@ export default function App() {
     route.page === 'opensource' ||
     route.page === 'help' ||
     route.page === 'qna' ||
+    route.page === 'guides' ||
     route.page === 'settings'
       ? route.page
       : null;
@@ -429,6 +436,14 @@ export default function App() {
                   closeOverlays();
                   go('settings');
                 }}
+                onResetView={
+                  currentPlan
+                    ? () => {
+                        setViewReset((n) => n + 1);
+                        mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    : undefined
+                }
                 movesToggle={
                   currentPlan
                     ? {
@@ -437,6 +452,18 @@ export default function App() {
                           const next = !settings.showMoves;
                           patchSettings({ showMoves: next });
                           showToast(next ? '이동 수단 표시' : '이동 수단 생략');
+                        },
+                      }
+                    : undefined
+                }
+                subwayToggle={
+                  currentPlan
+                    ? {
+                        on: settings.mapSubway,
+                        onToggle: () => {
+                          const next = !settings.mapSubway;
+                          patchSettings({ mapSubway: next });
+                          showToast(next ? '지하철 노선 켜짐' : '지하철 노선 꺼짐');
                         },
                       }
                     : undefined

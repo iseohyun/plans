@@ -1,14 +1,19 @@
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { TRANSPORT_LABEL, entryPhoneOf, abroadOf, hasPoint, transportRoute, transportVehicle, nightsOf, type PlanEntry, type Stay } from '../types/plan';
-import { findCategory } from '../services/categories';
-import { areaGroups, stayAreaOf, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { TRANSPORT_LABEL, entryPhoneOf, hasPoint, parkingOf, transportRoute, transportVehicle, type Move, type MoveOption, type PlanEntry, type Stay } from '../types/plan';
+import { entryMisuse } from '../services/entryRules';
+import { memoLine } from '../services/entryTitle';
+import { categoryIcon, findCategory } from '../services/categories';
+import { areaGroups, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
 import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
 import type { ActualTrack, ActualVisit } from '../types/plan';
 import { distanceKm } from '../services/nearStation';
+import { MOVE_MAX } from '../services/moveOptions';
+import { movePlanLabel, rideFacts } from '../services/moveSummary';
 import { formatDurationHHMM } from '../services/transitRecommend';
+import { isHomeName, isStayId, moveSlots, stayEntryId, stayOfId, withStays, type MoveSlot, type StayPoints } from '../services/stayOrder';
 import { branchRoles, type BranchRole } from './branches';
 import styles from './PlanTimeline.module.css';
 
@@ -18,6 +23,8 @@ const DATE_H = 34;
 const ENTRY_H = 40;
 /** 일정 사이 이동 요약 줄(「21분 3호선」) */
 const MOVE_H = 22;
+/** 정거장 · 비용을 아는 이동은 이름 아래 둘째 줄에 적는다(폰에서 이름이 잘리지 않게) */
+const moveHeight = (m: Move) => (rideFacts(m) ? 40 : MOVE_H);
 /** 계획에 없던 실제 머문 곳 한 줄 */
 const ACT_H = 24;
 /** 머문 곳 이름을 적는 줄 */
@@ -26,39 +33,11 @@ const ACT_NAME_H = 34;
 const DECIDE_H = 64;
 /** 실제와 맞추기 상자(바뀐 일정 · 안 함 · 계획대로 했음) */
 const ACT_EDIT_H = 76;
-/** 날짜 사이 숙박 줄 하나의 가장 낮은 높이(한 줄). 상호가 길면 줄을 바꿔 다 보이고 그만큼 높아진다 */
+/** 빈 밤의 「+ 숙박」 줄 */
 const STAY_H = 30;
-/** 숙박 상호 글자: 0.8rem 굵게, 줄 높이 1.35 */
-const STAY_FONT_REM = 0.8;
-const STAY_LINE = 1.35;
-/** 숙박 버튼에서 상호 글자 밖에 드는 너비(왼쪽 들임 3.4em · 안쪽 여백 · 침대 그림 · 테두리 · 줄 오른쪽 여백) */
-const STAY_CHROME = 96;
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 /** 글자 너비(px). 화면과 같은 글꼴로 잰다 */
-/**
- * 상호가 몇 줄이 되는지: CSS(word-break: keep-all)처럼 띄어쓰기에서만 줄을 바꾸고,
- * 한 낱말이 한 줄보다 길면 그 안에서 끊는다(overflow-wrap: anywhere).
- */
-function lineCount(text: string, font: string, avail: number) {
-  const space = textWidth(' ', font);
-  let lines = 1;
-  let used = 0;
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    const w = textWidth(word, font);
-    const need = used ? used + space + w : w;
-    if (need <= avail) {
-      used = need;
-      continue;
-    }
-    if (used) lines += 1;
-    // 긴 낱말은 여러 줄을 차지한다
-    lines += Math.max(0, Math.ceil(w / avail) - 1);
-    used = w > avail ? w % avail || avail : w;
-  }
-  return lines;
-}
-
 function textWidth(text: string, font: string) {
   measureCtx ??= document.createElement('canvas').getContext('2d');
   if (!measureCtx) return text.length * 12;
@@ -85,12 +64,21 @@ interface Props {
   onSelect: (f: Focus) => void;
   onEdit: (e: PlanEntry) => void;
   onRemove: (e: PlanEntry) => void;
-  /** 숙박 예약. 주면 날짜 사이마다 숙박 줄을 둔다 */
+  /** 숙박 예약. 체크인 날짜 · 시각 자리에 일정과 같은 줄로 보인다(services/stayOrder.ts) */
   stays?: Stay[];
+  /** 주소로 찾은 숙소 위치 */
+  stayPoints?: StayPoints;
   editingStayId?: string | null;
   /** 「+ 숙박」: 그 밤의 체크인 · 체크아웃 날짜 */
   onNewStay?: (checkIn: string, checkOut: string) => void;
   onEditStay?: (s: Stay) => void;
+  onRemoveStay?: (s: Stay) => void;
+  /** 숙박 예약 내용 서랍 */
+  onOpenStay?: (s: Stay) => void;
+  /** 지도 아이콘: 행선지 지도와 주차장 서랍. 숙소 줄도 일정 모양으로 넘긴다 */
+  onOpenPlace?: (e: PlanEntry) => void;
+  /** 「↑교통편 · ↓교통편」: 아직 없거나 타임라인에 보이지 않는 이동 넣기 */
+  onAddMove?: (slot: MoveSlot) => void;
   /** 편집 모드. 아니면 「고치기 · 지우기」와 빈 밤의 「+ 숙박」을 숨긴다 */
   editable: boolean;
   /** 읽기 모드에서 교통편 줄을 누르면(예약 내용 서랍) */
@@ -101,6 +89,8 @@ interface Props {
   focusedMoveKey?: string | null;
   /** 타임라인의 이동 줄 「…」(i-more) 버튼 클릭 시 교통편 상세 서랍(정류장 위치 · 배차 · 시간표) 열기 */
   onOpenMoveDetail?: (e: PlanEntry, after: boolean) => void;
+  /** 이동 줄의 「+」: 그 구간에 Plan B … Z 교통편 넣기 */
+  onAddMoveOption?: (e: PlanEntry, after: boolean) => void;
   /**
    * 실제 보기에서만 준다: 실제 동선과 맞춰 본 결과. 일정 줄은 실제 시각 · 결과로 보이고(entries는 실제 시각 순),
    * 사이에 계획에 없던 머문 곳, 계획과 다른 일정에는 「!」. 없으면(계획 보기) 계획만 보인다
@@ -128,9 +118,9 @@ type Row =
   /** 실제와 맞추기 상자 */
   | { type: 'actEdit'; e: PlanEntry; top: number }
   /** 앞 일정에서 e까지(after면 e에서 다음까지)의 이동 요약 */
-  | { type: 'move'; e: PlanEntry; top: number; after?: boolean }
-  /** from 날 밤부터 to 날 아침까지(날짜 사이). 그 사이에 걸친 숙박들 */
-  | { type: 'stay'; from: string; to: string; top: number; stays: Stay[]; heights: number[] }
+  | { type: 'move'; e: PlanEntry; top: number; after?: boolean; option?: MoveOption }
+  /** 숙소가 없는 밤들의 「+ 숙박」(편집 모드) */
+  | { type: 'stay'; from: string; to: string; top: number }
   /** 계획에 없던 실제 머문 곳 */
   | { type: 'actual'; v: ActualVisit; top: number; h: number };
 
@@ -141,8 +131,17 @@ function nextDay(date: string) {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 }
 
-/** [from, to) 밤들에 걸친 숙박 */
-const staysIn = (stays: Stay[], from: string, to: string) => stays.filter((s) => s.checkIn < to && s.checkOut > from);
+/** [from, to) 가운데 숙소가 없는 첫 밤부터 이어지는 밤들 */
+function openNights(stays: Stay[], from: string, to: string) {
+  const covered = (d: string) => stays.some((s) => s.checkIn <= d && d < s.checkOut);
+  let a = from;
+  while (a < to && covered(a)) a = nextDay(a);
+  let b = a;
+  while (b < to && !covered(b)) b = nextDay(b);
+  return a < b ? { from: a, to: b } : null;
+}
+
+const NO_POINTS: StayPoints = new Map();
 
 /**
  * 갈래를 갈아타는 선: 앞 갈래를 곧게 내려오다가, 두 점의 한가운데에서 반지름 = 갈래 간격의 절반인
@@ -192,11 +191,11 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, editingStayId, onNewStay, onEditStay, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios,
+  entries: planned, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, stayPoints = NO_POINTS, editingStayId, onNewStay, onEditStay, onRemoveStay, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios,
 }: Props) {
-  // 숙박 상호를 줄여 쓰지 않고 다 보이려고, 타임라인 너비를 재서 줄 수를 정한다.
+  /** 일정과 숙소를 한 줄로 */
+  const entries = useMemo(() => withStays(planned, stays ?? [], stayPoints), [planned, stays, stayPoints]);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(0);
   // 웹 글꼴이 늦게 오면(display=swap) 그 글꼴로 다시 잰다
   const [, setFontTick] = useState(0);
   useEffect(() => {
@@ -207,8 +206,6 @@ export function PlanTimeline({
     };
   }, []);
   const { showMoves, dimPast, highlightNow, categories } = useSettings();
-  /** 해외 여행 플랜이면 위치를 모르는 일정도 지도 앱을 구글 지도로 연다 */
-  const abroad = useMemo(() => abroadOf(entries), [entries]);
   // 「지금」은 1분마다 다시 본다(현재 일정 강조 · 지난 일정)
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -223,22 +220,20 @@ export function PlanTimeline({
    *  - 22시 이후에 시작하는 일정은 적어 둔 대로 그 일정(사용자 결정, 2026-12-11).
    */
   const NIGHT_FROM = '22:00';
-  const { nowId, nowStayId, nowNight } = (() => {
-    const none = { nowId: null, nowStayId: null, nowNight: '' };
-    if (!highlightNow) return none;
+  const nowId = (() => {
+    if (!highlightNow) return null;
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     let last: PlanEntry | null = null;
     for (const x of entries) if (x.date === today && x.time && x.time <= hm) last = x;
-    const stayOn = (night: string) => (stays ?? []).find((s) => s.checkIn <= night && night < s.checkOut)?.id ?? null;
+    const stayOn = (night: string) => {
+      const st = (stays ?? []).find((s) => s.checkIn <= night && night < s.checkOut);
+      return st ? stayEntryId(st) : null;
+    };
     if (hm >= NIGHT_FROM && (!last || (last.time ?? '') < NIGHT_FROM)) {
       const st = stayOn(today);
-      if (st) return { nowId: null, nowStayId: st, nowNight: today };
+      if (st) return st;
     }
-    if (!last) {
-      const night = todayStr(new Date(now.getTime() - 864e5));
-      return { nowId: null, nowStayId: stayOn(night), nowNight: night };
-    }
-    return { ...none, nowId: last.id };
+    return last ? last.id : stayOn(todayStr(new Date(now.getTime() - 864e5)));
   })();
   /** 읽기 모드: 오른쪽 …(더보기) 액션 팝오버가 열린 일정 id */
   const [moreId, setMoreId] = useState<string | null>(null);
@@ -267,14 +262,6 @@ export function PlanTimeline({
   const [naming, setNaming] = useState<{ key: string; name: string } | null>(null);
   /** 접은 날짜들(날짜 줄을 누르면 접고 펼친다) */
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  useLayoutEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    setWidth(el.clientWidth);
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [entries.length === 0]);
 
   if (entries.length === 0) {
     return (
@@ -286,43 +273,34 @@ export function PlanTimeline({
 
   const { areas, areasFull, groups, roles, laneIdx, laneCount } = layoutAreas(entries, stays ?? []);
   // 이어진 일정(앞 일정과 장소 · 위치가 같음)은 같은 약속: 하나를 강조하면 그 약속 전체가 진해진다.
-  const cont = continuations(entries);
+  const cont = continuations(planned);
   const rootOf = (e: PlanEntry) => cont.get(e.id) ?? e;
   const isOn = (e: PlanEntry) => {
     if (focus?.kind !== 'entry') return inFocus(e, focus);
-    const target = entries.find((x) => x.id === focus.id);
+    const st = isStayId(focus.id) ? stayOfId(stays ?? [], focus.id) : undefined;
+    const target = entries.find((x) => x.id === (st ? stayEntryId(st) : focus.id));
     return !!target && rootOf(target).id === rootOf(e).id;
   };
   const gutter = PAD_L + PAD_R + (laneCount - 1) * LANE_GAP;
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const stayPx = STAY_FONT_REM * rem;
-  const stayFont = `700 ${stayPx}px ${getComputedStyle(document.body).fontFamily}`;
-  const stayAvail = Math.max(80, width - gutter - STAY_CHROME);
-  /** 숙박 줄 높이: 상호가 몇 줄이 되는지(재 둔 너비가 없으면 한 줄) */
-  const stayHeight = (s: Stay) => {
-    // 블록 오른쪽에 행정구역 이름(약 5글자)이 붙으면 그만큼 좁다
-    const area = stayAreaOf(s);
-    const avail = Math.max(60, stayAvail - (area ? textWidth(area, `400 ${stayPx * 0.95}px ${getComputedStyle(document.body).fontFamily}`) + 10 : 0));
-    const lines = width ? lineCount(s.name, stayFont, avail) : 1;
-    return Math.max(STAY_H, Math.ceil(lines * stayPx * STAY_LINE + 12));
-  };
 
   const rows: Row[] = [];
   let top = HEAD_H;
-  const pushStay = (from: string, to: string, always: boolean) => {
-    if (!stays) return;
-    const list = staysIn(stays, from, to);
-    if (!list.length && !always) return;
-    const heights = list.length ? list.map(stayHeight) : [STAY_H];
-    rows.push({ type: 'stay', from, to, top, stays: list, heights });
-    top += heights.reduce((a, b) => a + b, 0);
+  const pushStay = (from: string, to: string) => {
+    const open = stays && editable ? openNights(stays, from, to) : null;
+    if (!open) return;
+    rows.push({ type: 'stay', ...open, top });
+    top += STAY_H;
   };
-  // 첫 날 앞 밤에 걸친 숙박(일정보다 먼저 체크인)
-  const firstDate = entries[0].date;
-  const earliest = stays?.reduce((m, s) => (s.checkIn < m ? s.checkIn : m), firstDate) ?? firstDate;
-  if (earliest < firstDate) pushStay(earliest, firstDate, false);
   // 계획에 없던 머문 곳: 그날 일정들 사이에 시각 차례로 끼운다(일정이 없는 날의 것은 싣지 않는다)
   const extras = [...(actual?.extras ?? [])];
+  /** 「타임라인에 보이기」를 켠 다른 이동을 채택한 이동 바로 아래에 */
+  const pushOptions = (e: PlanEntry, after: boolean) => {
+    for (const option of (after ? e.moveAfter : e.move)?.others ?? []) {
+      if (!option.shown) continue;
+      rows.push({ type: 'move', e, top, after, option });
+      top += moveHeight(option);
+    }
+  };
   const pushExtras = (date: string, before?: string) => {
     while (extras.length) {
       const k = extras.findIndex((v) => v.date === date && (before === undefined || v.start < before));
@@ -340,13 +318,9 @@ export function PlanTimeline({
     }
     const shut = collapsed.has(e.date);
     if (shut) {
-      // 접은 날: 날짜 줄만. 그날 일정 · 이동 · 실제 머문 곳은 숨긴다(숙박 줄은 아래에서 그대로)
+      // 접은 날: 날짜 줄만. 그날 일정 · 이동 · 실제 머문 곳은 숨긴다
       const next = entries[i + 1];
-      if (next && next.date !== e.date) pushStay(e.date, next.date, editable);
-      if (!next) {
-        const latest = stays?.reduce((m, s) => (s.checkOut > m ? s.checkOut : m), e.date) ?? e.date;
-        if (latest > e.date) pushStay(e.date, latest, false);
-      }
+      if (next && next.date !== e.date) pushStay(e.date, next.date);
       return;
     }
     // 실제 보기에서는 실제 시각(머문 시작)으로 계획에 없던 머문 곳과 섞는다
@@ -355,7 +329,8 @@ export function PlanTimeline({
     // 앞 일정에서 여기까지의 이동(대중교통 등)은 두 일정 사이에 한 줄
     if (showMoves && e.move && (e.move.min != null || e.move.by)) {
       rows.push({ type: 'move', e, top });
-      top += MOVE_H;
+      top += moveHeight(e.move);
+      pushOptions(e, false);
     }
     rows.push({ type: 'entry', e, top, lane: laneIdx[i], idx: i });
     top += ENTRY_H;
@@ -370,17 +345,13 @@ export function PlanTimeline({
     // 이 일정에서 숙소 · 다음 날로 가는 이동
     if (showMoves && e.moveAfter && (e.moveAfter.min != null || e.moveAfter.by)) {
       rows.push({ type: 'move', e, top, after: true });
-      top += MOVE_H;
+      top += moveHeight(e.moveAfter);
+      pushOptions(e, true);
     }
-    // 그날의 마지막 일정 뒤: 남은 실제 머문 곳, 그리고 다음 날짜 줄 앞에 그 사이 밤의 숙박 줄(없으면 「+ 숙박」)
+    // 그날의 마지막 일정 뒤: 남은 실제 머문 곳, 그리고 다음 날짜 줄 앞에 숙소가 없는 밤의 「+ 숙박」
     const next = entries[i + 1];
     if (!next || next.date !== e.date) pushExtras(e.date);
-    if (next && next.date !== e.date) pushStay(e.date, next.date, editable);
-    // 마지막 날 뒤: 걸친 숙박이 있을 때만(체크아웃이 일정보다 늦음)
-    if (!next) {
-      const latest = stays?.reduce((m, s) => (s.checkOut > m ? s.checkOut : m), e.date) ?? e.date;
-      if (latest > e.date) pushStay(e.date, latest, false);
-    }
+    if (next && next.date !== e.date) pushStay(e.date, next.date);
   });
   const height = top + 6;
   const laneX = (i: number) => PAD_L + i * LANE_GAP;
@@ -486,38 +457,13 @@ export function PlanTimeline({
       {rows.map((r) => {
         if (r.type === 'stay') {
           const night = r.to === nextDay(r.from) ? `${dayLabel(r.from)} 밤` : `${dayLabel(r.from)} ~ ${dayLabel(r.to)} 사이`;
-          if (!r.stays.length) {
-            return (
-              <div key={`s${r.from}`} className={`${styles.row} ${styles.stayRow}`} style={{ top: r.top, height: STAY_H, paddingLeft: gutter }}>
-                <button className={styles.stayAdd} onClick={() => onNewStay?.(r.from, r.to)} title={`${night} 숙박 예약 넣기`}>
-                  <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg> + 숙박
-                </button>
-              </div>
-            );
-          }
-          // 상호만 다 보인다(날짜 · 박 수는 누르면 나오는 서랍에)
-          return r.stays.map((s, k) => (
-            <div
-              key={`s${r.from}-${s.id}`}
-              className={`${styles.row} ${styles.stayRow} ${editingStayId === s.id ? styles.rowEdit : ''} ${nowStayId === s.id && r.from <= nowNight && nowNight < r.to ? styles.now : ''}`}
-              style={{ top: r.top + r.heights.slice(0, k).reduce((a, b) => a + b, 0), height: r.heights[k], paddingLeft: gutter }}
-            >
-              <button
-                className={styles.stayBtn}
-                onClick={() => onEditStay?.(s)}
-                title={`${s.name} · ${dayLabel(s.checkIn)} ~ ${dayLabel(s.checkOut)} · ${nightsOf(s)}박`}
-              >
-                <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg>
-                <span className={styles.stayName}>{s.name}</span>
-                {s.src?.gone ? (
-                  <span className={`${styles.actualTag} ${styles.actualMiss}`} title="원본 일정에서 빠진 숙박입니다">원본에서 빠짐</span>
-                ) : s.src?.pend ? (
-                  <span className={`${styles.actualTag} ${styles.actualOff}`} title="원본도 바뀌고 내가 고친 숙박입니다">원본 바뀜</span>
-                ) : null}
+          return (
+            <div key={`s${r.from}`} className={`${styles.row} ${styles.stayRow}`} style={{ top: r.top, height: STAY_H, paddingLeft: gutter }}>
+              <button className={styles.stayAdd} onClick={() => onNewStay?.(r.from, r.to)} title={`${night} 숙박 예약 넣기`}>
+                <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg> + 숙박
               </button>
-              {stayAreaOf(s) && <span className={styles.stayArea}>{stayAreaOf(s)}</span>}
             </div>
-          ));
+          );
         }
         if (r.type === 'actual') {
           const { v } = r;
@@ -627,13 +573,31 @@ export function PlanTimeline({
         }
         if (r.type === 'move') {
           const mv = (r.after ? r.e.moveAfter : r.e.move)!;
+          const fare = (m: Move) => rideFacts(m) && <span className={styles.moveFare}>{rideFacts(m)}</span>;
+          const others = mv.others ?? [];
+          if (r.option) {
+            const o = r.option;
+            return (
+              <div key={`mo${r.after ? 'a' : ''}${r.e.id}:${o.id}`} className={`${styles.row} ${styles.moveRow} ${styles.moveOption}`} style={{ top: r.top, height: moveHeight(o), paddingLeft: gutter }}>
+                <button type="button" className={styles.moveBtn} onClick={() => onOpenMoveDetail?.(r.e, !!r.after)}
+                  title={`${o.by ?? '이동'} (눌러서 교통편 Plan 견주기)`} aria-label={`이동 ${movePlanLabel(1 + others.findIndex((x) => x.id === o.id))} ${o.min != null ? formatDurationHHMM(o.min) : ''} ${o.by ?? ''} ${rideFacts(o)}`.trim()}>
+                  <span className={styles.time}>{o.min != null ? formatDurationHHMM(o.min) : ''}</span>
+                  <span className={styles.moveLine} aria-hidden="true" />
+                  <span className={styles.moveText}>
+                    <span className={styles.moveBy}>{movePlanLabel(1 + others.findIndex((x) => x.id === o.id))} · {o.by}</span>
+                    {fare(o)}
+                  </span>
+                </button>
+              </div>
+            );
+          }
           const mKey = `${r.e.id}:${r.after ? 'after' : 'before'}`;
           const isFocused = focusedMoveKey === mKey;
           return (
             <div
               key={`m${r.after ? 'a' : ''}${r.e.id}`}
               className={`${styles.row} ${styles.moveRow} ${isFocused ? styles.moveFocused : ''}`}
-              style={{ top: r.top, height: MOVE_H, paddingLeft: gutter }}
+              style={{ top: r.top, height: moveHeight(mv), paddingLeft: gutter }}
             >
               <button
                 type="button"
@@ -641,7 +605,7 @@ export function PlanTimeline({
                 aria-pressed={isFocused}
                 onClick={() => (onSelectMove ? onSelectMove(r.e, !!r.after) : onOpenMoveDetail?.(r.e, !!r.after))}
                 title={`${mv.by ?? '이동'}${mv.detail ? ` · ${mv.detail}` : ''} (클릭하여 지도에서 선택 · 상세 버튼으로 서랍 열기)`}
-                aria-label={`이동 구간 선택 ${mv.min != null ? formatDurationHHMM(mv.min) : ''} ${mv.by ?? ''}`.trim()}
+                aria-label={`이동 구간 선택 ${mv.min != null ? formatDurationHHMM(mv.min) : ''} ${mv.by ?? ''} ${rideFacts(mv)}`.trim()}
               >
                 <span className={styles.time}>{mv.min != null ? formatDurationHHMM(mv.min) : ''}</span>
                 <span className={styles.moveLine} aria-hidden="true" />
@@ -650,9 +614,24 @@ export function PlanTimeline({
                     <use href={`/icons.svg#i-${mv.mode === 'walk' ? 'steps' : mv.mode}`} />
                   </svg>
                 )}
-                <span className={styles.moveBy}>{mv.by}</span>
+                <span className={styles.moveText}>
+                  <span className={styles.moveBy}>{mv.by}</span>
+                  {fare(mv)}
+                </span>
               </button>
-              {isFocused && (
+              {others.length > 0 && (
+                <button type="button" className={`${styles.planBBadge} ${styles.movePlans}`} onClick={() => onOpenMoveDetail?.(r.e, !!r.after)}
+                  title="다른 교통편 Plan 견주기" aria-label={`교통편 ${movePlanLabel(1)}${others.length > 1 ? `부터 ${movePlanLabel(others.length)}까지` : ''} 보기`}>
+                  {movePlanLabel(1).slice(5)}{others.length > 1 ? `–${movePlanLabel(others.length).slice(5)}` : ''}
+                </button>
+              )}
+              {onAddMoveOption && !readOnly && others.length + 1 < MOVE_MAX && (
+                <button type="button" className={styles.moveMore} onClick={() => onAddMoveOption(r.e, !!r.after)}
+                  title={`교통편 ${movePlanLabel(others.length + 1)} 넣기`} aria-label={`${mv.by ?? '이동'}에 다른 교통편 넣기`}>
+                  <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-plus" /></svg>
+                </button>
+              )}
+              {isFocused && !others.length && (
                 <button
                   type="button"
                   className={styles.moveMore}
@@ -697,9 +676,12 @@ export function PlanTimeline({
           );
         }
         const { e } = r;
+        const st = isStayId(e.id) ? stayOfId(stays ?? [], e.id) : undefined;
+        const parking = st ? st.parking : parkingOf(e.details?.parking);
+        const note2 = memoLine(st ? st.memo : e.memo, e.name);
         const f: Focus = { kind: 'entry', id: e.id };
         const isSel = sameFocus(selected, f);
-        const cls = [styles.row, isOn(e) ? styles.rowOn : '', isSel ? styles.rowSel : '', editingId === e.id ? styles.rowEdit : '', dimPast && e.date < today ? styles.past : '', nowId === e.id ? styles.now : ''];
+        const cls = [styles.row, isOn(e) ? styles.rowOn : '', isSel ? styles.rowSel : '', editingId === e.id || (st && editingStayId === st.id) ? styles.rowEdit : '', dimPast && e.date < today ? styles.past : '', nowId === e.id ? styles.now : ''];
         const root = cont.get(e.id);
         const note = root ? continuationNote(e, root) : '';
         // 실제 보기: 같은 곳에 머묾 · 바뀐 일정이면 시각 자리에 실제로 머문 시각(시작 아래 ~끝)
@@ -743,11 +725,14 @@ export function PlanTimeline({
                   <span className={styles.timeEnd}>~{e.end}</span>
                 </span>
               ) : (
-                <span className={styles.time}>{e.time || '종일'}</span>
+                <span className={styles.time}>{e.time || (st ? (isHomeName(st.name) ? '귀가' : '숙박') : '종일')}</span>
               )}
               <span className={styles.line} />
               {(() => {
                 const cat = findCategory(categories, e.category);
+                // 식사는 포크와 나이프, 숙소(집 · 숙소로 가는 일정 모두)는 침대. 색 점 대신 그림
+                const icon = st ? 'bed' : e.transport ? undefined : e.meal ? 'meal' : categoryIcon(cat) ?? (entryMisuse(e.name) === 'home' ? 'bed' : undefined);
+                if (icon) return <svg className={`ico ico-14 ${styles.mealIco}`} aria-hidden="true"><use href={`/icons.svg#i-${icon}`} /></svg>;
                 return cat ? (
                   <span
                     className={styles.catDot}
@@ -757,9 +742,6 @@ export function PlanTimeline({
                   />
                 ) : null;
               })()}
-              {e.meal && !e.transport && (
-                <svg className={`ico ico-14 ${styles.mealIco}`} aria-hidden="true"><use href="/icons.svg#i-meal" /></svg>
-              )}
               {e.transport ? (
                 // 교통편: 종류 그림 · 경로(굵게, 가장 중요) · 열차 · 편 이름(흐리게)
                 <span className={`${styles.title} ${styles.transport}`}>
@@ -781,16 +763,16 @@ export function PlanTimeline({
               ) : a?.kind === 'cancelled' ? (
                 // 실제로는 안 한 계획: 취소선만
                 <span className={styles.title}><del className={styles.planDel}>{entryTitle(e)}</del></span>
-              ) : e.memo ? (
-                // 메모가 있으면 이름 아래 흐린 줄(첫 줄만, 전체는 마우스를 올리면)
+              ) : note2 || parking?.onsite ? (
+                // 이름 아래 흐린 줄: 주차 배지와 메모 첫 줄(전체는 마우스를 올리면). 숙소도 같고, 메모가 없으면 줄을 두지 않는다
                 <span className={`${styles.title} ${styles.withMemo}`}>
-                  <span className={styles.trRoute}>{entryTitle(e)}</span>
-                  <span className={styles.memoLine}>{e.memo.split('\n')[0]}</span>
+                  <span className={styles.trRoute}>{st ? st.name : entryTitle(e)}</span>
+                  <span className={styles.memoLine}>{parking?.onsite && <span className={styles.parkBadge} title={parking.note ?? '이곳에 주차할 수 있습니다'}>주차공간 있음</span>}{note2}</span>
                 </span>
               ) : (
-                <span className={styles.title}>{entryTitle(e)}</span>
+                <span className={styles.title}>{st ? st.name : entryTitle(e)}</span>
               )}
-              {!hasPoint(e) && !e.transport && <span className={styles.noPoint}>위치 없음</span>}
+              {!hasPoint(e) && !e.transport && !st && <span className={styles.noPoint}>위치 없음</span>}
               {/* 다른 곳에서 가져온 일정: 원본도 바뀌고 내가 고친 것 · 원본에서 빠진 것(출처 줄의 「고르기」에서 정한다) */}
               {e.src?.gone ? (
                 <span className={`${styles.actualTag} ${styles.actualMiss}`} title="원본 일정에서 빠졌습니다. 위 출처 줄의 「고르기」에서 지우거나 남겨 둡니다">원본에서 빠짐</span>
@@ -827,7 +809,7 @@ export function PlanTimeline({
               })()}
             </button>
             {/* 대안 시나리오(Plan B/C/D…)가 있으면 제목 오른쪽에 Plan B 배지 표시 */}
-            {!e.transport && (e.alternatives?.length ?? 0) > 0 && onOpenScenarios && (
+            {!e.transport && !st && (e.alternatives?.length ?? 0) > 0 && onOpenScenarios && (
               <button
                 type="button"
                 className={styles.planBBadge}
@@ -851,19 +833,19 @@ export function PlanTimeline({
             {/* 편집 모드에서만 각 일정 오른쪽에 편집(i-edit) · 지우기(i-x) 버튼 노출 */}
             {editable && !readOnly && (
               <span className={styles.actions}>
-                {isSel && onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
+                {isSel && onEntryActual && actualTrack && !e.transport && !st && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
                     onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>
                 )}
                 <button
                   className={`${styles.pen} ${editingId === e.id ? styles.penOn : ''}`}
-                  title="일정 편집"
+                  title={st ? '숙박 편집' : '일정 편집'}
                   aria-label={`${e.name} 편집`}
-                  onClick={() => onEdit(e)}
+                  onClick={() => (st ? onEditStay?.(st) : onEdit(e))}
                 >
                   <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-edit" /></svg>
                 </button>
-                <button className={styles.del} title="지우기" aria-label={`${e.name} 지우기`} onClick={() => onRemove(e)}>
+                <button className={styles.del} title="지우기" aria-label={`${e.name} 지우기`} onClick={() => (st ? onRemoveStay?.(st) : onRemove(e))}>
                   <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-x" /></svg>
                 </button>
               </span>
@@ -871,12 +853,15 @@ export function PlanTimeline({
             {/* 읽기 모드: 선택 또는 호버 시 오른쪽에 …(더보기) 버튼 표시 → 지도 · 상세(편집 포함) · Plan B · 전화기 */}
             {!editable && (isSel || isOn(e) || moreId === e.id) && (
               <span className={styles.actions} data-more-menu>
-                {isSel && onEntryActual && actualTrack && !e.transport && e.date >= actualTrack.from && e.date <= actualTrack.to && (
+                {isSel && onEntryActual && actualTrack && !e.transport && !st && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"
                     onClick={() => { setDecideId(null); if (actEdit?.id === e.id) setActEdit(null); else openActEdit(e); }}>실제</button>
                 )}
                 {!e.transport && (() => {
-                  const phone = entryPhoneOf(e.details);
+                  const phone = st ? st.phone : entryPhoneOf(e.details);
+                  const slots = onAddMove && !readOnly ? moveSlots(planned, stays ?? [], e.id) : {};
+                  // 이미 넣었고 타임라인에 보이는 이동은 그 줄에서 고친다
+                  const adds = ([['↑교통편', 'up', slots.up], ['↓교통편', 'down', slots.down]] as const).filter(([, , slot]) => slot && !(slot.move && showMoves));
                   const canMap = hasPoint(e) || !!e.address;
                   const open = moreId === e.id;
                   return (
@@ -884,7 +869,7 @@ export function PlanTimeline({
                       <button
                         type="button"
                         className={`${styles.pen} ${open ? styles.penOn : ''}`}
-                        title="더보기 (지도 · 상세 · Plan B)"
+                        title="더보기 (교통편 · 지도 · 상세)"
                         aria-label={`${e.name} 더보기`}
                         aria-expanded={open}
                         onClick={(ev) => {
@@ -897,37 +882,53 @@ export function PlanTimeline({
                       </button>
                       {open && (
                         <div className={styles.moreMenu} role="menu" aria-label={`${e.name} 빠른 동작`}>
+                          {adds.map(([label, icon, slot]) => (
+                            <button
+                              key={icon}
+                              type="button"
+                              role="menuitem"
+                              className={styles.moreTextBtn}
+                              title={icon === 'up' ? '앞에서 여기로 오는 교통편 넣기' : '여기서 다음으로 가는 교통편 넣기'}
+                              onClick={() => {
+                                setMoreId(null);
+                                onAddMove?.(slot!);
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
                           {canMap && (
                             <button
                               type="button"
                               role="menuitem"
                               className={styles.moreIconBtn}
-                              title="지도 앱으로 열기"
-                              aria-label="지도 앱으로 열기"
+                              title="지도 · 주차장"
+                              aria-label="지도와 주차장 보기"
                               onClick={() => {
                                 setMoreId(null);
-                                openInMap({ name: e.place || e.name, lat: e.lat, lng: e.lng, address: e.address, overseas: e.scope ? e.scope === 'overseas' : !!abroad });
+                                onOpenPlace?.(e);
                               }}
                             >
                               <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
                             </button>
                           )}
-                          {onOpenDetails && (
+                          {(st ? onOpenStay : onOpenDetails) && (
                             <button
                               type="button"
                               role="menuitem"
                               className={styles.moreIconBtn}
-                              title="상세 정보 · 편집 · 교통편"
+                              title={st ? '숙박 예약 내용' : '상세 정보 · 편집 · 교통편'}
                               aria-label="상세 정보"
                               onClick={() => {
                                 setMoreId(null);
-                                onOpenDetails(e);
+                                if (st) onOpenStay?.(st);
+                                else onOpenDetails?.(e);
                               }}
                             >
                               <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-info" /></svg>
                             </button>
                           )}
-                          {onOpenScenarios && (
+                          {onOpenScenarios && !st && (
                             <button
                               type="button"
                               role="menuitem"

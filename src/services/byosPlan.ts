@@ -15,6 +15,7 @@ import type {
 import {
   compareEntries,
   compareStays,
+  parkingOf,
   type ActualTrack,
   type EntryDetails,
   type Plan,
@@ -23,6 +24,7 @@ import {
   type Stay,
   type Transport,
 } from '../types/plan';
+import { basicsText } from './planBasics';
 import { lookupRegion, type RegionInfo } from './regionLookup';
 
 const ShByos: ByosApi = (globalThis as unknown as { ShByos: ByosApi }).ShByos;
@@ -88,10 +90,10 @@ export function planToByos(
       }) as Partial<ByosEntry>),
     };
     if (e.move && (e.move.min !== undefined || e.move.by)) {
-      out.move = compactObj({ min: e.move.min, by: e.move.by, mode: e.move.mode, detail: e.move.detail, info: e.move.info });
+      out.move = compactObj({ min: e.move.min, by: e.move.by, mode: e.move.mode, detail: e.move.detail, info: e.move.info, stops: e.move.stops, cost: e.move.cost, currency: e.move.currency, others: e.move.others?.length ? e.move.others : undefined });
     }
     if (e.moveAfter && (e.moveAfter.min !== undefined || e.moveAfter.by)) {
-      out.moveAfter = compactObj({ min: e.moveAfter.min, by: e.moveAfter.by, mode: e.moveAfter.mode, detail: e.moveAfter.detail, info: e.moveAfter.info });
+      out.moveAfter = compactObj({ min: e.moveAfter.min, by: e.moveAfter.by, mode: e.moveAfter.mode, detail: e.moveAfter.detail, info: e.moveAfter.info, stops: e.moveAfter.stops, cost: e.moveAfter.cost, currency: e.moveAfter.currency, others: e.moveAfter.others?.length ? e.moveAfter.others : undefined });
     }
     if (e.transport) {
       const t = e.transport;
@@ -172,6 +174,8 @@ export function planToByos(
     const pub = compactObj({
       room: st.room,
       breakfast: st.breakfast,
+      parking: st.parking,
+      rating: st.rating,
     }) as ByosStayPublic;
     const priv = compactObj({
       site: st.site,
@@ -187,6 +191,7 @@ export function planToByos(
       vatIncluded: st.vatIncluded,
       payment: st.payment,
       cancelPolicy: st.cancelPolicy,
+      memo: st.memo,
       captureAsset,
     }) as ByosStayPrivate;
 
@@ -201,6 +206,8 @@ export function planToByos(
         checkOutBy: st.checkOutBy,
         address: st.address,
         addressEn: st.addressEn,
+        lat: st.lat,
+        lng: st.lng,
       }) as Partial<ByosStay>),
       ...(Object.keys(pub).length ? { public: pub } : {}),
       ...(Object.keys(priv).length ? { private: priv } : {}),
@@ -208,6 +215,7 @@ export function planToByos(
   });
 
   const data: ByosPlanData = {
+    ...(plan.basics?.text ? { basics: { text: plan.basics.text } } : {}),
     entries,
     ...(stays.length ? { stays } : {}),
     ...(plan.actual ? { actual: plan.actual as unknown as Record<string, unknown> } : {}),
@@ -379,8 +387,12 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           checkOutBy: st.checkOutBy,
           address: st.address,
           addressEn: st.addressEn,
+          lat: typeof st.lat === 'number' ? st.lat : undefined,
+          lng: typeof st.lng === 'number' ? st.lng : undefined,
           room: pub.room,
           breakfast: pub.breakfast,
+          parking: parkingOf(pub.parking),
+          rating: typeof pub.rating === 'string' ? pub.rating.trim() || undefined : undefined,
           site: priv.site,
           bookingUrl: priv.bookingUrl,
           bookingNo: priv.bookingNo,
@@ -394,12 +406,14 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           vatIncluded: priv.vatIncluded,
           payment: priv.payment,
           cancelPolicy: priv.cancelPolicy,
+          memo: typeof priv.memo === 'string' ? priv.memo.trim() || undefined : undefined,
           capture: priv.captureAsset,
         }) as Partial<Stay>),
       };
     })
     .sort(compareStays);
 
+  const basics = basicsText(env.data.basics);
   const importedFrom = env.meta.importedFrom?.ref
     ? {
         ref: env.meta.importedFrom.ref,
@@ -437,6 +451,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
   return {
     id: env.id || idFallback,
     title: env.meta.title || '(제목 없음)',
+    ...(basics ? { basics: { text: basics } } : {}),
     entries,
     stays,
     rev: env.meta.rev ?? 1,

@@ -2,7 +2,7 @@
  * 일본 철도 편 찾기 시험(services/transitous.ts와 교통편 후보 · 이동 단계 · 지도 선).
  * 지어낸 응답을 주는 가짜 fetch만 쓴다(네트워크 안 씀).
  *   node scripts/transitous-test.mjs
- *   node scripts/transitous-test.mjs --live   실제 서버로 공개된 역 두 구간만 찾아 본다
+ *   node scripts/transitous-test.mjs --live   실제 서버로 공개된 장소 네 구간만 찾아 본다
  */
 import { build } from 'esbuild';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -81,10 +81,12 @@ try {
     const pairs = [
       ['신주쿠역 → 후시미이나리', { ...A, date: d, end: '10:00' }, { ...B, date: d }],
       ['나하공항역 → 슈리역(먼 날)', { name: '나하공항역', lat: 26.2064, lng: 127.6523, date: plus(today, 200), end: '10:00' }, { name: '슈리역', lat: 26.2193, lng: 127.7255 }],
+      ['하카타 → 벳푸(대중교통)', { name: '하카타', lat: 33.5902, lng: 130.4207, date: d, end: '10:00' }, { name: '벳푸', lat: 33.2795, lng: 131.5005, date: d }, 'bus'],
+      ['우메다 → 난바(대중교통)', { name: '우메다', lat: 34.7025, lng: 135.4959, date: d, end: '10:00' }, { name: '난바', lat: 34.6636, lng: 135.5018, date: d }, 'bus'],
     ];
-    for (const [name, from, to] of pairs) {
+    for (const [name, from, to, mode = 'train'] of pairs) {
       console.log(`\n${name}`);
-      for (const r of await m.recommendTransitRoutes({ mode: 'train', from, to })) {
+      for (const r of await m.recommendTransitRoutes({ mode, from, to })) {
         const w = m.buildMoveSteps(from, to, m.moveFromRecommendation(r)).filter((s) => s.kind === "transfer").map((s) => s.min);
         console.log(`  환승 분 [${w}] ${r.title} | ${r.summary} | ${r.detail} | ${r.min}분 | ${JSON.stringify(r.info).length}자 | ${r.info.guidance ?? r.info.headwayText ?? ''}`);
       }
@@ -173,7 +175,20 @@ try {
     answer = () => ({ itineraries: [trip(soon, T1)] });
     eq((await m.searchJapanRail(o.from, o.to)).ok, true, '실패는 기억하지 않고 다시 찾음');
 
-    // 9) 일본 밖은 부르지 않음
+    // 9) 「대중교통」도 같은 열차 편, 규슈에서도 찾음
+    answer = () => ({ itineraries: [trip(soon, T1)] });
+    const bus = await m.recommendTransitRoutes({ mode: 'bus', from, to });
+    eq(bus.map((x) => [x.id, x.mode]), [['jp-rail-0', 'train']], '일본 「대중교통」은 열차 편');
+    const before = asked.length;
+    const kyushu = await m.recommendTransitRoutes({ mode: 'bus', from: { name: '하카타', lat: 33.5902, lng: 130.4207, date: soon, end: '10:00' }, to: { name: '벳푸', lat: 33.2795, lng: 131.5005, date: soon } });
+    eq([asked.length - before, kyushu[0].id], [2, 'jp-rail-0'], '하카타 → 벳푸(신칸센이 섞여 신칸센을 뺀 편도 찾음)');
+    eq([asked.at(-1).transitModes.includes('REGIONAL_RAIL'), /(^|,)(RAIL|HIGHSPEED_RAIL|BUS)(,|$)/.test(asked.at(-1).transitModes)], [true, false], '두 번째는 신칸센 · 버스 없이');
+    eq([kyushu.length, kyushu[0].info.fare.unknown.includes('신칸센')], [1, true], '같은 편은 한 번만, 신칸센 요금은 모름');
+    answer = () => ({ itineraries: [] });
+    const miss = await m.recommendTransitRoutes({ mode: 'bus', ...other(0.03) });
+    eq([miss.map((x) => x.id), miss[0].info.headwayText.includes('찾지 못함')], [['bus-metro'], true], '못 찾으면 까닭을 적은 어림 후보 하나');
+
+    // 10) 일본 밖은 부르지 않음
     const k = asked.length;
     await m.recommendTransitRoutes({ mode: 'train', from: { name: '서울역', lat: 37.5547, lng: 126.9707 }, to: { name: '부산역', lat: 35.1151, lng: 129.0414 } });
     eq(asked.length, k, '한국 구간은 Transitous를 부르지 않음');

@@ -22,6 +22,8 @@ const out = await build({
       "  GEO_BASE, WORLD_LOD, makeGeoStore, memoryCacheStorage, safeCacheStorage, polygonsOf } from './src/services/geo.ts';",
       "export { buildEdges, drawEdges, EDGE_MIN_PX, EDGE_MARGIN_PX } from './src/components/regionEdges.ts';",
       "export { isHomeAirport, mapEntriesOf } from './src/types/plan.ts';",
+      "export { PathIndex, placeBeside, placeAtPoint, LINE_PAD } from './src/components/pathLabels.ts';",
+      "export { dayStops } from './src/components/planFocus.ts';",
       "export { dayFramePoints } from './src/components/playFrame.ts';",
       "export { asksToMove, GESTURE_PX } from './src/components/mapLock.ts';",
     ].join('\n'),
@@ -270,6 +272,50 @@ function audit(label, spots, segs, got) {
   for (let k = -200; k <= 200; k += 8) segs.push([-200, 100 + k, 400, 100 + k]);
   const got = M.placeCallouts(spots, segs, null, width);
   check('자리 없음 · 뺌', got[0], null);
+}
+
+// ── 경로 이름표: 선을 덮지 않는 자리, 없으면 생략 ─────────────────
+{
+  const idx = (...lines) => {
+    const i = new M.PathIndex(null);
+    for (const l of lines) i.add(l);
+    return i;
+  };
+  const size = { w: 60, h: 16 };
+  const keep = { x0: 0, y0: 0, x1: 400, y1: 300 };
+  const free = (at, lines) => !!at && lines.every((l) => l.slice(1).every((p, i) => !M.segHitsBox([...l[i], ...p], at.box)));
+  const flat = [[0, 150], [400, 150]];
+  const slant = [[0, 0], [400, 300]];
+  const curve = Array.from({ length: 81 }, (_, i) => [i * 5, 150 + 90 * Math.sin(i / 9)]);
+  for (const [name, l] of [['가로선', flat], ['비스듬한 선', slant], ['굽은 선', curve]]) {
+    check(`경로 이름 · ${name}을 덮지 않음`, free(M.placeBeside(l, 1, size, [idx(l)], [], keep), [l]), true);
+  }
+  const near = [[0, 130], [400, 130]];
+  const both = M.placeBeside(flat, 1, size, [idx(flat), idx(near)], [], keep);
+  check('경로 이름 · 옆 노선도 덮지 않음', free(both, [flat, near]), true);
+  const grid = [];
+  for (let k = 0; k <= 400; k += 14) grid.push([[k, 0], [k, 300]], [[0, k], [400, k]]);
+  check('경로 이름 · 빈자리가 없으면 생략', M.placeBeside(flat, 1, size, [idx(flat, ...grid)], [], keep), null);
+  check('경로 이름 · 다른 이름표가 다 차지하면 생략', M.placeBeside(flat, 1, size, [idx(flat)], [keep], keep), null);
+  const out = M.placeBeside(flat, 1, size, [idx(flat)], [], { x0: 100, y0: 100, x1: 200, y1: 200 });
+  check('경로 이름 · 화면 안에만', out && out.box.x0 >= 100 && out.box.x1 <= 200, true);
+  check('경로 이름 · 배율이 달라도 같은 자리', M.placeBeside(flat.map((p) => p.map((v) => v / 4)), 4, size, [idx(flat)], [], keep), M.placeBeside(flat, 1, size, [idx(flat)], [], keep));
+  check('경로 이름 · 화면을 가로지르는 아주 긴 선도 피함', free(M.placeBeside([[-90000, 150], [90000, 150]], 1, size, [idx([[-90000, 150], [90000, 150]])], [], keep), [flat]), true);
+  check('갈아타는 역 이름 · 선을 덮지 않음', free(M.placeAtPoint(200, 150, size, [idx(flat)], []), [flat]), true);
+  check('갈아타는 역 이름 · 자리가 없으면 생략', M.placeAtPoint(200, 150, size, [idx(flat, ...grid)], []), null);
+}
+
+// ── 고른 날짜만 그리기 ─────────────────────────────────────────
+{
+  const days = [['10'], ['10'], ['10', '11'], ['11'], ['12']];
+  const show = (d) => {
+    const r = M.dayStops(days, d);
+    return r && { stops: [...r.stops].sort(), legs: [...r.legs].sort() };
+  };
+  check('하루만 · 첫날', show('10'), { stops: [0, 1, 2], legs: [1, 2] });
+  check('하루만 · 이어진 일정은 두 날 모두에, 오는 길은 첫날에만', show('11'), { stops: [2, 3], legs: [3] });
+  check('하루만 · 떠난 자리(전날 마지막)까지', show('12'), { stops: [3, 4], legs: [4] });
+  check('하루만 · 그날 약속이 지도에 없으면 가리지 않음', show('13'), null);
 }
 
 // ── 재생: 그날 이동 경로에 맞출 점 ───────────────────────────

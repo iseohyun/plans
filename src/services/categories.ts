@@ -96,6 +96,13 @@ export function pickNextCategoryColor(existing: PlanCategory[]): string {
   return ORDERED_PALETTE[existing.length % ORDERED_PALETTE.length];
 }
 
+/** 색 점 대신 그림으로 보일 분류: 식사는 포크와 나이프, 숙박은 침대 */
+export function categoryIcon(cat?: PlanCategory): 'meal' | 'bed' | undefined {
+  if (!cat) return undefined;
+  if (cat.id === 'meal' || cat.name === '식사') return 'meal';
+  return cat.name === '숙박' || cat.name === '숙소' ? 'bed' : undefined;
+}
+
 /** id 또는 이름으로 카테고리 찾기 */
 export function findCategory(categories: PlanCategory[], ref?: string): PlanCategory | undefined {
   if (!ref) return undefined;

@@ -27,6 +27,8 @@
 /* 이동 경로 */
 .route { fill: none; opacity: 0.45; transition: opacity var(--t-fast) ease; }
 .route.on { opacity: 1; stroke-width: 5; }
+/* 고른 날짜만 그렸거나 강조할 것이 없을 때: 약속 · 경로를 모두 또렷하게 */
+.clear .num:not(.played) span, .clear .route:not(.played) { opacity: 1; }
 
 /* 재생: 지난 약속 · 지나온 경로는 옅은 붉은색, 지금 약속과 거기로 온 경로는 진한 붉은색 */
 .num.played span { background: var(--alert); opacity: 0.55; }

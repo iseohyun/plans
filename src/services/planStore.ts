@@ -17,6 +17,7 @@ import {
   type ActualTrack,
   type EntryInput,
   type Plan,
+  type PlanBasics,
   type PlanByosShare,
   type PlanEntry,
   type PlanImportedFrom,
@@ -325,6 +326,7 @@ export async function createPlanFromData(
     entries: PlanEntry[];
     stays?: Stay[];
     actual?: ActualTrack;
+    basics?: PlanBasics;
     source?: PlanSource;
     importedFrom?: PlanImportedFrom;
     owner?: { name?: string; email?: string };
@@ -345,6 +347,7 @@ export async function createPlanFromData(
       stays,
       rev: data.rev ?? 1,
       ...(data.actual ? { actual: data.actual } : {}),
+      ...(data.basics ? { basics: data.basics } : {}),
       ...(data.source ? { source: data.source } : {}),
       ...(data.importedFrom ? { importedFrom: data.importedFrom } : {}),
       ...(data.owner ? { owner: data.owner } : {}),
@@ -422,6 +425,25 @@ export function patchEntry(uid: string, planId: string, entryId: string, patch: 
   });
 }
 
+/** 이동(채택한 것과 그 안의 후보)만 고친다. 저장된 최신 값에서 고치므로 잇따라 눌러도 앞의 고침이 사라지지 않는다 */
+let moveQueue: Promise<unknown> = Promise.resolve();
+export function changeMove(uid: string, planId: string, entryId: string, field: 'move' | 'moveAfter', change: (cur: PlanEntry['move']) => PlanEntry['move']) {
+  const run = moveQueue.then(() =>
+    mutateEntries(uid, planId, (entries) => {
+      const i = entries.findIndex((e) => e.id === entryId);
+      if (i < 0) throw new Error('고칠 일정을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
+      const next: PlanEntry = { ...entries[i] };
+      const move = change(next[field]);
+      if (move) next[field] = move;
+      else delete next[field];
+      entries[i] = next;
+      return entries;
+    }),
+  );
+  moveQueue = run.catch(() => undefined);
+  return run;
+}
+
 export function removeEntry(uid: string, planId: string, entryId: string) {
   return mutateEntries(uid, planId, (entries) => entries.filter((e) => e.id !== entryId));
 }
@@ -438,14 +460,22 @@ export function saveStay(uid: string, planId: string, input: StayInput, stayId?:
     if (!stayId) return [...stays, { ...input, id: newId() }];
     const i = stays.findIndex((s) => s.id === stayId);
     if (i < 0) throw new Error('고칠 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
-    const src = stays[i].src;
-    stays[i] = { ...input, id: stayId, ...(src ? { src } : {}) };
+    const old = stays[i];
+    // 상자에 없는 좌표는 주소가 그대로일 때만 지킨다
+    const point = old.address === input.address && input.lat === undefined && old.lat !== undefined && old.lng !== undefined ? { lat: old.lat, lng: old.lng } : {};
+    stays[i] = { ...input, ...point, id: stayId, ...(old.src ? { src: old.src } : {}) };
     return stays;
   });
 }
 
 export function removeStay(uid: string, planId: string, stayId: string) {
   return mutateStays(uid, planId, (stays) => stays.filter((s) => s.id !== stayId));
+}
+
+/** 플랜 기본정보 글을 저장한다. 빈 글이면 지운다 */
+export async function setBasics(_uid: string, planId: string, text: string) {
+  const { row, plan } = await readPlanRow(planId);
+  await writePlanRow({ ...plan, basics: text ? { text } : undefined }, row);
 }
 
 export async function setActual(_uid: string, planId: string, actual: ActualTrack | null) {

@@ -105,6 +105,9 @@ export interface ByosEntry {
 export interface ByosStayPublic {
   room?: string;
   breakfast?: boolean;
+  /** 주차공간 · 추천 주차장(types/plan.ts ParkingInfo) */
+  parking?: unknown;
+  rating?: string;
 }
 
 export interface ByosStayPrivate {
@@ -121,6 +124,8 @@ export interface ByosStayPrivate {
   vatIncluded?: boolean;
   payment?: 'prepaid' | 'onsite';
   cancelPolicy?: string;
+  /** 특이사항(타임라인 둘째 줄) */
+  memo?: string;
   captureAsset?: string;
 }
 
@@ -140,7 +145,13 @@ export interface ByosStay {
   private?: ByosStayPrivate;
 }
 
+/** 플랜 기본정보: 이동 방식과 렌트. 예약번호 · 전화 · 가격은 private */
+export interface ByosPlanBasics {
+  text?: string;
+}
+
 export interface ByosPlanData {
+  basics?: ByosPlanBasics;
   entries: ByosEntry[];
   stays?: ByosStay[];
   actual?: Record<string, unknown>;

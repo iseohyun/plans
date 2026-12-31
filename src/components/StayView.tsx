@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { nightsOf, type Stay } from '../types/plan';
 import { platformUrl, safeUrl } from '../constants/platforms';
-import { openInMap } from '../services/mapApp';
 import { BottomSheet } from './BottomSheet';
 import { AssetImg } from './AssetImg';
+import { checkInAt, isHomeName } from '../services/stayOrder';
 import { dayLabel } from './planFocus';
 import styles from './StayView.module.css';
 
@@ -13,10 +13,12 @@ import styles from './StayView.module.css';
  * 서랍을 끌어 올리면 나머지(사용자 결정, 2026-12-10).
  * 플랫폼을 누르면 예약 화면 주소 → 없으면 예약 화면 캡처 → 없으면 그 플랫폼. 전화번호를 누르면 전화 걸기.
  */
-export function StayView({ stay, onClose, onEdit, overseas }: { stay: Stay; onClose: () => void; /** 연필: 숙박 상자로 고치기 */ onEdit?: () => void; /** 해외 숙소면 지도 앱을 구글 지도로 연다 */ overseas?: boolean }) {
+export function StayView({ stay, onClose, onEdit, onMap }: { stay: Stay; onClose: () => void; /** 연필: 숙박 상자로 고치기 */ onEdit?: () => void; /** 숙소 지도 · 주차장 서랍 */ onMap: () => void }) {
   const [showPin, setShowPin] = useState(false);
   const [showCapture, setShowCapture] = useState(false);
   const s = stay;
+  // 집은 체크인 · 체크아웃이 아니라 귀가
+  const home = isHomeName(s.name);
 
   useEffect(() => {
     setShowPin(false);
@@ -42,7 +44,8 @@ export function StayView({ stay, onClose, onEdit, overseas }: { stay: Stay; onCl
   ) : s.site;
   const tel = s.phone?.replace(/[^\d+]/g, '');
 
-  const main: [string, React.ReactNode][] = [
+  const memo: [string, React.ReactNode] = ['메모', s.memo && <span style={{ whiteSpace: 'pre-line' }}>{s.memo}</span>];
+  const main: [string, React.ReactNode][] = home ? [['귀가', `${dayLabel(s.checkIn)}${checkInAt(s) ? ` ${checkInAt(s)}` : ''}`], memo] : [
     ['플랫폼', platform],
     ['전화번호', s.phone && (tel ? <a className={styles.tel} href={`tel:${tel}`}>{s.phone}</a> : s.phone)],
     ['예약자', [s.guestName, s.guestNameEn].filter(Boolean).join(' · ')],
@@ -60,12 +63,11 @@ export function StayView({ stay, onClose, onEdit, overseas }: { stay: Stay; onCl
         </span>
       ),
     ],
-    ['체크인', `${dayLabel(s.checkIn)}${s.checkInFrom || s.checkInTo ? ` ${range(s.checkInFrom, s.checkInTo)}` : ''}`],
-    ['체크아웃', `${dayLabel(s.checkOut)}${s.checkOutBy ? ` ${s.checkOutBy}까지` : ''}`],
+    ...(home ? [] : [memo, ['체크인', `${dayLabel(s.checkIn)}${s.checkInFrom || s.checkInTo ? ` ${range(s.checkInFrom, s.checkInTo)}` : ''}`],
+    ['체크아웃', `${dayLabel(s.checkOut)}${s.checkOutBy ? ` ${s.checkOutBy}까지` : ''}`]] as [string, React.ReactNode][]),
     ['박 수', `${nightsOf(s)}박`],
     ['주소', s.address && (
-      <button type="button" className={styles.link} onClick={() => openInMap({ name: s.name, address: s.address, overseas })}
-        title="지도 앱으로 열기">
+      <button type="button" className={styles.link} onClick={onMap} title="지도와 주차장 보기">
         {s.address}
       </button>
     )],
@@ -75,6 +77,8 @@ export function StayView({ stay, onClose, onEdit, overseas }: { stay: Stay; onCl
     ['이메일', s.email],
     ['객실', s.room],
     ['조식', s.breakfast ? '포함' : ''],
+    ['평점', s.rating],
+    ['주차', s.parking?.onsite ? ['주차공간 있음', s.parking.note].filter(Boolean).join(' · ') : ''],
     ['취소 · 환불', s.cancelPolicy],
   ];
   const row = ([k, v]: [string, React.ReactNode]) => (
@@ -92,8 +96,8 @@ export function StayView({ stay, onClose, onEdit, overseas }: { stay: Stay; onCl
       head={
         <div className={styles.head}>
           <h3 id={`stay-${s.id}`} className={styles.name}>{s.name}</h3>
-          <button type="button" className={styles.iconBtn} title="지도 앱으로 열기" aria-label="숙소를 지도 앱으로 열기"
-            onClick={() => openInMap({ name: s.name, address: s.address || s.name, overseas })}>
+          <button type="button" className={styles.iconBtn} title="지도와 주차장 보기" aria-label="숙소 지도와 주차장 보기"
+            onClick={onMap}>
             <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-pin" /></svg>
           </button>
           {onEdit && (

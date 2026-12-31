@@ -18,6 +18,10 @@
   flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 0.82rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums;
 }
+/* 폰에서는 제목 자리가 먼저(괄호 글은 넓은 화면에서만) */
+@media (max-width: 600px) {
+  .titleMeta { display: none; }
+}
 /* 공유 · 설정 서랍이 열려 있는 동안 그 단추를 채운 모양으로(켜고 끄는 단추는 aria-pressed로 shell.css가 그림) */
 .iconOn, .iconOn:hover { background: var(--fg); color: var(--bg); }
 

@@ -62,6 +62,19 @@ try {
   ok(m.transitCountryAt([13.7563, 100.5018]) === 'th', '방콕 → th');
   ok(m.transitCountryAt([48.8566, 2.3522]) === null, '파리 → null');
 
+  // 1-2) 한국 · 일본 자료의 모든 역이 제 나라로 판정되는지(규슈 · 쓰시마 · 산인이 한국으로 잡히던 것)
+  for (const [cc, files] of [['jp', ['rail/stations', 'subway/stations', 'bus/terminals', 'air/airports']], ['kr', ['rail/stations', 'subway/stations', 'bus/terminals', 'air/airports']]]) {
+    for (const f of files) {
+      const doc = JSON.parse(readFileSync(join(transitDir, 'countries', cc, `${f}.json`), 'utf8'));
+      const rows = (Object.values(doc).find((v) => Array.isArray(v) && v[0]?.lat !== undefined) ?? []).filter((s) => typeof s.lat === 'number');
+      const wrong = rows.filter((s) => m.transitCountryAt([s.lat, s.lng]) !== cc);
+      ok(rows.length > 0 && !wrong.length, `${cc} ${f} 나라 판정: ${rows.length}곳 중 ${wrong.length}곳 틀림(${wrong.slice(0, 5).map((s) => `${s.name} ${s.lat},${s.lng}`).join(' / ')})`);
+    }
+  }
+  for (const [name, at, cc] of [['쓰시마 북쪽', [34.70, 129.44], 'jp'], ['고토', [32.69, 128.84], 'jp'], ['부산 영도', [35.05, 129.08], 'kr'], ['거제 남쪽', [34.70, 128.6], 'kr'], ['마라도', [33.12, 126.27], 'kr'], ['거문도', [34.03, 127.31], 'kr'], ['울릉도', [37.5, 130.87], 'kr'], ['독도', [37.24, 131.87], 'kr']]) {
+    ok(m.transitCountryAt(at) === cc, `${name} → ${cc}`);
+  }
+
   // 2) 공항 이름 포맷 · IATA 추출 · 열차 등급 정규화
   ok(m.extractIata('인천국제공항(ICN)') === 'ICN', '인천국제공항(ICN) → ICN');
   ok(m.extractIata('NRT Narita') === 'NRT', 'NRT Narita → NRT');

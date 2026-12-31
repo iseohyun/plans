@@ -1,0 +1,10 @@
+/* 일본 철도 편의 요금 칸(교통편 선택 서랍 · 이동 상세 서랍) */
+.box { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md, 8px); background: var(--surface); font-size: 0.875rem; }
+.sum { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.sum strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.sum span, .note { color: var(--muted); }
+.note { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.manual { display: flex; align-items: center; gap: 8px; }
+.manual input { flex: 1; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-md, 8px); background: var(--bg); color: var(--fg); font: inherit; font-size: 16px; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.links a { color: var(--fg); text-underline-offset: 3px; padding: 4px 0; }

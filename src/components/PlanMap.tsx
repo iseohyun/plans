@@ -21,12 +21,16 @@ import {
   type GeoViewport,
   type MoverIconId,
 } from './mapViewport';
+import { useSubwayLines, type SubwayCountry } from '../services/subwayLines';
+import { subwayLineLabel } from '../services/subwayNames';
 import { formatMinutes, hydrateMoveSubway, loadSubwayRegionMap, type SubwayRegionMap } from '../services/transitRecommend';
 import { isLegendShown } from './SettingsParts';
 import { useSettings } from '../services/settings';
 import { hasPoint, type ActualTrack, type ActualVisit, type PlanEntry } from '../types/plan';
 import { trackPoints } from '../services/actual';
-import { inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
+import { PathIndex, placeBeside, textWidth } from './pathLabels';
+import type { Box } from './callouts';
+import { dayStops, inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import { alongPath, easeInOut, moveDuration } from './RegionMap';
 import { dayFramePoints } from './playFrame';
 import styles from './MapMarks.module.css';
@@ -46,6 +50,10 @@ interface Props {
   playing?: boolean;
   onTogglePlay?: () => void;
   onResetExtra?: () => void;
+  /** 헤더의 초기화 단추를 누를 때마다 커지는 수: 처음 보기로 되돌린다 */
+  resetSeq?: number;
+  /** 이 날짜의 약속 · 경로만 그린다(번호 · 처음 보기는 전체 일정 그대로) */
+  onlyDay?: string | null;
   /** 레이어 전환 시 이어받을 중심 좌표 · 축척 (Common GUI map-layer-view-sync) */
   initialView?: GeoViewport | null;
   viewGetterRef?: MutableRefObject<(() => GeoViewport | null) | null>;
@@ -72,6 +80,8 @@ interface Props {
   highlightPin?: { lat: number; lng: number; seq: number } | null;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
+  /** 지하철 노선을 그릴 나라(꺼져 있으면 없음) */
+  subwayCountries?: SubwayCountry[];
   onOpenFocusedMoveDetail?: () => void;
   onExitFocusedMove?: () => void;
 }
@@ -97,6 +107,8 @@ const moverDivIcon = (iconId: MoverIconId, color = 'var(--alert)') =>
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   });
+
+type Badge = { path: L.LatLngTuple[]; color: string; label: string; main: boolean; onClick?: () => void };
 
 type Drawn = {
   markers: { s: Stop; m: L.Marker; k: number }[];
@@ -132,6 +144,8 @@ export function PlanMap({
   playing,
   onTogglePlay,
   onResetExtra,
+  resetSeq = 0,
+  onlyDay,
   initialView,
   viewGetterRef,
   actual,
@@ -142,6 +156,7 @@ export function PlanMap({
   focusBounds,
   highlightPin,
   focusedMove,
+  subwayCountries,
   onOpenFocusedMoveDetail,
   onExitFocusedMove,
 }: Props) {
@@ -172,6 +187,7 @@ export function PlanMap({
   const [focusPlayFrac, setFocusPlayFrac] = useState<number | null>(null);
   const focusPlayFracRef = useRef<number>(0);
   const isScrubbingRef = useRef<boolean>(false);
+  const subwayLines = useSubwayLines(subwayCountries);
   const [subwayRegionMap, setSubwayRegionMap] = useState<SubwayRegionMap | null>(null);
   const [subwayHydrateTick, setSubwayHydrateTick] = useState(0);
   useEffect(() => {
@@ -193,6 +209,13 @@ export function PlanMap({
     if (map) map.flyTo([pos.lat, pos.lng], Math.max(map.getZoom(), 15), { duration: 0.6 });
   });
   const drawnRef = useRef<Drawn>({ markers: [], segs: [] });
+  /** 경로 이름표: 화면이 멈출 때마다 선을 덮지 않는 자리에 다시 놓는다 */
+  const badgeLayerRef = useRef<L.LayerGroup | null>(null);
+  const badgesRef = useRef<Badge[]>([]);
+  const dayOnlyRef = useRef(false);
+  const markPtsRef = useRef<L.LatLngTuple[]>([]);
+  const linesRef = useRef<{ route: L.LatLngTuple[][]; subway: L.LatLngTuple[][]; actual: L.LatLngTuple[][] }>({ route: [], subway: [], actual: [] });
+  const placeBadgesRef = useRef<() => void>(() => {});
   const prevPlayRef = useRef<string | null>(null);
   const initialViewRef = useRef<GeoViewport | null>(initialView ?? null);
   const skipFirstFitRef = useRef<boolean>(!!initialView);
@@ -215,7 +238,9 @@ export function PlanMap({
     const map = createBaseMap(el, iv ? [iv.lat, iv.lng] : EMPTY_VIEW.center, iv ? iv.leafletZoom : EMPTY_VIEW.zoom);
     actualRef.current = L.layerGroup().addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
+    badgeLayerRef.current = L.layerGroup().addTo(map);
     liveLayerRef.current = L.layerGroup().addTo(map);
+    map.on('moveend zoomend resize', () => placeBadgesRef.current());
     simLayerRef.current = L.layerGroup().addTo(map);
     myLocLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
@@ -242,6 +267,7 @@ export function PlanMap({
       mapRef.current = null;
       layerRef.current = null;
       actualRef.current = null;
+      badgeLayerRef.current = null;
       pickRef.current = null;
     };
   }, [viewGetterRef]);
@@ -258,10 +284,14 @@ export function PlanMap({
     if (!layer) return;
     layer.clearLayers();
     const drawn: Drawn = { markers: [], segs: [] };
+    badgesRef.current = [];
+    markPtsRef.current = [];
+    linesRef.current.route = [];
     const placed = stopsOf(entries)
       .map((s, i) => ({ s, n: i + 1 }))
       .filter(({ s }) => hasPoint(s.root));
-    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const dayOnly = onlyDay ? dayStops(placed.map(({ s }) => s.members.map((m) => m.date)), onlyDay) : null;
+    dayOnlyRef.current = !!dayOnly;
     if (focusedMove) {
       for (const fp of focusedParts) {
         if (fp.step.kind === 'transfer' && fp.pts.length) {
@@ -287,16 +317,8 @@ export function PlanMap({
         if (latlngs.length < 2) continue;
         L.polyline(latlngs, { color: '#ffffff', weight: 7, opacity: 0.92, interactive: false }).addTo(layer);
         L.polyline(latlngs, { color: fp.color, weight: fp.step.kind === 'bus' ? 5.2 : 4.4, dashArray: fp.dash, opacity: 0.98, interactive: false }).addTo(layer);
-        if (fp.label) {
-          const mid = latlngs[Math.floor(latlngs.length / 2)];
-          const badgeIcon = L.divIcon({
-            className: styles.routeBadge,
-            html: `<span style="--badge-color:${fp.color}"><i></i>${esc(fp.label)}</span>`,
-            iconSize: [0, 0],
-            iconAnchor: [0, 0],
-          });
-          L.marker(mid, { icon: badgeIcon, interactive: false, keyboard: false }).addTo(layer);
-        }
+        linesRef.current.route.push(latlngs);
+        if (fp.label) badgesRef.current.push({ path: latlngs, color: fp.color, label: fp.label, main: fp.step.kind !== 'walk' });
       }
       const startIcon = L.divIcon({ className: `${styles.num} ${styles.pinStart}`, html: '<span>출발</span>', iconSize: [26, 26], iconAnchor: [13, 13] });
       const endIcon = L.divIcon({ className: `${styles.num} ${styles.pinEnd}`, html: '<span>도착</span>', iconSize: [26, 26], iconAnchor: [13, 13] });
@@ -306,10 +328,13 @@ export function PlanMap({
       L.marker([focusedMove.to.lat, focusedMove.to.lng], { icon: endIcon, keyboard: false })
         .bindTooltip(textTooltip(`도착: ${focusedMove.to.name}`), { direction: 'top', offset: [0, -12] })
         .addTo(layer);
+      markPtsRef.current = [[focusedMove.from.lat, focusedMove.from.lng], [focusedMove.to.lat, focusedMove.to.lng]];
       drawnRef.current = drawn;
+      placeBadgesRef.current();
       return;
     }
     placed.slice(1).forEach(({ s: b }, i) => {
+      if (dayOnly && !dayOnly.legs.has(i + 1)) return;
       const a = placed[i].s;
       const key = `${a.root.id}>${b.root.id}`;
       const legMove = b.members.find((m) => m.move)?.move ?? [...a.members].reverse().find((m) => m.moveAfter)?.moveAfter;
@@ -335,24 +360,23 @@ export function PlanMap({
             opacity: 1,
             interactive: false,
           }).addTo(layer);
+          linesRef.current.route.push(latlngs);
           if (part.isMain) primaryLine = line;
           if (settings.showMoves && part.label && latlngs.length >= 2) {
-            const mid = latlngs[Math.floor(latlngs.length / 2)];
-            const badgeIcon = L.divIcon({
-              className: styles.routeBadge,
-              html: `<span style="--badge-color:${part.color}"><i></i>${esc(part.label)}</span>`,
-              iconSize: [0, 0],
-              iconAnchor: [0, 0],
+            badgesRef.current.push({
+              path: latlngs,
+              color: part.color,
+              label: part.label,
+              main: !!part.isMain,
+              onClick: () => cb.current.onSelect({ kind: 'entry', id: b.root.id }),
             });
-            L.marker(mid, { icon: badgeIcon, interactive: true, keyboard: false })
-              .on('click', () => cb.current.onSelect({ kind: 'entry', id: b.root.id }))
-              .addTo(layer);
           }
         }
       }
       drawn.segs.push({ a, b, pts: fullPts, line: primaryLine, k: i + 1 });
     });
     placed.forEach(({ s, n }, k) => {
+      if (dayOnly && !dayOnly.stops.has(k)) return;
       const e = s.root;
       const when = s.members.map((m) => `${m.date}${m.time ? ` ${m.time}` : ''}`).join(', ');
       const dayColor = dayColorByDate.get(e.date);
@@ -366,9 +390,50 @@ export function PlanMap({
         .on('click', () => cb.current.onSelect({ kind: 'entry', id: e.id }))
         .addTo(layer);
       drawn.markers.push({ s, m, k });
+      markPtsRef.current.push([e.lat!, e.lng!]);
     });
     drawnRef.current = drawn;
-  }, [entries, legs, roads, routeLines, dayColorByDate, focusedMove, focusedParts, settings.showMoves]);
+    placeBadgesRef.current();
+  }, [entries, legs, roads, routeLines, dayColorByDate, focusedMove, focusedParts, settings.showMoves, onlyDay]);
+
+  // 경로 이름표 자리(pathLabels.ts): 보이는 어떤 선도 덮지 않는 선 옆자리. 없으면 이름을 쓰지 않는다
+  placeBadgesRef.current = () => {
+    const map = mapRef.current;
+    const layer = badgeLayerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+    if (!badgesRef.current.length) return;
+    const { x: w, y: h } = map.getSize();
+    if (!w || !h) return;
+    const px = (ll: L.LatLngTuple) => {
+      const p = map.latLngToContainerPoint(ll);
+      return [p.x, p.y];
+    };
+    const index = new PathIndex({ x0: 0, y0: 0, x1: w, y1: h });
+    const { route, subway, actual: walked } = linesRef.current;
+    for (const line of [...route, ...subway, ...walked]) index.add(line.map(px));
+    const taken: Box[] = markPtsRef.current.map((ll) => {
+      const [x, y] = px(ll);
+      return { x0: x - 16, y0: y - 16, x1: x + 16, y1: y + 16 };
+    });
+    const fs = 10 * mapFontScale;
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    for (const b of [...badgesRef.current].sort((p, q) => Number(q.main) - Number(p.main))) {
+      const at = placeBeside(b.path.map(px), 1, { w: textWidth(b.label, fs) + 29, h: fs * 1.25 + 8 }, [index], taken, { x0: 4, y0: 4, x1: w - 4, y1: h - 4 });
+      if (!at) continue;
+      taken.push(at.box);
+      const icon = L.divIcon({
+        className: styles.routeBadge,
+        html: `<span style="--badge-color:${b.color}"><i></i>${esc(b.label)}</span>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      const m = L.marker(map.containerPointToLatLng([at.x, at.y]), { icon, interactive: !!b.onClick, keyboard: false });
+      if (b.onClick) m.on('click', b.onClick);
+      m.addTo(layer);
+    }
+  };
+  useEffect(() => placeBadgesRef.current(), [mapFontScale]);
 
   const flyToStepPart = (fp: FocusedStepPart, duration = 0.45) => {
     const map = mapRef.current;
@@ -484,6 +549,25 @@ export function PlanMap({
       alive = false;
     };
   }, [activeSubwayCc, preloadSubwayRegion]);
+
+  // 상단 단추로 켠 지하철 노선(타는 노선이 위에 오도록 맨 뒤에 깐다)
+  useEffect(() => {
+    const map = mapRef.current;
+    linesRef.current.subway = subwayLines.flatMap((ln) => ln.trackPolylines.map((t) => t.map((p) => [p.lat, p.lng] as L.LatLngTuple)));
+    placeBadgesRef.current();
+    if (!map || !subwayLines.length) return;
+    const grp = L.layerGroup();
+    for (const ln of subwayLines) {
+      L.polyline(ln.trackPolylines.map((t) => t.map((p) => [p.lat, p.lng] as L.LatLngTuple)), { color: ln.color, weight: 3.5, opacity: 0.6 })
+        .bindTooltip(subwayLineLabel(ln.name), { sticky: true })
+        .addTo(grp);
+    }
+    grp.addTo(map);
+    grp.eachLayer((l) => (l as L.Polyline).bringToBack());
+    return () => {
+      grp.remove();
+    };
+  }, [subwayLines]);
 
   // 1) 정적/준정적 배경 오버레이(버스 전체 노선 · 정거장 통과 상태 · 지하철 전체 노선도): 구간이나 통과 정거장이 바뀔 때만 갱신 (60fps DOM 파괴 방지)
   const liveBgKey = liveOverlay
@@ -698,6 +782,8 @@ export function PlanMap({
     const layer = actualRef.current;
     if (!layer) return;
     layer.clearLayers();
+    linesRef.current.actual = actual?.days.map((d) => trackPoints(d).map((p) => [p.lat, p.lng] as L.LatLngTuple)) ?? [];
+    placeBadgesRef.current();
     if (!actual) return;
     const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
     for (const day of actual.days) {
@@ -722,6 +808,8 @@ export function PlanMap({
   }, [actual, actualStops]);
 
   useEffect(() => {
+    // 하루만 그렸거나 강조할 것이 없으면 모두 또렷하게(흐리게 하면 지하철 노선에 묻힌다)
+    boxRef.current?.classList.toggle(styles.clear, dayOnlyRef.current || (!focus && !playId));
     const { markers, segs } = drawnRef.current;
     const cur = playId ? (markers.find((x) => x.s.root.id === playId)?.k ?? -1) : -1;
     for (const { s, m, k } of markers) {
@@ -741,7 +829,7 @@ export function PlanMap({
       el?.classList.toggle(styles.now, k === cur);
       if (on || k === cur) line.bringToFront();
     }
-  }, [focus, entries, playId, legs, roads, routeLines]);
+  }, [focus, entries, playId, legs, roads, routeLines, onlyDay]);
 
   useEffect(() => {
     const before = prevPlayRef.current;
@@ -831,6 +919,13 @@ export function PlanMap({
     if (pts.length) map.flyToBounds(L.latLngBounds(pts), { padding: [FIT_PAD, FIT_PAD], maxZoom: FIT_MAX, duration: 0.5 });
     else map.setView(EMPTY_VIEW.center, EMPTY_VIEW.zoom);
   };
+
+  const seenReset = useRef(resetSeq);
+  useEffect(() => {
+    if (seenReset.current === resetSeq) return;
+    seenReset.current = resetSeq;
+    fitAll();
+  }, [resetSeq]);
 
   const pointsKey = entries
     .filter(hasPoint)

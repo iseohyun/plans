@@ -3,7 +3,7 @@
  * 예약 화면 주소(stay.bookingUrl)가 없고 캡처도 없을 때 플랫폼 이름을 누르면 여기로 간다.
  */
 const PLATFORMS: [RegExp, string][] = [
-  [/booking/i, 'https://secure.booking.com/mytrips.html'],
+  [/booking|부킹닷컴/i, 'https://secure.booking.com/mytrips.html'],
   [/agoda|아고다/i, 'https://www.agoda.com/ko-kr'],
   [/airbnb|에어비앤비/i, 'https://www.airbnb.co.kr/trips'],
   [/expedia|익스피디아/i, 'https://www.expedia.co.kr/trips'],
@@ -12,6 +12,8 @@ const PLATFORMS: [RegExp, string][] = [
   [/야놀자|yanolja/i, 'https://www.yanolja.com'],
   [/여기어때|yeogi|goodchoice/i, 'https://www.yeogi.com'],
   [/hostelworld/i, 'https://www.hostelworld.com'],
+  [/rakuten|라쿠텐|楽天/i, 'https://travel.rakuten.co.jp'],
+  [/jalan|자란|じゃらん/i, 'https://www.jalan.net'],
 ];
 
 /** 링크로 열어도 되는 주소(http · https만). 아니면 null */

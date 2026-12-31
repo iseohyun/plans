@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { shrinkImage } from '../services/image';
 import { safeUrl } from '../constants/platforms';
 import { Icon } from './Icon';
-import { CURRENCIES, nightsOf, type Plan, type Stay, type StayInput, type StayPayment } from '../types/plan';
+import { CURRENCIES, nightsOf, parkingOf, type ParkingInfo, type Plan, type Stay, type StayInput, type StayPayment } from '../types/plan';
 import { onByosFavoritesSynced } from '../services/byosSettings';
 import { collectStayPresets, loadFavoriteStays, matchesStayQuery, toggleFavoriteStay } from '../services/stayHistory';
 import { openKoreanAddressSearch, searchGlobalAddress, type GlobalAddressResult, type KoreanAddressPick } from '../services/addressSearch';
 import { GEOCODER_CREDIT } from '../services/geocode';
+import { checkInAt, isHomeName } from '../services/stayOrder';
 import { dayLabel } from './planFocus';
 import page from './Page.module.css';
 import { AssetImg } from './AssetImg';
@@ -39,6 +40,9 @@ export interface StayDraft {
   room: string;
   breakfast: boolean;
   cancelPolicy: string;
+  memo: string;
+  parking?: ParkingInfo;
+  rating?: string;
 }
 
 /** 날짜 사이 줄의 「+ 숙박」에서 열 때: 그 밤의 체크인 · 체크아웃 날짜를 채워 둔다 */
@@ -48,7 +52,7 @@ export function emptyStay(checkIn: string, checkOut: string): StayDraft {
     checkIn, checkInFrom: '15:00', checkInTo: '', checkOut, checkOutBy: '11:00',
     price: '', currency: CURRENCIES[0], vatIncluded: false, payment: '',
     site: '', bookingUrl: '', capture: '', bookingNo: '', pin: '', guestName: '', guestNameEn: '', email: '', phone: '',
-    room: '', breakfast: false, cancelPolicy: '',
+    room: '', breakfast: false, cancelPolicy: '', memo: '',
   };
 }
 
@@ -67,8 +71,10 @@ export function stayDraftFrom(s: StayInput): StayDraft {
 export function stayInputFrom(d: StayDraft): StayInput {
   const t = (v: string) => v.trim() || undefined;
   if (!d.name.trim()) throw new Error('상호명(별명)을 적어 주세요.');
-  if (!d.checkIn || !d.checkOut) throw new Error('체크인 · 체크아웃 날짜를 골라 주세요.');
-  if (d.checkOut <= d.checkIn) throw new Error('체크아웃은 체크인 다음 날 이후여야 합니다.');
+  // 집은 귀가 시각만 있다. 체크인 마감 · 체크아웃 시각은 저장하지 않는다
+  const home = isHomeName(d.name.trim());
+  if (!d.checkIn || !d.checkOut) throw new Error(home ? '귀가 · 나서는 날짜를 골라 주세요.' : '체크인 · 체크아웃 날짜를 골라 주세요.');
+  if (d.checkOut <= d.checkIn) throw new Error(home ? '나서는 날은 귀가 다음 날 이후여야 합니다.' : '체크아웃은 체크인 다음 날 이후여야 합니다.');
   const price = d.price.trim() ? Number(d.price.replace(/,/g, '')) : undefined;
   if (price !== undefined && !(price >= 0)) throw new Error('가격은 숫자로 적어 주세요.');
   return {
@@ -76,10 +82,10 @@ export function stayInputFrom(d: StayDraft): StayInput {
     address: t(d.address),
     addressEn: t(d.addressEn),
     checkIn: d.checkIn,
-    checkInFrom: t(d.checkInFrom),
-    checkInTo: t(d.checkInTo),
+    checkInFrom: home ? checkInAt({ ...d, name: d.name.trim() }) : t(d.checkInFrom),
+    checkInTo: home ? undefined : t(d.checkInTo),
     checkOut: d.checkOut,
-    checkOutBy: t(d.checkOutBy),
+    checkOutBy: home ? undefined : t(d.checkOutBy),
     price,
     currency: price === undefined ? undefined : d.currency,
     vatIncluded: price === undefined ? undefined : d.vatIncluded,
@@ -96,6 +102,9 @@ export function stayInputFrom(d: StayDraft): StayInput {
     room: t(d.room),
     breakfast: d.breakfast || undefined,
     cancelPolicy: t(d.cancelPolicy),
+    memo: t(d.memo.replace(/\r\n?/g, '\n')),
+    parking: d.parking,
+    rating: d.rating,
   };
 }
 
@@ -110,6 +119,7 @@ interface Props {
   onClose: () => void;
   /** 이전 숙박 자동 완성 · 초성 검색 · 즐겨찾기 추천용 전체 플랜 목록 */
   allPlans?: Plan[];
+  titleId?: string;
 }
 
 /** 날짜 칸 옆에 붙이는 요일: 2026-12-11 → (금) */
@@ -119,7 +129,7 @@ const weekday = (date: string) => (date ? dayLabel(date).slice(5) : '');
  * 숙박 예약 상자: 상호 · 주소 · 체크인/아웃 · 가격 · 예약번호 · 예약자 · 기타.
  * 예약번호 PIN은 가려 두고 「보기」로 보인다. 모든 값은 본인만 읽는 플랜 문서에만 저장한다.
  */
-export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose, allPlans = [] }: Props) {
+export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose, allPlans = [], titleId }: Props) {
   const [showPin, setShowPin] = useState(false);
   const [imgBusy, setImgBusy] = useState(false);
   const [imgError, setImgError] = useState<string | null>(null);
@@ -216,7 +226,8 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
       name: st.name,
       address: st.address ?? draft.address,
       addressEn: st.addressEn ?? draft.addressEn,
-      checkInFrom: st.checkInFrom ?? draft.checkInFrom,
+      // 집의 귀가 시각은 날마다 다르므로 물려받지 않는다
+      checkInFrom: isHomeName(st.name) ? '' : st.checkInFrom ?? draft.checkInFrom,
       checkInTo: st.checkInTo ?? draft.checkInTo,
       checkOutBy: st.checkOutBy ?? draft.checkOutBy,
       currency: st.currency ?? draft.currency,
@@ -231,6 +242,8 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
       room: st.room ?? draft.room,
       breakfast: st.breakfast ?? draft.breakfast,
       cancelPolicy: st.cancelPolicy ?? draft.cancelPolicy,
+      parking: st.parking ?? draft.parking,
+      rating: st.rating ?? draft.rating,
     });
     setDropOpen(false);
   };
@@ -274,6 +287,7 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
     }
   };
   const set = <K extends keyof StayDraft>(k: K, v: StayDraft[K]) => onChange({ ...draft, [k]: v });
+  const home = isHomeName(draft.name.trim());
   const nights = draft.checkIn && draft.checkOut ? nightsOf(draft) : 0;
 
   const submit = (e: FormEvent) => {
@@ -282,9 +296,9 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
   };
 
   return (
-    <form className={page.card} onSubmit={submit} aria-label={editing ? '숙박 예약 고치기' : '새 숙박 예약'}>
+    <form onSubmit={submit} aria-label={editing ? '숙박 예약 고치기' : '새 숙박 예약'}>
       <div className={styles.formHead}>
-        <h3 className={styles.formTitle}>{editing ? '숙박 예약 고치기' : '새 숙박 예약'}</h3>
+        <h3 id={titleId} className={styles.formTitle}>{editing ? '숙박 예약 고치기' : '새 숙박 예약'}</h3>
         <button type="button" className={styles.iconBtn} onClick={onClose} title="닫기" aria-label="숙박 상자 닫기">
           <svg className="ico" aria-hidden="true"><use href="/icons.svg#i-x" /></svg>
         </button>
@@ -463,15 +477,29 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
           <input value={draft.addressEn} onChange={(e) => set('addressEn', e.target.value)} maxLength={240} lang="en" />
         </label>
 
-        <h4 className={styles.group}>예약일 {nights > 0 && <span className={styles.req}>· {nights}박</span>}</h4>
+        <h4 className={styles.group}>{home ? '귀가' : '예약일'} {nights > 0 && <span className={styles.req}>· {nights}박</span>}</h4>
         <label>
-          <span>체크인 <span className={styles.req}>{weekday(draft.checkIn)}</span></span>
+          <span>{home ? '귀가 날짜' : '체크인'} <span className={styles.req}>{weekday(draft.checkIn)}</span></span>
           <input type="date" value={draft.checkIn} onChange={(e) => set('checkIn', e.target.value)} required />
         </label>
         <label>
-          <span>체크아웃 <span className={styles.req}>{weekday(draft.checkOut)}</span></span>
+          <span>{home ? '나서는 날짜' : '체크아웃'} <span className={styles.req}>{weekday(draft.checkOut)}</span></span>
           <input type="date" value={draft.checkOut} min={draft.checkIn || undefined} onChange={(e) => set('checkOut', e.target.value)} required />
         </label>
+        {home && (
+          <label className={styles.wide}>
+            <span>귀가 시각 <span className={styles.req}>(선택 · 비우면 그날 마지막 줄)</span></span>
+            <input type="time" value={checkInAt(draft) ?? ''} onChange={(e) => onChange({ ...draft, checkInFrom: e.target.value, checkInTo: '', checkOutBy: '' })} />
+          </label>
+        )}
+        <label className={styles.wide}>
+          <span>메모 <span className={styles.req}>(타임라인 둘째 줄에 보임)</span></span>
+          <textarea rows={2} value={draft.memo} onChange={(e) => set('memo', e.target.value)} maxLength={1000}
+            placeholder={home ? '예: 밤샘 일정 전 낮잠, 핫팩 챙기기' : '예: 짐 보관 가능, 늦게 도착한다고 전화하기'} />
+        </label>
+
+        {/* 집은 예약이 아니므로 아래 칸을 묻지 않는다 */}
+        {!home && <>
         <div className={`${styles.wide} ${styles.timeRange}`}>
           <span>체크인 시각</span>
           <div>
@@ -583,6 +611,14 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
           <textarea rows={2} value={draft.room} onChange={(e) => set('room', e.target.value)} maxLength={500} placeholder="예: 디럭스 더블, 금연, 2인" />
         </label>
         <label className={`${styles.wide} ${styles.check}`}>
+          <input type="checkbox" checked={!!draft.parking?.onsite}
+            onChange={(e) => {
+              const { onsite: _onsite, ...rest } = draft.parking ?? {};
+              set('parking', parkingOf({ ...rest, onsite: e.target.checked }));
+            }} />
+          <span>주차공간 있음</span>
+        </label>
+        <label className={styles.check}>
           <input type="checkbox" checked={draft.breakfast} onChange={(e) => set('breakfast', e.target.checked)} />
           조식 포함
         </label>
@@ -590,6 +626,7 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
           취소 · 환불 규정
           <textarea rows={3} value={draft.cancelPolicy} onChange={(e) => set('cancelPolicy', e.target.value)} maxLength={2000} />
         </label>
+        </>}
         <p className={`${styles.wide} ${styles.note}`}>예약자 연락처 · 예약번호는 본인만 읽는 플랜에만 저장합니다.</p>
       </div>
       <div className={page.row}>

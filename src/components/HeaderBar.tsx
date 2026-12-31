@@ -19,8 +19,12 @@ interface Props {
   onSettingsPage: () => void;
   /** 현재 화면에만 해당하는 설정 */
   screenSettings?: ReactNode;
+  /** 주면(플랜 화면) 초기화 아이콘: 고른 일정을 풀고 지도에 전체 일정을 다시 보인다 */
+  onResetView?: () => void;
   /** 플랜 출력 시 헤더 발자취 아이콘(i-trail): 켜면 이동 수단 출력, 끄면 이동 수단 생략 (표준) */
   movesToggle?: { on: boolean; onToggle: () => void };
+  /** 플랜 지도의 지하철 노선 켜고 끄기 */
+  subwayToggle?: { on: boolean; onToggle: () => void };
   /** 편집 모드 켜고 끄기. 주면(플랜 화면) 연필 아이콘이 보인다 */
   onEdit?: () => void;
   editActive?: boolean;
@@ -77,7 +81,9 @@ export function HeaderBar({
   onTheme,
   onSettingsPage,
   screenSettings,
+  onResetView,
   movesToggle,
+  subwayToggle,
   onEdit,
   editActive,
   onHome,
@@ -146,6 +152,11 @@ export function HeaderBar({
             <Icon name="map" />
           </button>
         )}
+        {onResetView && (
+          <button className="cg-icon-btn" title="초기화 (전체 일정 보기)" aria-label="초기화, 전체 일정 보기" onClick={onResetView}>
+            <Icon name="reset" />
+          </button>
+        )}
         {movesToggle && (
           <button
             className="cg-icon-btn"
@@ -155,6 +166,17 @@ export function HeaderBar({
             onClick={movesToggle.onToggle}
           >
             <Icon name="trail" />
+          </button>
+        )}
+        {subwayToggle && (
+          <button
+            className="cg-icon-btn"
+            title={subwayToggle.on ? '지하철 노선 끄기' : '지하철 노선 켜기'}
+            aria-label="지하철 노선 표시 전환"
+            aria-pressed={subwayToggle.on}
+            onClick={subwayToggle.onToggle}
+          >
+            <Icon name="train" />
           </button>
         )}
         {onEdit && (

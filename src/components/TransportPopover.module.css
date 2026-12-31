@@ -251,6 +251,16 @@
   overflow-wrap: anywhere;
 }
 
+.only {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font-style: normal;
+  font-size: 0.875rem;
+}
+
 .optMin {
   flex: none;
   font-style: normal;
@@ -268,7 +278,7 @@
 
 .actions {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   gap: 8px;
   margin-top: 8px;
   padding-top: 8px;
@@ -308,6 +318,23 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* 견주는 기준(시간 · 편의 · 가격) */
+.sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; border-top: 1px dashed var(--line); font-size: 0.875rem; }
+.sorts button { min-height: 36px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; }
+.sorts button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.sorts span { color: var(--muted); }
+.optFacts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.optFacts em { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-style: normal; }
+.optKeep { align-self: flex-start; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; font-size: 0.875rem; cursor: pointer; }
+.optKeep input { width: 18px; height: 18px; margin: 0; }
+.optPanel { display: grid; gap: 8px; }
+/* 견주는 목록은 서랍과 함께 넘긴다(목록 안에서 따로 넘기지 않음) */
+.resultsRail { max-height: none; overflow: visible; }
+.optMore { align-self: flex-start; min-height: 36px; padding: 0 10px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 0.875rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.basket, .saveError { margin: 8px 0 0; font-size: 0.875rem; line-height: 1.4; }
+.basket { color: var(--muted); }
+.saveError { color: var(--danger, #c0392b); }
 
 @media (prefers-reduced-motion: reduce) {
   .pop,

@@ -1,0 +1,19 @@
+/* 이동 요약 세 칸(이동 상세 서랍)과 교통편 직접 입력(교통편 선택 서랍) */
+.box { display: grid; gap: 6px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 6px; margin: 0; }
+.facts > div { padding: 8px 6px; border: 1px solid var(--line); border-radius: var(--r-md, 8px); text-align: center; }
+.facts dt { font-size: 0.875rem; color: var(--muted); }
+.facts dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.note { margin: 0; font-size: 0.875rem; line-height: 1.4; color: var(--muted); }
+.edit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.field { display: grid; gap: 4px; min-width: 0; font-size: 0.875rem; }
+.field input {
+  width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--bg); color: var(--fg); font: inherit; font-size: 1rem;
+}
+.wide { grid-column: 1 / -1; }
+.manual { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--r-md, 8px); }
+.manual summary { padding: 10px 12px; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.manualBody { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 12px 12px; }
+.save { grid-column: 1 / -1; min-height: 40px; border: 1px solid var(--fg); border-radius: 999px; background: var(--fg); color: var(--bg); font: inherit; cursor: pointer; }
+.save:disabled { opacity: 0.5; cursor: default; }

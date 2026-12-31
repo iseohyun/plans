@@ -107,6 +107,22 @@ export function TransitDetailBlock({
   };
 
   const gradesStr = info.grades?.length ? ` (${info.grades.join(' · ')})` : '';
+  // 일본 철도 편은 걷기 · 열차를 한 경로로 차례대로 보인다(걷기를 따로 떼면 갈아타는 것처럼 보인다)
+  const isRail = !!info.railLegs?.length;
+  const renderWalk = (leg?: TransitAccessLeg) => {
+    const opt = leg && selectedAccessOption(leg);
+    if (!leg || !opt) return null;
+    return (
+      <li className={styles.railRow} data-access-role={leg.role}>
+        <i className={`${styles.railDot} ${styles.railDotWalk}`} aria-hidden="true" />
+        <span className={styles.railTime}>{opt.min}분</span>
+        <span className={styles.railMain}>
+          <strong>걷기 · {leg.distanceKm.toFixed(1)}km</strong>
+          <span>{leg.fromName} → {leg.toName}</span>
+        </span>
+      </li>
+    );
+  };
   const nextList = info.nextDepartures ?? [];
   const allDeps = info.departures ?? [];
   const selDep = info.selectedDeparture;
@@ -115,16 +131,16 @@ export function TransitDetailBlock({
 
   return (
     <div className={styles.card}>
-      {renderAccessLeg(info.accessFrom)}
+      {!isRail && renderAccessLeg(info.accessFrom)}
 
-      {(info.board || info.alight) && (
+      {!isRail && (info.board || info.alight) && (
         <div className={styles.stops}>
           {renderStop('승차', info.board)}
           {renderStop('하차', info.alight)}
         </div>
       )}
 
-      {renderAccessLeg(info.accessTo)}
+      {!isRail && renderAccessLeg(info.accessTo)}
 
       <dl className={styles.kv}>
         {(info.serviceKind || info.lineName) && (
@@ -165,7 +181,8 @@ export function TransitDetailBlock({
       </dl>
 
       {!!info.railLegs?.length && (
-        <ol className={styles.railList} aria-label="타는 열차">
+        <ol className={styles.railList} aria-label="가는 차례">
+          {renderWalk(info.accessFrom)}
           {info.railLegs.map((l, i) => (
             <li key={`${l.dep}-${i}`} className={styles.railRow}>
               <i className={styles.railDot} style={{ background: l.color || 'var(--accent)' }} aria-hidden="true" />
@@ -185,8 +202,20 @@ export function TransitDetailBlock({
                   {l.toLocal && <span lang="ja">({l.toLocal})</span>}
                 </span>
               </span>
+              <button
+                type="button"
+                className={styles.pinBtn}
+                title={`타는 역 ${l.fromName} 지도 앱에서 열기`}
+                onClick={() => openInMap({ name: l.fromName, lat: l.fromLat, lng: l.fromLng, overseas })}
+              >
+                <svg className="ico ico-14" aria-hidden="true">
+                  <use href="/icons.svg#i-pin" />
+                </svg>
+                <span>지도</span>
+              </button>
             </li>
           ))}
+          {renderWalk(info.accessTo)}
         </ol>
       )}
 

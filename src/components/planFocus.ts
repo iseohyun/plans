@@ -155,29 +155,6 @@ export function areaLabelPairOf(e: PlanEntry): { short: string; full: string } |
   return single ? { short: single, full: single } : null;
 }
 
-/**
- * 숙소 주소의 행정구역 이름(타임라인의 숙박 블록 옆에 적는다). 접미사(구 · 동 · 시)는 남긴다.
- * 서울은 구(종로구), 그 밖은 동 · 읍 · 면(서현동), 없으면 구 · 시 · 군. 「서현1동」은 「서현동」. 못 찾으면 null.
- */
-export function stayAreaOf(s: Stay): string | null {
-  const words = (s.address ?? '').split(/[\s,]+/).filter(Boolean).filter((w) => !/(특별|광역|자치)/.test(w));
-  const pick = (re: RegExp) => {
-    for (const w of words) {
-      const m = w.match(re);
-      if (m) return m[1] + m[2];
-    }
-    return null;
-  };
-  const seoul = words.some((w) => w.startsWith('서울'));
-  if (seoul) {
-    const gu = pick(/^([가-힣]+?)(구)$/);
-    if (gu) return gu;
-  }
-  const dong = words.map((w) => w.match(/^([가-힣]+?)\d*(동|읍|면)$/)).find(Boolean);
-  if (dong) return dong[1] + dong[2];
-  return pick(/^([가-힣]+?)(구)$/) ?? pick(/^([가-힣]+?)(시|군)$/);
-}
-
 /** 두 점 사이 거리(km) */
 function km(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371;
@@ -354,8 +331,8 @@ export function dayLabel(date: string) {
   return `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}(${WEEK[new Date(y, m - 1, d).getDay()]})`;
 }
 
-/** 타임라인에 보이는 이름: 이름(장소 이름) */
-export const entryTitle = (e: PlanEntry) => (e.place ? `${e.name}(${e.place})` : e.name);
+/** 타임라인에 보이는 이름: 이름(장소 이름), 식사는 끼니:식당(장소) */
+export { entryTitle } from '../services/entryTitle';
 
 /** 약 50m. 이보다 가까우면 같은 자리로 본다(같은 곳을 두 번 검색해 좌표가 조금 다를 때) */
 const SAME_SPOT_DEG = 0.0005;
@@ -394,6 +371,24 @@ export function stopsOf(entries: PlanEntry[]): Stop[] {
     else stops.push({ root: e, members: [e] });
   }
   return stops;
+}
+
+/**
+ * 하루만 볼 때 지도에 남길 약속과 구간(사용자 결정, 2026-12-31). dates는 약속마다 걸친 날짜(첫 날짜가 도착한 날).
+ * 그날 약속과, 그날 첫 약속으로 떠난 자리(전날 마지막 약속 · 숙소)를 남긴다. legs의 k는 k-1번째에서 k번째 약속으로 오는 구간.
+ * 그날 약속이 지도에 하나도 없으면 null(가리지 않음).
+ */
+export function dayStops(dates: string[][], day: string): { stops: Set<number>; legs: Set<number> } | null {
+  const stops = new Set<number>();
+  const legs = new Set<number>();
+  dates.forEach((ds, k) => {
+    if (!ds.includes(day)) return;
+    stops.add(k);
+    if (k > 0 && ds[0] === day) legs.add(k);
+  });
+  if (!stops.size) return null;
+  for (const k of legs) stops.add(k - 1);
+  return { stops, legs };
 }
 
 export const stopInFocus = (s: Stop, f: Focus) => s.members.some((e) => inFocus(e, f));

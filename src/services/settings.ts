@@ -73,6 +73,8 @@ export interface Settings {
   mapShowLegend: MapLegendPref;
   /** 지도 타이틀바(현재 일정 + 앞/뒤로 가기) 표시 여부 (기본 켜기) */
   mapShowTitlebar: boolean;
+  /** 플랜 지도에 그 나라 지하철 노선을 그린다(상단 단추) */
+  mapSubway: boolean;
   /** 지도 레이블 · 번호 글자 크기 배율 (0.7 ~ 1.6) */
   mapFontScale: number;
   /** 지도+일정 화면 배치(Common GUI map-layout-modes) */
@@ -205,6 +207,7 @@ export const DEFAULTS: Settings = {
   mapRoadLevel: 1,
   mapShowLegend: 'auto',
   mapShowTitlebar: true,
+  mapSubway: false,
   mapFontScale: 1,
   mapLayout: 'auto',
   mapVerticalOrder: 'map-first',
@@ -293,6 +296,7 @@ export function loadSettings(): Settings {
       mapRoadLevel: roadLv,
       mapShowLegend: legendPref,
       mapShowTitlebar: typeof raw.mapShowTitlebar === 'boolean' ? raw.mapShowTitlebar : DEFAULTS.mapShowTitlebar,
+      mapSubway: raw.mapSubway === true,
       mapFontScale: round10(clamp(raw.mapFontScale, FONT_SCALE_MIN, FONT_SCALE_MAX, DEFAULTS.mapFontScale)),
       mapLayout: raw.mapLayout === 'vertical' || raw.mapLayout === 'split' || raw.mapLayout === 'auto' ? raw.mapLayout : DEFAULTS.mapLayout,
       mapVerticalOrder: raw.mapVerticalOrder === 'plan-first' ? 'plan-first' : 'map-first',

@@ -83,6 +83,54 @@ export function isPosterLink(link: Pick<EntryLink, 'url' | 'poster'>): boolean {
   return !!link.poster || IMAGE_URL_RE.test(link.url.trim());
 }
 
+/** 추천 주차장 하나. 차례가 곧 지도의 A · B · C … */
+export interface ParkingLot {
+  name: string;
+  lat?: number;
+  lng?: number;
+  address?: string;
+  /** 요금 글(예: 무료, 30분 1,000원) */
+  fee?: string;
+  hours?: string;
+  spots?: number;
+  walkMin?: number;
+  memo?: string;
+}
+
+/** 주차: 대상에 주차공간이 있으면 onsite. 그러면 주변 주차장은 찾지 않는다. 일정은 details.parking, 숙소는 stay.parking에 둔다 */
+export interface ParkingInfo {
+  onsite?: boolean;
+  note?: string;
+  lots?: ParkingLot[];
+}
+
+/** 지도에 A ~ Z로 적으므로 26곳까지 */
+export const MAX_PARKING_LOTS = 26;
+
+/** AI나 사람이 파일에 적은 주차 값을 다듬는다. 쓸 것이 없으면 undefined */
+export function parkingOf(raw: unknown): ParkingInfo | undefined {
+  if (raw === true) return { onsite: true };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : undefined);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  const lots = (Array.isArray(r.lots) ? r.lots : [])
+    .flatMap((x): ParkingLot[] => {
+      if (!x || typeof x !== 'object') return [];
+      const l = x as Record<string, unknown>;
+      const name = text(l.name);
+      if (!name) return [];
+      const [lat, lng] = [num(l.lat), num(l.lng)];
+      const placed = lat !== undefined && lng !== undefined && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+      const lot = { name, ...(placed ? { lat, lng } : {}), address: text(l.address), fee: text(l.fee), hours: text(l.hours), spots: num(l.spots), walkMin: num(l.walkMin), memo: text(l.memo) };
+      return [Object.fromEntries(Object.entries(lot).filter(([, v]) => v !== undefined)) as unknown as ParkingLot];
+    })
+    .slice(0, MAX_PARKING_LOTS);
+  const note = text(r.note);
+  const out: ParkingInfo = { ...(r.onsite === true ? { onsite: true } : {}), ...(note ? { note } : {}), ...(lots.length ? { lots } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** 식당 · 장소 등 일정 확장 상세 JSON 필드 (영문 · 한글 키 모두 수용) */
 export interface EntryDetails {
   menuName?: string;
@@ -95,6 +143,10 @@ export interface EntryDetails {
   hours?: string;
   closedDays?: string;
   phone?: string;
+  /** 평점(AI가 모은 글). 예: 「네이버 4.5 (1,204) · 구글 4.3 (320)」 */
+  rating?: string;
+  /** ParkingInfo. 읽을 때는 parkingOf()로 */
+  parking?: unknown;
   [key: string]: unknown;
 }
 
@@ -223,6 +275,10 @@ export interface TransitRailLeg {
   name: string;
   named?: boolean;
   highspeed?: boolean;
+  /** 특급요금을 따로 내는 열차(신칸센 말고) */
+  express?: boolean;
+  /** 지하철 구간 */
+  subway?: boolean;
   operator?: string;
   headsign?: string;
   color?: string;
@@ -350,6 +406,8 @@ export interface TransitInfo {
   subwayLegs?: TransitSubwayLeg[];
   /** 철도 편의 열차별 구간(일본). 있으면 본선을 이것으로 그린다 */
   railLegs?: TransitRailLeg[];
+  /** 예상 요금(일본 철도, services/japanFare.ts) */
+  fare?: MoveFare;
   /** 시간표 출처 링크 */
   sourceUrl?: string;
   sourceLabel?: string;
@@ -382,6 +440,30 @@ export interface TransitInfo {
   guidance?: string;
 }
 
+/** 예상 요금의 한 부분(운임 · 특급). max가 있으면 요금 구간의 경계 가까이라 두 값 사이 */
+export interface MoveFarePart {
+  label: string;
+  /** 요금표(japanFare.ts의 FARE_SOURCES) */
+  source: 'jrkyushu' | 'osakametro';
+  yen: number;
+  max?: number;
+  /** 범위일 때 가장 그럴듯한 값 */
+  mid?: number;
+}
+
+/** 이동 하나의 요금(어른 한 명) */
+export interface MoveFare {
+  currency: 'JPY';
+  /** 셈한 합계. 하나라도 모르면 비움 */
+  yen?: number;
+  max?: number;
+  parts?: MoveFarePart[];
+  /** 요금표가 없는 회사 · 열차 */
+  unknown?: string[];
+  /** 사용자가 직접 적은 요금. 있으면 셈한 값보다 먼저 */
+  manual?: number;
+}
+
 /** 일정 사이 이동 요약: 걸린 시간(분), 수단(3호선, 버스 146, 도보 …), 선택 수단 아이콘, 상세 교통편 정보 */
 export type Move = {
   min?: number;
@@ -389,6 +471,19 @@ export type Move = {
   mode?: 'walk' | 'car' | 'bus' | 'train' | 'plane' | 'ship';
   detail?: string;
   info?: TransitInfo;
+  /** 직접 적은 정거장 합계 · 비용(어른 한 명, currency 없으면 원). 있으면 셈한 값보다 먼저(services/moveSummary.ts) */
+  stops?: number;
+  cost?: number;
+  currency?: 'KRW' | 'JPY';
+  /** 같은 구간에 함께 저장한 다른 이동(services/moveOptions.ts). 이 이동이 「채택」이고 시간 · 지도 선은 채택한 것으로만 정한다 */
+  others?: MoveOption[];
+};
+
+/** 채택하지 않고 담아 둔 이동 하나 */
+export type MoveOption = Omit<Move, 'others'> & {
+  id: string;
+  /** 타임라인에도 보이기 */
+  shown?: boolean;
 };
 
 export type MealKind = 'breakfast' | 'lunch' | 'dinner' | 'snack';
@@ -517,6 +612,12 @@ export interface Stay {
   breakfast?: boolean;
   /** 취소 · 환불 규정 */
   cancelPolicy?: string;
+  /** 특이사항. 타임라인 둘째 줄에 보인다. 저장은 private이라 공유하지 않는다 */
+  memo?: string;
+  /** 주차공간 · 추천 주차장 */
+  parking?: ParkingInfo;
+  /** 평점(AI가 모은 글). 예: 「구글 4.3 (1,204)」 */
+  rating?: string;
   /** 다른 곳(출처)에서 가져온 숙박이면 그 표시 */
   src?: ItemSrc;
 }
@@ -561,9 +662,15 @@ export interface PlanByosShare {
   sourceHash?: string;
 }
 
+/** 플랜 기본정보(플랜 맨 위에 보인다): 이동 방법 · 일행 · 숙소 같은 조건을 적은 글. 공유 사본에는 넣지 않는다 */
+export interface PlanBasics {
+  text: string;
+}
+
 export interface Plan {
   id: string;
   title: string;
+  basics?: PlanBasics;
   entries: PlanEntry[];
   stays: Stay[];
   /** 실제 동선(myLore 위치 기록에서 가져옴). 계획(entries)과 따로 두고 계획은 바꾸지 않는다 */
