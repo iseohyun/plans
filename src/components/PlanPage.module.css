@@ -245,3 +245,10 @@
   border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 0.82rem;
 }
 .urlPreviewImg { max-width: 100%; max-height: 180px; border-radius: var(--r-sm); border: 1px solid var(--line); object-fit: contain; background: var(--surface); }
+/* 끌어서 옮긴 뒤 잠시 보이는 되돌리기 */
+.undoBar {
+  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: calc(var(--z-backdrop) - 5);
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 8px 8px 8px 16px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--fg); box-shadow: 0 4px 16px var(--scrim);
+  font-size: 0.9375rem; white-space: nowrap;
+}

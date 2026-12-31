@@ -1833,10 +1833,10 @@
 "이 일정 다음에 추가": "Add after this",
 "플랜 관리": "Manage plan",
 "편집 방법": "How to edit",
-"일정을 길게 눌러서 편집하세요": "Press and hold an item to edit it",
+"일정을 길게 눌러서 편집하고, 누른 채 끌어서 옮기세요": "Press and hold an item to edit it, or drag it to move",
 "편집 아이콘 숨기기": "Hide the edit icon",
 "길게 눌러 편집": "Press and hold to edit",
-"타임라인의 일정을 길게 누르면 그 일정을 편집하거나, 그다음에 일정 · 교통편 · 숙박을 넣을 수 있습니다. 제목 고치기 · 숨기기 · 삭제는 헤더 「…」의 「플랜 관리」에 있습니다.": "Press and hold an item in the timeline to edit it, or to add an item, transport or stay after it. Renaming, hiding and deleting are in \"Manage plan\" under \"…\" in the header.",
+"타임라인의 일정을 길게 눌렀다 떼면 그 일정을 편집하거나, 그다음에 일정 · 교통편 · 숙박을 넣을 수 있습니다. 누른 채 끌면 놓은 자리로 옮기고 시각도 그 자리에 맞춥니다. 제목 고치기 · 숨기기 · 삭제는 헤더 「…」의 「플랜 관리」에 있습니다.": "Press and hold an item in the timeline, then let go, to edit it or to add an item, transport or stay after it. Keep holding and drag to move it; its time is adjusted to the new spot. Renaming, hiding and deleting are in \"Manage plan\" under \"…\" in the header.",
 "제목을 저장했습니다": "Title saved",
 "아직 일정이 없습니다. 첫 일정을 넣어 주세요.": "Nothing here yet. Add the first item.",
 "플랜 화면 헤더 「…」의 「플랜 관리」에서 「+ 실제 동선」으로 위치 기록 JSON 파일을 넣으면 레일의 발자국(실제 보기) 버튼이 활성화됩니다.": "In \"Manage plan\" under \"…\" in the plan header, add a location history JSON file with \"+ Actual route\". The footprints (actual view) button on the rail then turns on.",
@@ -2146,5 +2146,9 @@
 "휴일표시": "Holidays",
 "흐리게": "Muted",
 "히로시마": "Hiroshima",
-"히스토리": "History"
+"히스토리": "History",
+"옮겼습니다": "Moved",
+"옮기기 전으로 되돌렸습니다": "Move undone",
+"숙소와 교통편은 끌어서 옮기지 않습니다": "Stays and transport can't be dragged",
+"분리 · 합체 일정은 끌어서 옮기지 않습니다": "Split and merge items can't be dragged"
 }

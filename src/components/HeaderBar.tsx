@@ -214,7 +214,7 @@ function EditTip({ hidden, onHidden, onClose }: { hidden?: boolean; onHidden?: (
   }, [onClose]);
   return (
     <div ref={ref} className={styles.editTip} role="dialog" aria-label="편집 방법">
-      <p role="status">일정을 길게 눌러서 편집하세요</p>
+      <p role="status">일정을 길게 눌러서 편집하고, 누른 채 끌어서 옮기세요</p>
       {onHidden && (
         <label>
           <input type="checkbox" checked={!!hidden} onChange={(e) => onHidden(e.target.checked)} />

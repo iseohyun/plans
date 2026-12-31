@@ -20,6 +20,7 @@ import { movePlanLabel, rideFacts } from '../services/moveSummary';
 import { formatDurationHHMM } from '../services/transitRecommend';
 import { isHomeName, isStayId, moveSlots, stayEntryId, stayOfId, withStays, type MoveSlot, type StayPoints } from '../services/stayOrder';
 import { branchRoles, type BranchRole } from './branches';
+import { canDrag, dropTime, type DropSlot } from '../services/entryDrag';
 import { useHoldDrag } from './useHoldDrag';
 import { AddButtons, type AddKind } from './EntryHoldSheet';
 import styles from './PlanTimeline.module.css';
@@ -87,6 +88,8 @@ interface Props {
   onAddMove?: (slot: MoveSlot) => void;
   /** 일정 · 교통편 · 숙소 줄을 길게 누르면(고치기 · 다음에 추가) */
   onHold?: (e: PlanEntry) => void;
+  /** 길게 눌러 잡은 일정을 다른 자리에 놓으면 */
+  onDropAt?: (e: PlanEntry, slot: DropSlot) => void;
   /** 빈 플랜의 첫 일정 넣기 */
   onAddFirst?: (kind: AddKind) => void;
   /** 교통편 줄을 누르면(예약 내용 서랍) */
@@ -194,7 +197,7 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries: planned, focus, selected, editingId, onHover, travelBy, onSelect, stays, stayPoints = NO_POINTS, editingStayId, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, onHold, onAddFirst, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, review, reach,
+  entries: planned, focus, selected, editingId, onHover, travelBy, onSelect, stays, stayPoints = NO_POINTS, editingStayId, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, onHold, onDropAt, onAddFirst, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, review, reach,
 }: Props) {
   /** 펼친 후보 목록의 높이: 글 길이에 따라 달라 그린 뒤에 잰다 */
   const [reviewH, setReviewH] = useState(320);
@@ -209,7 +212,36 @@ export function PlanTimeline({
   }, []);
   /** 일정과 숙소를 한 줄로 */
   const entries = useMemo(() => withStays(planned, stays ?? [], stayPoints), [planned, stays, stayPoints]);
-  const hold = useHoldDrag({ enabled: !!onHold, onHold: (i) => entries[i] && onHold?.(entries[i]) });
+  /** 그린 줄들(놓은 높이에서 자리를 찾는 데 쓴다) */
+  const rowsRef = useRef<Row[]>([]);
+  /** 놓은 높이의 자리: 가운데선이 손가락보다 위에 있는 마지막 날짜 줄 · 일정 줄의 다음 */
+  const slotAt = (y: number, id: string): DropSlot & { top: number } => {
+    let slot: (DropSlot & { top: number }) | null = null;
+    for (const r of rowsRef.current) {
+      if (r.type === 'date') {
+        if (slot && r.top + DATE_H / 2 >= y) break;
+        // 접은 날에 놓으면 그날의 맨 뒤
+        const last = collapsed.has(r.date) ? entries.filter((x) => x.date === r.date && x.id !== id).pop() : undefined;
+        slot = { date: r.date, after: last?.id ?? null, top: r.top + DATE_H };
+      } else if (r.type === 'entry' && r.e.id !== id) {
+        if (r.top + ENTRY_H / 2 >= y) break;
+        slot = { date: r.e.date, after: r.e.id, top: r.top + ENTRY_H };
+      }
+    }
+    return slot ?? { date: entries[0].date, after: null, top: 0 };
+  };
+  const hold = useHoldDrag({
+    enabled: !!onHold,
+    onHold: (i) => entries[i] && onHold?.(entries[i]),
+    // 제자리에 놓으면 길게 누르기만 한 것과 같다
+    onDrop: onDropAt && ((i, y) => {
+      const e = entries[i];
+      if (!e) return;
+      const slot = slotAt(y, e.id);
+      if (dropTime(planned, stays ?? [], e.id, slot) || (!canDrag(e) && Math.abs(y - (rowsRef.current.find((r) => r.type === 'entry' && r.e.id === e.id)?.top ?? y) - ENTRY_H / 2) > ENTRY_H)) onDropAt(e, slot);
+      else onHold?.(e);
+    }),
+  });
   // 웹 글꼴이 늦게 오면(display=swap) 그 글꼴로 다시 잰다
   const [, setFontTick] = useState(0);
   useEffect(() => {
@@ -369,6 +401,15 @@ export function PlanTimeline({
     if (!next || next.date !== e.date) pushExtras(e.date);
   });
   const height = top + 6;
+  rowsRef.current = rows;
+  /** 끄는 동안: 놓일 자리와 그 자리의 날짜 · 시각 */
+  const dragged = hold.drag?.moved ? entries[hold.drag.index] : undefined;
+  const dropAt = (() => {
+    if (!dragged || !hold.drag || !canDrag(dragged)) return null;
+    const slot = slotAt(hold.drag.y, dragged.id);
+    const to = dropTime(planned, stays ?? [], dragged.id, slot);
+    return to && { top: slot.top, label: `${dayLabel(to.date)} ${to.time || '종일'}` };
+  })();
   const laneX = (i: number) => PAD_L + i * LANE_GAP;
 
   type Pt = { e: PlanEntry; x: number; y: number; lane: number; idx: number; key: string };
@@ -437,6 +478,7 @@ export function PlanTimeline({
 
   return (
     <div {...hold.list} className={styles.wrap} style={{ height }}>
+      {dropAt && <div className={styles.dropLine} style={{ top: dropAt.top }} aria-hidden="true"><span>{dropAt.label}</span></div>}
       <svg className={styles.graph} width={gutter} height={height} aria-hidden="true">
         {spans.map((s) => {
           const x = s.x <= laneX(0) ? s.x + AREA_DX : s.x - AREA_DX;
@@ -729,7 +771,7 @@ export function PlanTimeline({
         const span = (a?.kind === 'seen' || a?.kind === 'changed') && a.start ? { start: a.start, end: a.end } : null;
         const check = !!actual && needsCheck(e, a);
         return (
-          <div key={e.id} {...(onHold ? hold.item(r.idx) : {})} data-entry={e.id} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter }}>
+          <div key={e.id} {...(onHold ? hold.item(r.idx) : {})} data-entry={e.id} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter, ...(dragged?.id === e.id && canDrag(e) ? { transform: `translateY(${hold.drag?.dy ?? 0}px)`, zIndex: 3 } : {}) }}>
             <button
               className={styles.entryBtn}
               onClick={() => {

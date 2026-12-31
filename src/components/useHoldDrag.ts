@@ -14,6 +14,17 @@ const scrollerOf = (el: HTMLElement): HTMLElement | null => {
   return null;
 };
 
+/** 놓자마자 따라오는 누르기를 막는다. 놓으면서 연 서랍의 바깥이 눌려 곧바로 닫히지 않게 */
+const swallowTap = () => {
+  const stop = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const kinds = ['mousedown', 'mouseup', 'click'] as const;
+  kinds.forEach((k) => window.addEventListener(k, stop, true));
+  window.setTimeout(() => kinds.forEach((k) => window.removeEventListener(k, stop, true)), 300);
+};
+
 interface Hold {
   index: number;
   el: HTMLElement;
@@ -30,15 +41,16 @@ interface Hold {
 
 /**
  * 목록의 줄을 길게 누르면 onHold(편집), 누른 채 끌면 onMove(순서 바꾸기).
+ * onDrop을 주면 순서 대신 놓은 높이(목록 위에서부터 px)를 넘긴다. 줄마다 높이가 다르거나 날짜 줄이 섞인 목록에서 쓴다.
  * 줄에는 item(번호)을, 목록에는 list를 펼쳐 넣는다. 끌 수 없는 줄은 번호를 -1로 준다(길게 누르기만). onMove가 없으면 모든 줄이 길게 누르기만.
  */
-export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onHold: (index: number) => void; onMove?: (from: number, to: number) => void }) {
-  const cb = useRef({ onHold, onMove });
-  cb.current = { onHold, onMove };
+export function useHoldDrag({ enabled, onHold, onMove, onDrop }: { enabled: boolean; onHold: (index: number) => void; onMove?: (from: number, to: number) => void; onDrop?: (index: number, y: number) => void }) {
+  const cb = useRef({ onHold, onMove, onDrop });
+  cb.current = { onHold, onMove, onDrop };
   const hold = useRef<Hold | null>(null);
   /** 잡았다 놓은 뒤에 따라오는 누르기(click)는 무시한다 */
   const swallow = useRef(false);
-  const [drag, setState] = useState<{ index: number; to: number; dy: number } | null>(null);
+  const [drag, setState] = useState<{ index: number; to: number; dy: number; y: number; moved: boolean } | null>(null);
   const dragRef = useRef(drag);
   const setDrag = useCallback((d: typeof drag) => {
     dragRef.current = d;
@@ -50,8 +62,8 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
     const h = hold.current;
     if (!h?.armed) return;
     let to = h.index;
-    const dragging = !!cb.current.onMove && h.index >= 0 && h.moved;
-    if (dragging) {
+    const dragging = !!(cb.current.onMove || cb.current.onDrop) && h.index >= 0 && h.moved;
+    if (dragging && !cb.current.onDrop) {
       to = [...h.list.querySelectorAll<HTMLElement>('[data-hold]')].filter((el) => {
         const i = Number(el.dataset.hold);
         if (i < 0 || i === h.index) return false;
@@ -59,7 +71,7 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
         return r.top + r.height / 2 < h.curY;
       }).length;
     }
-    setDrag({ index: h.index, to, dy: dragging ? h.curY - h.y + (h.scroller?.scrollTop ?? 0) - h.scroll : 0 });
+    setDrag({ index: h.index, to, dy: dragging ? h.curY - h.y + (h.scroller?.scrollTop ?? 0) - h.scroll : 0, y: h.curY - h.list.getBoundingClientRect().top, moved: dragging });
   }, [setDrag]);
 
   const end = useCallback((commit: boolean) => {
@@ -68,10 +80,12 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
     if (!h) return;
     window.clearTimeout(h.timer);
     if (!h.armed) return;
+    swallowTap();
     const d = dragRef.current;
     setDrag(null);
     if (!commit || !d) return;
     if (!h.moved) cb.current.onHold(h.index);
+    else if (cb.current.onDrop) cb.current.onDrop(h.index, d.y);
     else if (d.to !== d.index) cb.current.onMove?.(d.index, d.to);
   }, [setDrag]);
 
@@ -108,7 +122,7 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
     let raf = 0;
     const tick = () => {
       const h = hold.current;
-      if (h?.moved && h.index >= 0 && h.scroller && cb.current.onMove) {
+      if (h?.moved && h.index >= 0 && h.scroller && (cb.current.onMove || cb.current.onDrop)) {
         const r = h.scroller.getBoundingClientRect();
         const by = h.curY < r.top + EDGE ? -6 : h.curY > r.bottom - EDGE ? 6 : 0;
         const before = h.scroller.scrollTop;
@@ -169,5 +183,5 @@ export function useHoldDrag({ enabled, onHold, onMove }: { enabled: boolean; onH
     style: (drag?.index === index && drag.dy ? { transform: `translateY(${drag.dy}px)`, zIndex: 3, position: 'relative' } : undefined) as CSSProperties | undefined,
   });
 
-  return { list, item };
+  return { list, item, drag };
 }

@@ -4,6 +4,7 @@ import type { PlanSurvey } from './planSurvey';
 import type { Feed } from './feed';
 import { addFollowUp } from './planCandidates';
 import { cancelEntry, restoreEntry } from './entryCancel';
+import { dragEntry, type DropSlot } from './entryDrag';
 import { hashOf, stableJson, type MappedFeed } from './feedMap';
 import {
   CHOICE_LABEL,
@@ -464,6 +465,23 @@ export async function insertFollowUp(uid: string, planId: string, entryId: strin
 /** 참여 취소(on) · 다시 참여. 맞닿은 이동도 함께 고친다 */
 export function setEntryCancelled(uid: string, planId: string, entryId: string, on: boolean) {
   return mutateEntries(uid, planId, (entries, stays) => (on ? cancelEntry : restoreEntry)(entries, stays, entryId));
+}
+
+/** 끌어서 옮기기. 바뀐 일정들의 옮기기 전 모습과 옮긴 일정을 돌려준다(제자리면 null) */
+export async function dropEntry(uid: string, planId: string, entryId: string, slot: DropSlot): Promise<{ before: PlanEntry[]; moved: PlanEntry } | null> {
+  let done: { before: PlanEntry[]; moved: PlanEntry } | null = null;
+  await mutateEntries(uid, planId, (entries, stays) => {
+    const next = dragEntry(entries, stays, entryId, slot);
+    const moved = next.find((e) => e.id === entryId);
+    if (next !== entries && moved) done = { moved, before: entries.filter((e) => !next.includes(e)) };
+    return next;
+  });
+  return done;
+}
+
+/** 옮기기 되돌리기: 일정들을 받은 모습으로 */
+export function putBackEntries(uid: string, planId: string, before: PlanEntry[]) {
+  return mutateEntries(uid, planId, (entries) => entries.map((e) => before.find((b) => b.id === e.id) ?? e));
 }
 
 export function removeEntry(uid: string, planId: string, entryId: string) {

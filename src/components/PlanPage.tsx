@@ -3,7 +3,7 @@ import { usePatchSettings, useSettings, type PlanView } from '../services/settin
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
-import { changeMove, createPlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
+import { changeMove, createPlan, describeError, dropEntry, insertFollowUp, patchEntry, putBackEntries, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
 import { rememberBack, stopTrack } from './rideTrack';
@@ -45,6 +45,7 @@ import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
 import { StayView } from './StayView';
 import { EntryHoldSheet, type AddKind } from './EntryHoldSheet';
+import { canDrag, type DropSlot } from '../services/entryDrag';
 import { PlanManageSheet } from './PlanManageSheet';
 import { timeAfter } from '../services/entryTime';
 import { TransportForm, emptyTransport, transportDraftFrom, transportInputFrom, type TransportDraft } from './TransportForm';
@@ -1032,6 +1033,36 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     showToast(!on ? `「${e.name}」 다시 참여합니다` : pick ? `「${e.name}」 참여를 취소했습니다. 앞 일정에서 출발하는 이동을 골라 주세요` : `「${e.name}」 참여를 취소했습니다`);
   };
 
+  /** 끌어서 옮긴 것: 잠시 「되돌리기」를 보인다 */
+  const [dropped, setDropped] = useState<{ text: string; before: PlanEntry[] } | null>(null);
+  useEffect(() => {
+    if (!dropped) return;
+    const t = window.setTimeout(() => setDropped(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [dropped]);
+  const dropAt = async (e: PlanEntry, slot: DropSlot) => {
+    if (!canDrag(e)) return showToast(isStayId(e.id) || e.transport ? '숙소와 교통편은 끌어서 옮기지 않습니다' : '분리 · 합체 일정은 끌어서 옮기지 않습니다');
+    try {
+      const r = await dropEntry(uid, plan.id, e.id, slot);
+      if (!r) return;
+      setFocusedMoveRef(null);
+      setDropped({ text: `${dayLabel(r.moved.date)} ${r.moved.time || '종일'}`, before: r.before });
+    } catch (err) {
+      console.error('[plans] 일정 옮기기 실패', err);
+      showToast(describeError(err));
+    }
+  };
+  const undoDrop = async () => {
+    if (!dropped) return;
+    setDropped(null);
+    try {
+      await putBackEntries(uid, plan.id, dropped.before);
+      showToast('옮기기 전으로 되돌렸습니다');
+    } catch (err) {
+      showToast(describeError(err));
+    }
+  };
+
   const remove = async (e: PlanEntry) => {
     if (!confirm(`「${e.name}」 일정을 지울까요?`)) return;
     await removeEntryDirect(e);
@@ -1792,6 +1823,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
           onOpenPlace={openPlace}
           onAddMove={readOnly ? undefined : ({ entryId, dir }) => setTrPop({ entryId, dir })}
           onHold={readOnly ? undefined : setHeld}
+          onDropAt={readOnly || actualView ? undefined : dropAt}
           onAddFirst={readOnly ? undefined : (kind) => addNew(kind)}
           onOpenTransport={(e) => setTrViewId(e.id)}
           onSelectMove={selectMoveOnMap}
@@ -1834,6 +1866,12 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         )}
         {trForm && transportFormBox}
       </section>
+      {dropped && (
+        <div className={styles.undoBar} role="status">
+          <span>옮겼습니다</span> <b>{dropped.text}</b>
+          <button type="button" className={page.btn} onClick={() => void undoDrop()}>되돌리기</button>
+        </div>
+      )}
       {held && (
         <EntryHoldSheet
           name={entryTitle(held)}
