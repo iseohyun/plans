@@ -1,5 +1,6 @@
 import { japanPrefShort, provinceShort, seoulGuName } from '../constants/regions';
-import { hasPoint, type PlanEntry, type Stay } from '../types/plan';
+import { hasPoint, type Move, type PlanEntry, type Stay } from '../types/plan';
+import { arrivals, moveOf, pathOf, type Party } from '../services/party';
 
 /**
  * 플랜 화면에서 강조할 대상: 일정 하나, 또는 하루.
@@ -179,7 +180,7 @@ function sameBase(stays: Stay[], d1: string, d2: string) {
  * - 위치가 없는 일정(교통편 등)은 앞 구간, 맨 앞이면 뒤 구간을 따른다.
  * 돌려주는 것: 일정마다 구간 번호와 그 구간의 이름.
  */
-export function areaGroups(entries: PlanEntry[], booked: Stay[] = []): { group: number; area: string; areaFull: string }[] {
+export function areaGroups(entries: PlanEntry[], booked: Stay[] = [], party: Party | null = null): { group: number; area: string; areaFull: string }[] {
   // 예약만 하고 들르지 않는 숙소는 거점이 아니다
   const stays = booked.filter((s) => s.visits?.length !== 0);
   const pts = entries.filter(hasPoint);
@@ -237,7 +238,7 @@ export function areaGroups(entries: PlanEntry[], booked: Stay[] = []): { group: 
     if (start !== null && end !== null && end > start) return end - start;
     if (start !== null) {
       const i = entries.indexOf(e);
-      const next = i >= 0 ? entries[i + 1] : undefined;
+      const next = i >= 0 ? pathOf(entries.slice(i + 1), party, party?.lead(e))[0] : undefined;
       if (next && next.date === e.date) {
         const nextStart = toMin(next.time);
         if (nextStart !== null && nextStart > start) {
@@ -347,11 +348,14 @@ const sameSpot = (a: PlanEntry, b: PlanEntry) =>
 /**
  * 이어진 일정: 바로 앞 일정과 장소 이름 · 위치가 같으면 새 약속이 아니라 그 약속이 이어지는 것으로 본다.
  * 이어진 일정의 id → 그 약속의 첫 일정. 타임라인은 이름(장소)을 줄이고, 지도는 새 번호 · 경로를 만들지 않는다.
+ * 갈라진 일행은 같은 사람들이 이어서 하는 것만 이어진 일정이다.
  */
-export function continuations(entries: PlanEntry[]) {
+export function continuations(entries: PlanEntry[], party: Party | null = null) {
+  const came = arrivals(entries, party);
   const root = new Map<string, PlanEntry>();
   entries.forEach((e, i) => {
-    const p = entries[i - 1];
+    const p = came[i].length === 1 ? entries[came[i][0].from] : undefined;
+    if (p && party && party.who(p).length !== party.who(e).length) return;
     const place = e.place?.trim();
     if (p && place && place === p.place?.trim() && sameSpot(e, p)) root.set(e.id, root.get(p.id) ?? p);
   });
@@ -364,8 +368,8 @@ export interface Stop {
   members: PlanEntry[];
 }
 
-export function stopsOf(entries: PlanEntry[]): Stop[] {
-  const cont = continuations(entries);
+export function stopsOf(entries: PlanEntry[], party: Party | null = null): Stop[] {
+  const cont = continuations(entries, party);
   const stops: Stop[] = [];
   for (const e of entries) {
     const r = cont.get(e.id);
@@ -375,21 +379,43 @@ export function stopsOf(entries: PlanEntry[]): Stop[] {
   return stops;
 }
 
+/** 약속 사이의 길: from번째에서 to번째 약속으로. 사람마다 자기 약속끼리만 잇는다(갈라져 오면 한 약속에 여럿, 대표의 것이 먼저) */
+export interface StopLeg {
+  from: number;
+  to: number;
+  move?: Move;
+}
+
+export function stopLegs(stops: Stop[], party: Party | null = null): StopLeg[] {
+  return arrivals(stops.map((s) => s.root), party).flatMap((list, to) =>
+    list.flatMap((a) => {
+      if (a.from < 0) return [];
+      const { members } = stops[to];
+      const after = [...stops[a.from].members].reverse().find((m) => m.moveAfter);
+      const mine = a.lead ? members.find((m) => m.move)?.move : moveOf(stops[to].root, a);
+      // 앞 약속의 moveAfter는 그 약속의 대표가 떠나는 이동이다
+      const left = after && (!party || a.people.includes(party.lead(after))) ? after.moveAfter : undefined;
+      return [{ from: a.from, to, move: mine ?? left }];
+    }),
+  );
+}
+
 /**
  * 하루만 볼 때 지도에 남길 약속과 구간(사용자 결정, 2026-12-31). dates는 약속마다 걸친 날짜(첫 날짜가 도착한 날).
  * 그날 약속과, 그날 첫 약속으로 떠난 자리(전날 마지막 약속 · 숙소)를 남긴다. legs의 k는 k-1번째에서 k번째 약속으로 오는 구간.
  * 그날 약속이 지도에 하나도 없으면 null(가리지 않음).
+ * path는 약속을 잇는 길(stopLegs). 없으면 차례대로 잇는다.
  */
-export function dayStops(dates: string[][], day: string): { stops: Set<number>; legs: Set<number> } | null {
+export function dayStops(dates: string[][], day: string, path: Pick<StopLeg, 'from' | 'to'>[] = dates.map((_, k) => ({ from: k - 1, to: k }))): { stops: Set<number>; legs: Set<number> } | null {
   const stops = new Set<number>();
   const legs = new Set<number>();
   dates.forEach((ds, k) => {
     if (!ds.includes(day)) return;
     stops.add(k);
-    if (k > 0 && ds[0] === day) legs.add(k);
+    if (ds[0] === day && path.some((l) => l.to === k && l.from >= 0)) legs.add(k);
   });
   if (!stops.size) return null;
-  for (const k of legs) stops.add(k - 1);
+  for (const l of path) if (legs.has(l.to) && l.from >= 0) stops.add(l.from);
   return { stops, legs };
 }
 

@@ -149,6 +149,7 @@ export function SharedPlanPage({
       const isLiveByos = state.kind === 'byos' && state.ref.type !== 'z';
       const id = await createPlanFromData(user?.uid ?? 'local', {
         title: target.title,
+        travelers: target.travelers,
         entries: target.entries,
         stays: target.stays,
         actual: target.actual,

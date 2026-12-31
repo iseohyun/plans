@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { shrinkImage } from '../services/image';
 import { safeUrl } from '../constants/platforms';
 import { Icon } from './Icon';
-import { CURRENCIES, nightsOf, parkingOf, type ParkingInfo, type Plan, type Stay, type StayInput, type StayPayment, type StayVisit } from '../types/plan';
+import { CURRENCIES, nightsOf, parkingOf, type ParkingInfo, type Plan, type Stay, type StayInput, type StayPayment, type StayVisit, type Traveler } from '../types/plan';
+import { WhoPicker } from './WhoPicker';
 import { onByosFavoritesSynced } from '../services/byosSettings';
 import { collectStayPresets, loadFavoriteStays, matchesStayQuery, toggleFavoriteStay } from '../services/stayHistory';
 import { openKoreanAddressSearch, searchGlobalAddress, type GlobalAddressResult, type KoreanAddressPick } from '../services/addressSearch';
@@ -49,6 +50,8 @@ export interface StayDraft {
   point?: { lat: number; lng: number; address: string };
   /** 들르는 때를 따로 정했으면. 없으면 체크인(귀가)할 때 한 번 */
   visits?: StayVisit[];
+  /** 묵는 사람(없으면 모두) */
+  who?: string[];
 }
 
 /** 날짜 사이 줄의 「+ 숙박」에서 열 때: 그 밤의 체크인 · 체크아웃 날짜를 채워 둔다 */
@@ -143,6 +146,7 @@ export function stayInputFrom(d: StayDraft): StayInput {
     parking: d.parking,
     rating: d.rating,
     ...(d.point && d.point.address.trim() === d.address.trim() ? { lat: d.point.lat, lng: d.point.lng } : {}),
+    who: d.who,
   };
   return d.visits ? withVisits(out, d.visits.filter((v) => v.date).map((v) => ({ date: v.date, ...(v.time ? { time: v.time } : {}) }))) : out;
 }
@@ -165,6 +169,7 @@ interface Props {
   replaces?: string;
   /** 그 밤에 이미 있는 숙박과 그것을 고치러 가기 */
   sameNight?: { name: string; onOpen: () => void; /** 예약은 그대로 두고 들르기만 더하기 */ onVisit?: () => void };
+  travelers?: Traveler[];
 }
 
 /** 날짜 칸 옆에 붙이는 요일: 2026-12-11 → (금) */
@@ -174,7 +179,7 @@ const weekday = (date: string) => (date ? dayLabel(date).slice(5) : '');
  * 숙박 예약 상자: 상호 · 주소 · 체크인/아웃 · 가격 · 예약번호 · 예약자 · 기타.
  * 예약번호 PIN은 가려 두고 「보기」로 보인다. 모든 값은 본인만 읽는 플랜 문서에만 저장한다.
  */
-export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose, allPlans = [], titleId, onBackToEntry, replaces, sameNight }: Props) {
+export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose, allPlans = [], titleId, onBackToEntry, replaces, sameNight, travelers }: Props) {
   const { categories } = useSettings();
   const [showPin, setShowPin] = useState(false);
   const [imgBusy, setImgBusy] = useState(false);
@@ -345,6 +350,7 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
             {sameNight.onVisit && <>{' · '}<button type="button" className={styles.linkBtn} onClick={sameNight.onVisit}>그 숙소에 들르기로 넣기</button></>}
           </p>
         )}
+        <WhoPicker travelers={travelers} who={draft.who} onChange={(who) => set('who', who)} />
         <div ref={nameBoxRef} className={`${styles.wide} ${s.nameField}`}>
           <label>
             <span>상호명(별명) <span className={styles.req}>(꼭)</span></span>

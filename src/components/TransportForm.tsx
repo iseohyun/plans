@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CURRENCIES, TRANSPORT_LABEL, transportTitle,
-  type EntryInput, type PlanEntry, type SeatPart, type Transport, type TransportKind,
+  type EntryInput, type PlanEntry, type SeatPart, type Transport, type TransportKind, type Traveler,
 } from '../types/plan';
+import { WhoPicker } from './WhoPicker';
 import { shrinkImage } from '../services/image';
 import { TRAIN_CARRIERS, hasStation, stationsOf, type StationLines } from '../constants/stations';
 import {
@@ -41,6 +42,8 @@ export interface TransportDraft {
   paidAt: string;
   receipt: string;
   memo: string;
+  /** 타는 사람(없으면 모두) */
+  who?: string[];
 }
 
 export function emptyTransport(date: string, kind: TransportKind = 'train'): TransportDraft {
@@ -76,6 +79,7 @@ export function transportDraftFrom(e: PlanEntry): TransportDraft {
     paidAt: t.paidAt ?? '',
     receipt: t.receipt ?? '',
     memo: t.memo ?? '',
+    who: e.who,
   };
 }
 
@@ -129,7 +133,7 @@ export function transportInputFrom(d: TransportDraft): EntryInput {
   };
   // Firestore는 배열 안 객체의 undefined를 받지 않는 경우가 있어 빈 값은 지운다
   for (const k of Object.keys(transport) as (keyof Transport)[]) if (transport[k] === undefined) delete transport[k];
-  return { name: transportTitle(transport), date: d.date, time: d.time || undefined, transport };
+  return { name: transportTitle(transport), date: d.date, time: d.time || undefined, transport, who: d.who };
 }
 
 interface Props {
@@ -144,6 +148,7 @@ interface Props {
   onRemove?: () => void;
   /** 이 플랜의 일정(가까운 역 찾기의 기준 장소) */
   entries?: PlanEntry[];
+  travelers?: Traveler[];
 }
 
 const KINDS: TransportKind[] = ['flight', 'train', 'bus'];
@@ -227,7 +232,7 @@ function CarrierInput({ value, onChange, kind }: { value: string; onChange: (v: 
  * 교통편 상자: 비행기 · 기차 · 버스를 고르면 그에 맞는 칸 이름으로.
  * 좌석은 「+ 좌석 바뀜」으로 어디서부터 몇 호차 몇 번으로 바뀌는지 더한다. 영수증 사진은 줄여서 플랜에 넣는다.
  */
-export function TransportForm({ draft, onChange, editing, busy, error, onSubmit, onClose, onRemove, entries = [] }: Props) {
+export function TransportForm({ draft, onChange, editing, busy, error, onSubmit, onClose, onRemove, entries = [], travelers }: Props) {
   const [imgBusy, setImgBusy] = useState(false);
   /** 가까운 역 · 공항 · 버스터미널 찾기를 연 칸 */
   const [near, setNear] = useState<'from' | 'to' | null>(null);
@@ -397,6 +402,7 @@ export function TransportForm({ draft, onChange, editing, busy, error, onSubmit,
         </button>
       </div>
       <div className={styles.form}>
+        <WhoPicker travelers={travelers} who={draft.who} onChange={(who) => set('who', who)} />
         <div className={`${styles.wide} ${styles.seg}`} role="radiogroup" aria-label="교통편 종류">
           {KINDS.map((k) => (
             <button

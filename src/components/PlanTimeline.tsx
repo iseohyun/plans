@@ -23,6 +23,8 @@ import { branchRoles, type BranchRole } from './branches';
 import { canDrag, dropTime, type DropSlot } from '../services/entryDrag';
 import { useHoldDrag } from './useHoldDrag';
 import { AddButtons, type AddKind } from './EntryHoldSheet';
+import { TURN_LABEL, arrivals, turnsOf, type Party } from '../services/party';
+import { WhoNames } from './WhoPicker';
 import styles from './PlanTimeline.module.css';
 
 /** 줄 높이와 갈래 간격(px). 글자 줄과 왼쪽 그래프가 같은 값을 써서 점이 줄 가운데에 온다. */
@@ -67,6 +69,8 @@ const DOT_R = 6;
 interface Props {
   /** 날짜 · 시간 순으로 정렬된 일정 */
   entries: PlanEntry[];
+  /** 갈라져 다니는 일행: 사람마다 자기 앞 일정과 잇는다 */
+  party?: Party | null;
   /** 지금 진하게 보일 것(마우스를 올린 것, 없으면 고른 것) */
   focus: Focus;
   selected: Focus;
@@ -150,13 +154,13 @@ export function nextDay(date: string) {
 const NO_POINTS: StayPoints = new Map();
 
 /**
- * 갈래를 갈아타는 선: 앞 갈래를 곧게 내려오다가, 두 점의 한가운데에서 반지름 = 갈래 간격의 절반인
+ * 갈래를 갈아타는 선: 앞 갈래를 곧게 내려오다가, 두 점의 한가운데(또는 at)에서 반지름 = 갈래 간격의 절반인
  * 원호 두 개(¼원 + ¼원)로 옆 갈래에 건너가고, 다시 곧게 내려간다. 거리가 멀어도 늘어진 곡선이 되지 않는다.
  */
-function laneSwitch(ax: number, ay: number, bx: number, by: number) {
+function laneSwitch(ax: number, ay: number, bx: number, by: number, at = (ay + by) / 2) {
   const r = Math.abs(bx - ax) / 2;
   const dir = bx > ax ? 1 : -1;
-  const y0 = Math.max(ay, Math.min((ay + by) / 2 - r, by - 2 * r));
+  const y0 = Math.max(ay, Math.min(at - r, by - 2 * r));
   // 아래로 가다 옆으로 꺾고(오른쪽이면 반시계), 다시 아래로(시계)
   const s1 = dir > 0 ? 0 : 1;
   const s2 = dir > 0 ? 1 : 0;
@@ -168,15 +172,22 @@ function laneSwitch(ax: number, ay: number, bx: number, by: number) {
  * 갈래는 둘뿐: 구간이 바뀔 때마다 다른 갈래로 건너가 「옮겨 갔다」만 보인다.
  * 들른 곳이 많아도 갈래(세로선)가 늘지 않는다. 구간 이름은 그 구간 옆에 세로로 한 번 적는다.
  */
-function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
-  const g = areaGroups(entries, stays);
-  const roles = branchRoles(entries);
+function layoutAreas(entries: PlanEntry[], stays: Stay[], party: Party | null) {
+  const g = areaGroups(entries, stays, party);
+  // 일행을 적은 플랜: 내가 하는 것은 왼쪽, 다른 사람끼리만 하는 것은 오른쪽, 모두 하는 것은 한 줄
+  const role = (e: PlanEntry): BranchRole => {
+    const who = party!.who(e);
+    return who.length === party!.ids.length ? 'trunk' : who.includes(party!.ids[0]) ? 'L' : 'R';
+  };
+  const roles = party?.travelers ? entries.map(role) : branchRoles(entries);
   // 나뉜 동안(L · R · both)은 갈래가 정해져 있고 건너가지 않는다. 나뉘지 않은 곳만 지역이 바뀔 때 건너간다
   const apart = (r: BranchRole) => r === 'L' || r === 'R' || r === 'both';
   let lane = 0;
   let prev = -1;
   const laneIdx = g.map((x, i) => {
     if (apart(roles[i])) return roles[i] === 'R' ? 1 : 0;
+    // 일행을 적은 플랜의 오른쪽은 「나 없이」라는 뜻이므로, 모두 하는 것은 지역이 바뀌어도 왼쪽에 둔다
+    if (party?.travelers) return 0;
     if (prev >= 0 && x.group !== g[prev].group) lane = 1 - lane;
     prev = i;
     return lane;
@@ -197,7 +208,7 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries: planned, focus, selected, editingId, onHover, travelBy, onSelect, stays, stayPoints = NO_POINTS, editingStayId, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, onHold, onDropAt, onAddFirst, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, review, reach,
+  entries: planned, party = null, focus, selected, editingId, onHover, travelBy, onSelect, stays, stayPoints = NO_POINTS, editingStayId, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, onHold, onDropAt, onAddFirst, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, review, reach,
 }: Props) {
   /** 펼친 후보 목록의 높이: 글 길이에 따라 달라 그린 뒤에 잰다 */
   const [reviewH, setReviewH] = useState(320);
@@ -211,7 +222,7 @@ export function PlanTimeline({
     reviewObs.current.observe(el);
   }, []);
   /** 일정과 숙소를 한 줄로 */
-  const entries = useMemo(() => withStays(planned, stays ?? [], stayPoints), [planned, stays, stayPoints]);
+  const entries = useMemo(() => withStays(planned, stays ?? [], stayPoints, planned, party), [planned, stays, stayPoints, party]);
   /** 그린 줄들(놓은 높이에서 자리를 찾는 데 쓴다) */
   const rowsRef = useRef<Row[]>([]);
   /** 놓은 높이의 자리: 가운데선이 손가락보다 위에 있는 마지막 날짜 줄 · 일정 줄의 다음 */
@@ -238,7 +249,7 @@ export function PlanTimeline({
       const e = entries[i];
       if (!e) return;
       const slot = slotAt(y, e.id);
-      if (dropTime(planned, stays ?? [], e.id, slot) || (!canDrag(e) && Math.abs(y - (rowsRef.current.find((r) => r.type === 'entry' && r.e.id === e.id)?.top ?? y) - ENTRY_H / 2) > ENTRY_H)) onDropAt(e, slot);
+      if (dropTime(planned, stays ?? [], e.id, slot, party) || (!canDrag(e) && Math.abs(y - (rowsRef.current.find((r) => r.type === 'entry' && r.e.id === e.id)?.top ?? y) - ENTRY_H / 2) > ENTRY_H)) onDropAt(e, slot);
       else onHold?.(e);
     }),
   });
@@ -270,10 +281,12 @@ export function PlanTimeline({
     if (!highlightNow) return null;
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     let last: PlanEntry | null = null;
-    for (const x of entries) if (!x.cancelled && x.date === today && x.time && x.time <= hm) last = x;
+    // 갈라진 동안에는 내 일정만
+    const mine = (x: PlanEntry) => !x.cancelled && (!party?.travelers || party.who(x).includes(party.ids[0]));
+    for (const x of entries) if (mine(x) && x.date === today && x.time && x.time <= hm) last = x;
     // 숙소는 실제로 들르는 줄이 그날의 마지막일 때만(예약한 밤이라고 거기서 잔다고 보지 않는다)
     const tail = (day: string) => {
-      const row = entries.filter((x) => x.date === day && !x.cancelled).pop();
+      const row = entries.filter((x) => x.date === day && mine(x)).pop();
       return row && isStayId(row.id) ? row : undefined;
     };
     if (hm >= NIGHT_FROM && (!last || (last.time ?? '') < NIGHT_FROM)) {
@@ -319,9 +332,12 @@ export function PlanTimeline({
     );
   }
 
-  const { areas, areasFull, groups, roles, laneIdx, laneCount } = layoutAreas(entries, stays ?? []);
+  const { areas, areasFull, groups, roles, laneIdx, laneCount } = layoutAreas(entries, stays ?? [], party);
   // 이어진 일정(앞 일정과 장소 · 위치가 같음)은 같은 약속: 하나를 강조하면 그 약속 전체가 진해진다.
-  const cont = continuations(planned.filter((e) => !e.cancelled));
+  const cont = continuations(planned.filter((e) => !e.cancelled), party);
+  const turns = new Map(turnsOf(entries, party).map((t, i) => [entries[i].id, t]));
+  /** 갈라진 일정의 사람들 */
+  const apartIds = (e: PlanEntry) => (party?.travelers && party.who(e).length < party.ids.length ? party.who(e) : []);
   const rootOf = (e: PlanEntry) => cont.get(e.id) ?? e;
   const isOn = (e: PlanEntry) => {
     if (focus?.kind !== 'entry') return inFocus(e, focus);
@@ -408,7 +424,7 @@ export function PlanTimeline({
   const dropAt = (() => {
     if (!dragged || !hold.drag || !canDrag(dragged)) return null;
     const slot = slotAt(hold.drag.y, dragged.id);
-    const to = dropTime(planned, stays ?? [], dragged.id, slot);
+    const to = dropTime(planned, stays ?? [], dragged.id, slot, party);
     return to && { top: slot.top, label: `${dayLabel(to.date)} ${to.time || (isStayId(dragged.id) ? '시각 미정' : '종일')}` };
   })();
   const laneX = (i: number) => PAD_L + i * LANE_GAP;
@@ -427,7 +443,11 @@ export function PlanTimeline({
    */
   const edges: [Pt, Pt][] = [];
   let heads: [Pt | null, Pt | null] = [null, null];
-  for (const p of points) {
+  // 일행을 적은 플랜은 사람마다 자기 앞 일정에서 잇는다. 겹치는 사람이 없으면 선도 없다
+  if (party?.travelers) {
+    arrivals(points.map((p) => p.e), party).forEach((list, i) => list.forEach((a) => a.from >= 0 && edges.push([points[a.from], points[i]])));
+  }
+  for (const p of party?.travelers ? [] : points) {
     // 참여를 취소한 일정은 건너뛰고 앞뒤를 바로 잇는다
     if (p.e.cancelled) continue;
     const role = roles[p.idx];
@@ -495,7 +515,17 @@ export function PlanTimeline({
           );
         })}
         {edges.map(([a, b]) => {
-          const d = a.x === b.x ? `M${a.x},${a.y}V${b.y}` : laneSwitch(a.x, a.y, b.x, b.y);
+          // 일행이 갈라졌으면 사이에 낀 남의 일정(점)을 지나지 않게, 그 점을 피한 자리에서 갈아탄다
+          const between = (x: number) => (party?.travelers ? points.filter((q) => q.x === x && q.y > a.y && q.y < b.y).map((q) => q.y) : []);
+          const own = between(a.x);
+          const before = own.length ? (a.y + Math.min(...own)) / 2 : undefined;
+          const after = (ys: number[]) => (ys.length ? (Math.max(...ys) + b.y) / 2 : undefined);
+          const [side, mid] = [laneX(1 - a.lane), (a.y + b.y) / 2];
+          const d = a.x !== b.x
+            ? laneSwitch(a.x, a.y, b.x, b.y, after(between(b.x)) ?? before)
+            : own.length
+              ? `${laneSwitch(a.x, a.y, side, mid, before)}${laneSwitch(side, mid, b.x, b.y, after(own))}`
+              : `M${a.x},${a.y}V${b.y}`;
           return <path key={`${a.key}>${b.key}`} d={d} className={`${styles.seg} ${segOn(a.e, b.e) ? styles.segOn : ''}`} />;
         })}
         {points.map((p) => {
@@ -705,7 +735,7 @@ export function PlanTimeline({
               {others.length > 0 && (
                 <button type="button" className={`${styles.planBBadge} ${styles.movePlans}`} onClick={() => onOpenMoveDetail?.(r.e, !!r.after)}
                   title="다른 교통편 Plan 견주기" aria-label={`교통편 ${movePlanLabel(1)}${others.length > 1 ? `부터 ${movePlanLabel(others.length)}까지` : ''} 보기`}>
-                  {movePlanLabel(1).slice(5)}{others.length > 1 ? `–${movePlanLabel(others.length).slice(5)}` : ''}
+                  {movePlanLabel(1).slice(5)}
                 </button>
               )}
               {onAddMoveOption && !readOnly && others.length + 1 < MOVE_MAX && (
@@ -858,6 +888,9 @@ export function PlanTimeline({
                 <span className={styles.title}><TitleText text={st ? st.name : entryTitle(e)} /></span>
               )}
               {e.cancelled && <span className={`${styles.actualTag} ${styles.actualMiss} ${styles.cancelTag}`}>참여 취소</span>}
+              {/* 갈라진 일정의 사람과, 합류 · 분리 */}
+              {apartIds(e).length > 0 && <span className={styles.whoTag}><WhoNames party={party} ids={apartIds(e)} /></span>}
+              {turns.get(e.id)?.map((t) => <span key={t} className={styles.turnTag}>{TURN_LABEL[t]}</span>)}
               {!hasPoint(e) && !e.transport && !st && !e.cancelled && <span className={styles.noPoint}>위치 없음</span>}
               {/* 다른 곳에서 가져온 일정: 원본도 바뀌고 내가 고친 것 · 원본에서 빠진 것(출처 줄의 「고르기」에서 정한다) */}
               {e.src?.gone ? (
@@ -927,7 +960,7 @@ export function PlanTimeline({
                 )}
                 {!e.transport && (() => {
                   const phone = st ? st.phone : entryPhoneOf(e.details);
-                  const slots = onAddMove && !readOnly ? moveSlots(planned, stays ?? [], e.id) : {};
+                  const slots = onAddMove && !readOnly ? moveSlots(planned, stays ?? [], e.id, party) : {};
                   // 이미 넣었고 타임라인에 보이는 이동은 그 줄에서 고친다
                   const adds = ([['↑교통편', 'up', slots.up], ['↓교통편', 'down', slots.down]] as const).filter(([, , slot]) => slot && !(slot.move && showMoves));
                   const canMap = hasPoint(e) || !!e.address;

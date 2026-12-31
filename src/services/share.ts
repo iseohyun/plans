@@ -1,5 +1,6 @@
 import { hashOf, stableJson } from './feedMap';
-import { compareEntries, compareStays, planRange, type ActualTrack, type Plan, type PlanEntry, type Stay, type Transport } from '../types/plan';
+import { compareEntries, compareStays, planRange, type ActualTrack, type Plan, type PlanEntry, type Stay, type Transport, type Traveler } from '../types/plan';
+import { shareParty } from './party';
 
 /**
  * 기간 제한 공유 링크(사용자 결정 2026-12-18): 플랜을 고른 범위만 복사한 「공유 사본」을 따로 두고,
@@ -37,6 +38,8 @@ export type ShareAudience = 'anyone' | 'emails';
 /** 공유 사본: 받은 사람이 보는 플랜 */
 export interface SharePlan {
   title: string;
+  /** 이름 대신 A · B … */
+  travelers?: Traveler[];
   entries: PlanEntry[];
   stays: Stay[];
   actual?: ActualTrack;
@@ -136,7 +139,7 @@ export function buildShareCopy(plan: Plan, scope: ShareScope): SharePlan {
   // 숙박은 보여 줄 날짜에 걸친 것(체크아웃하는 날 · 체크인하는 날 포함)
   const stays = (plan.stays ?? []).filter((s) => s.checkIn <= to && s.checkOut >= from).map((s) => shareStay(s, scope)).sort(compareStays);
   const actual = scope.actual && plan.actual ? shareActual(plan.actual, from, to, new Set(entries.map((e) => e.id))) : undefined;
-  return { title: plan.title, entries, stays, ...(actual ? { actual } : {}) };
+  return shareParty({ ...plan, stays: plan.stays ?? [] }, { title: plan.title, entries, stays, ...(actual ? { actual } : {}) } as SharePlan, scope.memo);
 }
 
 /** 사본의 지문: 원본 플랜이 바뀌어 사본이 달라졌는지 견준다 */
@@ -232,6 +235,7 @@ export function sharedPlan(share: Pick<ShareDoc, 'token' | 'plan'>): Plan {
   return {
     id: `share-${share.token}`,
     title: share.plan.title,
+    ...(share.plan.travelers ? { travelers: share.plan.travelers } : {}),
     entries: [...(share.plan.entries ?? [])].sort(compareEntries),
     stays: [...(share.plan.stays ?? [])].sort(compareStays),
     ...(share.plan.actual ? { actual: share.plan.actual } : {}),

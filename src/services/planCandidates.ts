@@ -1,4 +1,5 @@
 import { parkingOf, type PlanAlternative, type PlanEntry } from '../types/plan';
+import { sharesWho } from './party';
 
 /**
  * 일정의 후보(Plan B ~) 다루기: 순서 바꾸기 · 다음 일정으로 넣기 · 지도의 짧은 설명 · 주차 한 줄.
@@ -24,7 +25,7 @@ export function moveAlternative(alts: PlanAlternative[], from: number, to: numbe
 function followTime(entries: PlanEntry[], i: number): string | undefined {
   const e = entries[i];
   const at = e.time && e.end && e.end > e.time ? e.end : e.time;
-  const next = entries.slice(i + 1).find((x) => x.date === e.date && x.time);
+  const next = entries.slice(i + 1).find((x) => x.date === e.date && x.time && sharesWho(e, x));
   return at && next?.time && next.time < at ? next.time : at;
 }
 
@@ -48,6 +49,7 @@ export function addFollowUp(entries: PlanEntry[], entryId: string, altId: string
     ...(from.category ? { category: from.category } : {}),
     ...(from.meal ? { meal: from.meal } : {}),
     ...(from.branch ? { branch: from.branch } : {}),
+    ...(from.who ? { who: from.who } : {}),
     ...(rest.length ? { alternatives: rest } : {}),
   };
   const { alternatives: _moved, ...kept } = from;

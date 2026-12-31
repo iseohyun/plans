@@ -237,3 +237,6 @@ button.actualBtn:hover { color: var(--fg); }
 .actEditLine { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
 .actEditLine select, .actEditLine input { flex: 1; min-width: 0; font: inherit; font-size: 0.82rem; padding: 4px 6px; color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
 .fold { display: inline-block; width: 1em; color: var(--muted); font-size: 0.75em; }
+/* 일행이 갈라진 일정의 사람 · 합류/분리 */
+.whoTag, .turnTag { flex: none; margin-left: 6px; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--r-pill); font-size: 0.75rem; line-height: 1.4; color: var(--muted); }
+.turnTag { border-color: transparent; background: var(--active); color: var(--fg); font-weight: 700; }

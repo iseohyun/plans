@@ -18,7 +18,7 @@ import {
 } from '../services/share';
 import { connectGoogleDrive, getDriveAccessToken, signInWithGoogle } from '../services/firebase';
 import { planRange, todayStr, type Plan, type PlanByosShare } from '../types/plan';
-import { ShByos, buildByosCompactLink, planToByos } from '../services/byosPlan';
+import { ShByos, buildByosCompactLink, buildByosShareCopy, planToByos } from '../services/byosPlan';
 import { showToast } from '../services/toast';
 import page from './Page.module.css';
 import styles from './StayView.module.css';
@@ -329,7 +329,7 @@ function LinkMaker({
     if (mode === 'file') {
       // 파일복사: 선택한 범위로 민감 정보를 제거한 .plan.json 파일 다운로드
       const { doc, strippedImages } = planToByos(plan);
-      const copy = ShByos.buildShareCopy(doc, buildScope());
+      const copy = buildByosShareCopy(doc, buildScope());
       const safeName = (plan.title || doc.id)
         .trim()
         .replace(/[\\/:*?"<>|]+/g, '_')

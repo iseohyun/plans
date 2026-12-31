@@ -249,6 +249,8 @@ export interface RouteStop {
   road?: { lat: number; lng: number }[];
   move?: Move;
   moveAfter?: Move;
+  /** 여기로 오는 길들. 갈라진 일행이면 바로 앞 칸(k-1)이 아니거나 여럿이고, 첫째는 위의 via · road · move와 같다. 비면 앞이 없다 */
+  from: { k: number; via?: { lat: number; lng: number }[]; road?: { lat: number; lng: number }[]; move?: Move }[];
 }
 
 let measurer: CanvasRenderingContext2D | null | undefined;
@@ -835,7 +837,7 @@ export function RegionMap({
 
   /** 하루만 볼 때 남길 약속 · 구간. null이면 모두 그린다 */
   const dayOnly = useMemo(
-    () => (onlyDay && route ? dayStops(route.map((r) => r.dates ?? [r.date ?? '']), onlyDay) : null),
+    () => (onlyDay && route ? dayStops(route.map((r) => r.dates ?? [r.date ?? '']), onlyDay, route.flatMap((r, to) => r.from.map((l) => ({ from: l.k, to })))) : null),
     [route, onlyDay],
   );
   const spotsOf = (list: RouteStop[]) => {
@@ -1048,8 +1050,8 @@ export function RegionMap({
     }
     if (playLegProgress && route) {
       const k = route.findIndex((r) => r.id === playLegProgress.stopId);
-      if (k > 0 && route[k].move?.info) {
-        const a = route[k - 1];
+      if (k > 0 && route[k].from.length && route[k].move?.info) {
+        const a = route[route[k].from[0].k];
         const b = route[k];
         const parts = buildFocusedStepParts({
           from: { id: a.id, name: a.label, lat: a.lat, lng: a.lng },
@@ -1064,8 +1066,8 @@ export function RegionMap({
       let best: LiveTransitOverlay | null = null;
       for (let i = 1; i < route.length; i++) {
         const b = route[i];
-        if (!b.move?.info) continue;
-        const a = route[i - 1];
+        if (!b.move?.info || !b.from.length) continue;
+        const a = route[b.from[0].k];
         const parts = buildFocusedStepParts({
           from: { id: a.id, name: a.label, lat: a.lat, lng: a.lng },
           to: { id: b.id, name: b.label, lat: b.lat, lng: b.lng },
@@ -1186,9 +1188,9 @@ export function RegionMap({
       return;
     }
     const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const pathOf = (r: RouteStop) => (r.via?.length ? r.via : r.road);
+    const pathOf = (l: RouteStop['from'][number]) => (l.via?.length ? l.via : l.road);
     const frame = fitPoints(
-      dayFramePoints(route.map((r) => ({ ...r, date: r.date ?? '', path: pathOf(r) })), route[k].id).map((p) => shapes.pt([p.lng, p.lat])),
+      dayFramePoints(route.map((r) => ({ ...r, date: r.date ?? '', from: r.from.map((l) => ({ k: l.k, path: pathOf(l) })) })), route[k].id).map((p) => shapes.pt([p.lng, p.lat])),
       shapes.maxZoom,
     );
     setPlayView(frame);
@@ -1196,9 +1198,11 @@ export function RegionMap({
     const move = () => {
       setGliding(false);
       if (still || k === 0 || route[k - 1].id !== before) return;
-      const a = route[k - 1];
       const b = route[k];
-      const at = alongPath([a, ...(pathOf(b) ?? []), b].map((p) => shapes.pt([p.lng, p.lat])));
+      const way = b.from.find((l) => l.k === k - 1) ?? b.from[0];
+      if (!way) return;
+      const a = route[way.k];
+      const at = alongPath([a, ...(pathOf(way) ?? []), b].map((p) => shapes.pt([p.lng, p.lat])));
       if (!at) return;
       const dur = moveDuration(a, b);
       const t0 = performance.now();
@@ -1206,7 +1210,7 @@ export function RegionMap({
         const f = Math.min(1, (now - t0) / dur);
         const ef = easeInOut(f);
         setMover(at(ef) as [number, number]);
-        setPlayLegProgress(f < 1 ? { stopId: b.id, frac: ef } : null);
+        setPlayLegProgress(f < 1 && way === b.from[0] ? { stopId: b.id, frac: ef } : null);
         if (f < 1) raf = requestAnimationFrame(tick);
         else setMover(null);
       };
@@ -1448,7 +1452,7 @@ export function RegionMap({
   const candVis = settled && Math.abs(settled.ppu / lz - 1) < 0.01 ? settled : vis;
   const layoutKey = [
     lz.toFixed(4), mapFontScale.toFixed(2), stopKey, labelLines.map((l) => l.join('/')).join('|'), routeLines ? 1 : 0, cur,
-    route?.map((r) => `${r.via?.length ?? 0},${r.road?.length ?? 0}`).join(';') ?? '', actualPaths?.map((p) => p.length).join(',') ?? '',
+    route?.map((r) => r.from.map((l) => `${l.k},${l.via?.length ?? 0},${l.road?.length ?? 0}`).join('+')).join(';') ?? '', actualPaths?.map((p) => p.length).join(',') ?? '',
     frameView.x, frameView.y, frameView.w, candidates ? `${size.join()}/${dayView?.x},${dayView?.y},${candVis === vis ? 0 : 1}` : '', dayOnly ? onlyDay : '', subwayTracks.length, candidates?.map((c) => `${c.altIndex}${c.active ? '*' : ''}${c.name}/${c.note ?? ''}@${c.lat},${c.lng}`).join(';') ?? '',
   ].join('#');
   const placed = useMemo(() => {
@@ -1464,7 +1468,7 @@ export function RegionMap({
       });
     };
     if (routeLines && route) {
-      route.slice(1).forEach((b, k) => dayOnly && !dayOnly.legs.has(k + 1) ? undefined : addLine([route[k], ...((b.via?.length ? b.via : b.road) ?? []), b].map((p) => shapes.pt([p.lng, p.lat]))));
+      route.forEach((b, k) => dayOnly && !dayOnly.legs.has(k) ? undefined : b.from.forEach((l) => addLine([route[l.k], ...((l.via?.length ? l.via : l.road) ?? []), b].map((p) => shapes.pt([p.lng, p.lat])))));
     }
     actualPaths?.forEach((pts) => addLine(pts.map((p) => shapes.pt([p.lng, p.lat]))));
     // 후보를 견줄 때는 지금 보이는 범위에(오른쪽 지도 단추 자리는 비움)
@@ -1536,14 +1540,13 @@ export function RegionMap({
   if (!shapes || !areas) return wrap(<p className="cg-map-msg">지도를 불러오는 중…</p>);
 
   const segs = routeLines && route
-    ? route.slice(1).flatMap((b, i) => {
-        const a = route[i];
-        const k = i + 1;
+    ? route.flatMap((b, k) => b.from.flatMap((way, n) => {
+        const a = route[way.k];
         if (dayOnly && !dayOnly.legs.has(k)) return [];
         const on = !dim || a.on || b.on;
         const play = cur < 0 ? '' : k === cur ? 'is-now' : k < cur ? 'is-played' : '';
-        const path = b.via?.length ? b.via : b.road;
-        const parts = buildLegSegments(a, b, path, i, b.move);
+        const path = way.via?.length ? way.via : way.road;
+        const parts = buildLegSegments(a, b, path, k - 1, way.move);
         return parts.map((part) => {
           const mapped = part.pts.map((p) => shapes.pt([p.lng, p.lat]));
           const d = mapped
@@ -1554,7 +1557,7 @@ export function RegionMap({
             lenPx += Math.hypot(mapped[j][0] - mapped[j - 1][0], mapped[j][1] - mapped[j - 1][1]) * ppu;
           }
           return {
-            id: `${b.id}:${part.key}`,
+            id: `${b.id}:${n ? `${n}:` : ''}${part.key}`,
             stopId: b.id,
             d,
             cls: `${on ? '' : 'cg-map-dim'} ${play}`,
@@ -1566,7 +1569,7 @@ export function RegionMap({
             lenPx,
           };
         });
-      })
+      }))
     : [];
 
   // 이름표가 덮으면 안 되는 선(화면 px): 지하철 노선(위에서 만든 subwayLinesPx)과 그려진 경로 · 끌줄
@@ -1771,7 +1774,7 @@ export function RegionMap({
       )}
       {!focusedMove && playing && cur >= 0 && route && route.length > 0 && (() => {
         const curStop = route[cur];
-        const prevStop = cur > 0 ? route[cur - 1] : null;
+        const prevStop = curStop.from.length ? route[curStop.from[0].k] : null;
         const hudIcon = moverIconFor(liveOverlay?.stepPart.step.kind, curStop.move, curStop.title);
         const pct = Math.round(((cur + (playLegProgress?.frac ?? 1)) / Math.max(1, route.length)) * 100);
         return (

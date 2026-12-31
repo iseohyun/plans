@@ -32,7 +32,8 @@ import { hasPoint, type ActualTrack, type ActualVisit, type PlanEntry } from '..
 import { trackPoints } from '../services/actual';
 import { PathIndex, placeBeside, textWidth } from './pathLabels';
 import { placeCallouts, type Box, type Seg } from './callouts';
-import { dayStops, inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
+import { dayStops, inFocus, stopInFocus, stopLegs, stopsOf, type Focus, type Stop } from './planFocus';
+import type { Party } from '../services/party';
 import { alongPath, easeInOut, moveDuration } from './RegionMap';
 import { dayFramePoints } from './playFrame';
 import styles from './MapMarks.module.css';
@@ -73,6 +74,8 @@ interface Props {
   playId?: string | null;
   actual?: ActualTrack | null;
   actualStops?: ActualStop[];
+  /** 갈라져 다니는 일행(services/party.ts): 사람마다 자기 약속끼리만 잇는다 */
+  party?: Party | null;
   legs?: Map<string, LatLng[]>;
   roads?: Map<string, LatLng[]>;
   routeLines?: boolean;
@@ -158,6 +161,7 @@ export function PlanMap({
   viewGetterRef,
   actual,
   actualStops,
+  party = null,
   legs,
   roads,
   routeLines = true,
@@ -299,10 +303,11 @@ export function PlanMap({
     badgesRef.current = [];
     markPtsRef.current = [];
     linesRef.current.route = [];
-    const placed = stopsOf(entries)
+    const placed = stopsOf(entries, party)
       .map((s, i) => ({ s, n: i + 1 }))
       .filter(({ s }) => hasPoint(s.root));
-    const dayOnly = onlyDay ? dayStops(placed.map(({ s }) => s.members.map((m) => m.date)), onlyDay) : null;
+    const path = stopLegs(placed.map(({ s }) => s), party);
+    const dayOnly = onlyDay ? dayStops(placed.map(({ s }) => s.members.map((m) => m.date)), onlyDay, path) : null;
     dayOnlyRef.current = !!dayOnly;
     if (focusedMove) {
       for (const fp of focusedParts) {
@@ -345,11 +350,11 @@ export function PlanMap({
       placeBadgesRef.current();
       return;
     }
-    placed.slice(1).forEach(({ s: b }, i) => {
-      if (dayOnly && !dayOnly.legs.has(i + 1)) return;
-      const a = placed[i].s;
+    path.forEach(({ from, to, move: legMove }) => {
+      if (dayOnly && !dayOnly.legs.has(to)) return;
+      const a = placed[from].s;
+      const b = placed[to].s;
       const key = `${a.root.id}>${b.root.id}`;
-      const legMove = b.members.find((m) => m.move)?.move ?? [...a.members].reverse().find((m) => m.moveAfter)?.moveAfter;
       const savedRoad = legMove?.info?.roadPts && legMove.info.roadPts.length >= 2 ? legMove.info.roadPts : undefined;
       const via = legs?.get(key) ?? savedRoad ?? roads?.get(key) ?? [];
       const fullPts: L.LatLngTuple[] = [[a.root.lat!, a.root.lng!], ...via.map((p) => [p.lat, p.lng] as L.LatLngTuple), [b.root.lat!, b.root.lng!]];
@@ -357,7 +362,7 @@ export function PlanMap({
         { lat: a.root.lat!, lng: a.root.lng! },
         { lat: b.root.lat!, lng: b.root.lng! },
         via,
-        i,
+        to - 1,
         legMove,
       );
       let primaryLine: L.Polyline | null = null;
@@ -385,7 +390,7 @@ export function PlanMap({
           }
         }
       }
-      drawn.segs.push({ a, b, pts: fullPts, line: primaryLine, k: i + 1 });
+      drawn.segs.push({ a, b, pts: fullPts, line: primaryLine, k: to });
     });
     placed.forEach(({ s, n }, k) => {
       if (dayOnly && !dayOnly.stops.has(k)) return;
@@ -406,7 +411,7 @@ export function PlanMap({
     });
     drawnRef.current = drawn;
     placeBadgesRef.current();
-  }, [entries, legs, roads, routeLines, dayColorByDate, focusedMove, focusedParts, settings.showMoves, onlyDay]);
+  }, [entries, party, legs, roads, routeLines, dayColorByDate, focusedMove, focusedParts, settings.showMoves, onlyDay]);
 
   // 경로 이름표 자리(pathLabels.ts): 보이는 어떤 선도 덮지 않는 선 옆자리. 없으면 이름을 쓰지 않는다
   placeBadgesRef.current = () => {
@@ -864,11 +869,14 @@ export function PlanMap({
         date: s.root.date,
         lat: s.root.lat!,
         lng: s.root.lng!,
-        path: segs.find((x) => x.b === s)?.pts.slice(1, -1).map(([lat, lng]) => ({ lat, lng })),
+        from: segs.filter((x) => x.b === s).map((x) => ({ k: markers.findIndex((m) => m.s === x.a), path: x.pts.slice(1, -1).map(([lat, lng]) => ({ lat, lng })) })).filter((l) => l.k >= 0),
       })),
       playId,
     );
-    const seg = before ? segs.find((x) => x.b.root.id === playId && x.a.root.id === before) : undefined;
+    // 앞으로 갈 때만 점이 길을 따라간다. 갈라진 일행이면 바로 앞 칸이 아니라 그 사람이 있던 곳에서 온다
+    const order = markers.map((m) => m.s.root.id);
+    const ways = segs.filter((x) => x.b.root.id === playId);
+    const seg = before && order.indexOf(before) === order.indexOf(playId) - 1 ? ways.find((x) => x.a.root.id === before) ?? ways[0] : undefined;
     let raf = 0;
     let timer = 0;
     let dot: L.Marker | null = null;
@@ -1285,11 +1293,12 @@ export function PlanMap({
         </div>
       )}
       {!focusedMove && playing && playId && (() => {
-        const stops = stopsOf(entries);
+        const stops = stopsOf(entries, party);
         const curIdx = stops.findIndex((s) => s.root.id === playId);
         if (curIdx < 0) return null;
         const curStop = stops[curIdx];
-        const prevStop = curIdx > 0 ? stops[curIdx - 1] : null;
+        const way = stopLegs(stops, party).find((l) => l.to === curIdx);
+        const prevStop = way ? stops[way.from] : null;
         const hudIcon = moverIconFor(undefined, curStop.root.move, curStop.root.name);
         const pct = Math.round(((curIdx + 1) / Math.max(1, stops.length)) * 100);
         return (

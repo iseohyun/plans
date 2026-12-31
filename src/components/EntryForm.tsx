@@ -4,7 +4,8 @@ import { creditOf, searchPlace, type GeoResult } from '../services/geocode';
 import { openKoreanAddressSearch, type KoreanAddressPick } from '../services/addressSearch';
 import { lookupRegion, type RegionInfo } from '../services/regionLookup';
 import { regionLabel } from '../constants/regions';
-import { entryPhoneOf, parkingOf, hasPoint, isPosterLink, type Branch, type EntryDetails, type EntryInput, type EntryLink, type MealKind, type PlanEntry } from '../types/plan';
+import { entryPhoneOf, parkingOf, hasPoint, isPosterLink, type Branch, type EntryDetails, type EntryInput, type EntryLink, type MealKind, type PlanEntry, type Traveler } from '../types/plan';
+import { WhoPicker } from './WhoPicker';
 import { safeUrl } from '../constants/platforms';
 import { usePatchSettings, useSettings } from '../services/settings';
 import { MISUSE_HINT, entryMisuse } from '../services/entryRules';
@@ -33,6 +34,9 @@ export interface Draft {
   category: string;
   /** 나뉜 구간에서 가는 갈래('' 두 갈래가 같이) */
   branch: Branch | '';
+  /** 이 일정을 하는 사람(없으면 모두)과 성격(없으면 자동). 일행을 적은 플랜에서만 */
+  who?: string[];
+  turn?: PlanEntry['turn'];
   /** 자세한 주소나 검색할 글자. 「찾기」로 검색하고, 일정에도 그대로 남긴다 */
   address: string;
   point: LatLng | null;
@@ -89,6 +93,8 @@ export function draftFrom(e: PlanEntry): Draft {
     meal: e.meal ?? '',
     category: e.category ?? '',
     branch: e.branch ?? '',
+    who: e.who,
+    turn: e.turn,
     address: e.address ?? '',
     point: hasPoint(e) ? { lat: e.lat, lng: e.lng } : null,
     country: e.country,
@@ -159,6 +165,8 @@ export function entryInputFrom(draft: Draft, region: RegionInfo | null): EntryIn
     meal: draft.meal || undefined,
     category: draft.category || undefined,
     branch: draft.branch || undefined,
+    who: draft.who,
+    turn: draft.turn,
     // 이동(move)은 이 상자에서 고치지 않는다. 넣지 않으면 저장할 때 있던 것이 그대로 남는다(planStore.ts KEEP_KEYS)
     address: draft.address.trim() || undefined,
     lat: p ? round6(p.lat) : undefined,
@@ -220,6 +228,8 @@ interface Props {
   abroad?: 'jp' | 'world' | null;
   /** 이 일정의 날짜 · 시각이 나뉜 구간(「[일정 분리]」 ~ 「[일정 합체]」) 안이면: 갈래를 고르게 한다 */
   split?: boolean;
+  /** 일행. 두 사람부터 갈래 대신 「누구」를 고른다 */
+  travelers?: Traveler[];
   /** 아래에서 올라오는 서랍(BottomSheet) 안에 들어갈 때 카드 테두리/여백을 뺀다 */
   embedded?: boolean;
   /** 서랍 aria-labelledby 연결용 제목 id */
@@ -233,7 +243,7 @@ const ABROAD_EXAMPLE = {
 } as const;
 
 /** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
-export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, onToggleCancelled, cancelled, onPickStay, sourced, abroad, split, embedded, titleId }: Props) {
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, onToggleCancelled, cancelled, onPickStay, sourced, abroad, split, travelers, embedded, titleId }: Props) {
   const { categories } = useSettings();
   const patchSettings = usePatchSettings();
   const [customMode, setCustomMode] = useState(false);
@@ -528,7 +538,8 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           )}
         </div>
 
-        {split && !draft.name.includes(SPLIT_MARK) && !draft.name.includes(MERGE_MARK) && (
+        <WhoPicker travelers={travelers} who={draft.who} onChange={(who) => onChange({ ...draft, who })} turn={draft.turn} onTurn={(turn) => onChange({ ...draft, turn })} />
+        {split && !(travelers && travelers.length > 1) && !draft.name.includes(SPLIT_MARK) && !draft.name.includes(MERGE_MARK) && (
           <div className={`${styles.wide} ${styles.seg}`} role="radiogroup" aria-label="갈래" title="일행이 나뉜 동안 이 일정을 하는 쪽">
             {([['', '같이'], ['L', '왼쪽 갈래'], ['R', '오른쪽 갈래']] as const).map(([b, label]) => (
               <button key={b || 'both'} type="button" role="radio" aria-checked={draft.branch === b}

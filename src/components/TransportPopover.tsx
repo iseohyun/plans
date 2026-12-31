@@ -62,6 +62,8 @@ const railFacts = (m: Move) => {
 
 interface Props {
   entry: PlanEntry;
+  /** 나와 다른 데서 오는 사람의 이동이면 그 이름 */
+  who?: string;
   /** 이전 일정(「<장소>으로...」 방향의 출발지) */
   prevEndpoint: RouteEndpoint | null;
   /** 다음 일정 또는 그날 숙소(「<장소>에서...」 방향의 도착지) */
@@ -89,7 +91,7 @@ interface Props {
  * - 국내 대중교통은 지하철 · 지하철+버스 · 버스 가운데 골라 최소시간 · 최소환승 · 최소비용을 추천한다(cityTransit.ts)
  * - 일본 철도 편은 시간 · 편의 · 가격으로 순서를 바꿔 견준다
  */
-export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir, preferredMode, addOnly, savedMove, onSave, onPreviewMove, onClose }: Props) {
+export function TransportPopover({ entry, who, prevEndpoint, nextEndpoint, initialDir, preferredMode, addOnly, savedMove, onSave, onPreviewMove, onClose }: Props) {
   const reqIdRef = useRef(0);
   const runSearchRef = useRef<((mode: TransitMode, dir: 'from' | 'to') => Promise<void>) | null>(null);
   const sortByRef = useRef<MoveCriterion>('time');
@@ -304,7 +306,7 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
       head={
         <div className={styles.sheetHead}>
           <div className={styles.sheetTitleWrap}>
-            <h3 id={titleId} className={styles.sheetTitle}>{adding ? `교통편 ${nextPlan} 넣기` : '교통편 선택'}</h3>
+            <h3 id={titleId} className={styles.sheetTitle}>{`${who ? `${who} ` : ''}${adding ? `교통편 ${nextPlan} 넣기` : '교통편 선택'}`}</h3>
             <span className={styles.sheetSub}>{routeSubtitle}</span>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} title="닫기" aria-label="교통편 선택 닫기">

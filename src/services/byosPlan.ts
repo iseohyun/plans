@@ -26,6 +26,7 @@ import {
 } from '../types/plan';
 import { basicsOf, basicsText } from './planBasics';
 import { AI_GUIDE_URL } from '../constants/site';
+import { partyMovesOf, shareParty, travelersOf, whoOf } from './party';
 import { lookupRegion, type RegionInfo } from './regionLookup';
 
 const ShByos: ByosApi = (globalThis as unknown as { ShByos: ByosApi }).ShByos;
@@ -97,7 +98,10 @@ export function planToByos(
         branch: e.branch,
         cancelled: e.cancelled || undefined,
         cancelledMoves: e.cancelled ? e.cancelledMoves : undefined,
+        who: whoOf(e.who),
+        turn: e.turn,
         memo: e.memo,
+        partyMoves: partyMovesOf(e.partyMoves),
       }) as Partial<ByosEntry>),
     };
     if (e.move && (e.move.min !== undefined || e.move.by)) {
@@ -221,6 +225,7 @@ export function planToByos(
         addressEn: st.addressEn,
         lat: st.lat,
         lng: st.lng,
+        who: whoOf(st.who),
       }) as Partial<ByosStay>),
       ...(Object.keys(pub).length ? { public: pub } : {}),
       ...(Object.keys(priv).length ? { private: priv } : {}),
@@ -230,6 +235,7 @@ export function planToByos(
   const basics = basicsOf(plan.basics?.text, plan.basics?.survey, plan.basics?.companions);
   const data: ByosPlanData = {
     ...(basics ? { basics } : {}),
+    ...(travelersOf(plan.travelers) ? { travelers: travelersOf(plan.travelers) } : {}),
     entries,
     ...(stays.length ? { stays } : {}),
     ...(plan.actual ? { actual: plan.actual as unknown as Record<string, unknown> } : {}),
@@ -308,7 +314,10 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           branch: e.branch,
           cancelled: e.cancelled === true ? true : undefined,
           cancelledMoves: e.cancelled === true && e.cancelledMoves && typeof e.cancelledMoves === 'object' ? e.cancelledMoves : undefined,
+          who: whoOf(e.who),
+          turn: e.turn === 'join' || e.turn === 'split' || e.turn === 'none' ? e.turn : undefined,
           memo: e.memo,
+          partyMoves: partyMovesOf(e.partyMoves),
         }) as Partial<PlanEntry>),
       };
       if (e.move && (e.move.min !== undefined || e.move.by)) entry.move = { ...e.move };
@@ -407,6 +416,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           addressEn: st.addressEn,
           lat: typeof st.lat === 'number' ? st.lat : undefined,
           lng: typeof st.lng === 'number' ? st.lng : undefined,
+          who: whoOf(st.who),
           room: pub.room,
           breakfast: pub.breakfast,
           parking: parkingOf(pub.parking),
@@ -433,6 +443,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
     .sort(compareStays);
 
   const basics = basicsOf(basicsText(env.data.basics), env.data.basics?.survey, env.data.basics?.companions);
+  const travelers = travelersOf(env.data.travelers);
   const importedFrom = env.meta.importedFrom?.ref
     ? {
         ref: env.meta.importedFrom.ref,
@@ -471,6 +482,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
     id: env.id || idFallback,
     title: env.meta.title || '(제목 없음)',
     ...(basics ? { basics } : {}),
+    ...(travelers ? { travelers } : {}),
     entries,
     stays,
     rev: env.meta.rev ?? 1,
@@ -533,6 +545,12 @@ export function parseByosShareToken(token: string): ByosShareRef | null {
   return ShByos.parseShareRef(`#s/${token}`);
 }
 
+/** 표준 공유 사본에 갈라진 일행(이름 대신 A · B)을 더한다. 표준의 허용 칸 목록에는 일행이 없다 */
+export function buildByosShareCopy(doc: ByosEnvelope<ByosPlanData>, scope: ByosShareScope): ByosEnvelope<ByosPlanData> {
+  const copy = ShByos.buildShareCopy(doc, scope);
+  return { ...copy, data: shareParty(doc.data as Parameters<typeof shareParty>[0], copy.data as Parameters<typeof shareParty>[0], scope.memo !== false) as ByosPlanData };
+}
+
 /**
  * 현재 플랜에서 선택한 공유 범위(ShareScope)로 민감 정보를 제거한 뒤,
  * 서버 없이 전달 가능한 압축 링크(#s/z/...)를 생성한다.
@@ -543,7 +561,7 @@ export async function buildByosCompactLink(
   origin = typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : 'https://plans.iseohyun.com/',
 ): Promise<{ url: string; length: number; strippedImages: number }> {
   const { doc, strippedImages } = planToByos(plan);
-  const copy = ShByos.buildShareCopy(doc, scope);
+  const copy = buildByosShareCopy(doc, scope);
   const payload = await ShByos.encodeShareHash(copy);
   const base = origin.endsWith('/') ? origin : `${origin}/`;
   const url = `${base}#s/z/${payload}`;

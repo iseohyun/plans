@@ -95,6 +95,9 @@ export interface ByosEntry {
   branch?: 'L' | 'R';
   cancelled?: boolean;
   cancelledMoves?: Record<string, unknown>;
+  who?: string[];
+  turn?: 'join' | 'split' | 'none';
+  partyMoves?: Array<{ who: string[]; min?: number; by?: string }>;
   memo?: string;
   move?: { min?: number; by?: string };
   moveAfter?: { min?: number; by?: string };
@@ -145,6 +148,7 @@ export interface ByosStay {
   addressEn?: string;
   lat?: number;
   lng?: number;
+  who?: string[];
   public?: ByosStayPublic;
   private?: ByosStayPrivate;
 }
@@ -160,6 +164,8 @@ export interface ByosPlanBasics {
 
 export interface ByosPlanData {
   basics?: ByosPlanBasics;
+  /** 일행(types/plan.ts Traveler) */
+  travelers?: { id: string; name: string; me?: boolean }[];
   entries: ByosEntry[];
   stays?: ByosStay[];
   actual?: Record<string, unknown>;

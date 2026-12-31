@@ -1,4 +1,5 @@
-import type { PlanEntry, Stay } from '../types/plan';
+import type { PlanEntry, Stay, Traveler } from '../types/plan';
+import { partyOf, type Party } from './party';
 import { inSplitAt, isMergeMark, isSplitMark } from '../components/branches';
 import { isStayId, keepVisits, refitMoves, stayOfId, visitIndex, visitsOf, withStays, withVisits, type StayPoints } from './stayOrder';
 
@@ -45,8 +46,8 @@ export function pinStays(rows: PlanEntry[]): { id: string; time: string }[] {
 }
 
 /** 놓은 자리의 날짜 · 시각. 제자리면 null. pins: 그 앞에 있던 시각 없는 숙소에 정한 시각 */
-export function dropTime(entries: PlanEntry[], stays: Stay[], id: string, slot: DropSlot): { date: string; time: string; pins?: { id: string; time: string }[] } | null {
-  const list = withStays(entries, stays, NO_POINTS);
+export function dropTime(entries: PlanEntry[], stays: Stay[], id: string, slot: DropSlot, party: Party | null = null): { date: string; time: string; pins?: { id: string; time: string }[] } | null {
+  const list = withStays(entries, stays, NO_POINTS, entries, party);
   const self = list.find((e) => e.id === id);
   if (!self) return null;
   const stay = isStayId(id);
@@ -82,8 +83,8 @@ export function dropTime(entries: PlanEntry[], stays: Stay[], id: string, slot: 
 }
 
 /** 줄(id)의 들르는 때를 바꾼 숙소들 */
-export function moveVisits(entries: PlanEntry[], stays: Stay[], to: { id: string; date?: string; time: string }[]): Stay[] {
-  const visits = visitsOf(entries, stays);
+export function moveVisits(entries: PlanEntry[], stays: Stay[], to: { id: string; date?: string; time: string }[], people?: Traveler[]): Stay[] {
+  const visits = visitsOf(entries, stays, partyOf(entries, people, stays));
   return stays.map((s, i) => {
     const mine = to.filter((t) => stayOfId(stays, t.id) === s);
     if (!mine.length) return s;
@@ -98,14 +99,15 @@ export function moveVisits(entries: PlanEntry[], stays: Stay[], to: { id: string
  * 옮긴 일정 · 숙소들. 제자리거나 옮길 수 없으면 받은 것을 그대로 돌려준다.
  * 끝 시각은 길이를 지켜 함께 옮기고, 앞뒤가 바뀌어 맞지 않게 된 이동만 지운다.
  */
-export function dragRow(entries: PlanEntry[], stays: Stay[], id: string, slot: DropSlot): { entries: PlanEntry[]; stays: Stay[]; to?: { date: string; time: string } } {
-  const list = withStays(entries, stays, NO_POINTS);
+export function dragRow(entries: PlanEntry[], stays: Stay[], id: string, slot: DropSlot, people?: Traveler[]): { entries: PlanEntry[]; stays: Stay[]; to?: { date: string; time: string } } {
+  const party = partyOf(entries, people, stays);
+  const list = withStays(entries, stays, NO_POINTS, entries, party);
   const row = list.find((e) => e.id === id);
-  const to = row && canDrag(row) ? dropTime(entries, stays, id, slot) : null;
+  const to = row && canDrag(row) ? dropTime(entries, stays, id, slot, party) : null;
   if (!row || !to) return { entries, stays };
   if (isStayId(id)) {
-    const next = moveVisits(entries, stays, [...(to.pins ?? []), { id, date: to.date, time: to.time }]);
-    return { entries: refitMoves(entries, stays, entries, next), stays: next, to };
+    const next = moveVisits(entries, stays, [...(to.pins ?? []), { id, date: to.date, time: to.time }], people);
+    return { entries: refitMoves(entries, stays, entries, next, people), stays: next, to };
   }
   const self = row;
   const moved: PlanEntry = { ...self, date: to.date };
@@ -126,7 +128,7 @@ export function dragRow(entries: PlanEntry[], stays: Stay[], id: string, slot: D
   const k = before ? rest.findIndex((e) => e.id === before.id) : rest.findIndex((e) => e.date > slot.date);
   rest.splice(k < 0 ? rest.length : k, 0, moved);
   // 짐작한 들르는 때가 달라지지 않게 적어 두고, 앞에 있던 숙소는 시각을 정한다
-  const kept = keepVisits(entries, rest, stays);
-  const next = to.pins ? moveVisits(entries, kept, to.pins) : kept;
-  return { entries: refitMoves(entries, stays, rest, next), stays: next, to };
+  const kept = keepVisits(entries, rest, stays, people);
+  const next = to.pins ? moveVisits(entries, kept, to.pins, people) : kept;
+  return { entries: refitMoves(entries, stays, rest, next, people), stays: next, to };
 }

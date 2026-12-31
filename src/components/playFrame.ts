@@ -14,8 +14,11 @@ export interface FrameStop {
   lng: number;
   /** 앞 약속에서 여기까지 그린 길(실제로 지나간 길 · 큰길, 양 끝 약속 자리는 뺀 점들). 없으면 곧은 선 */
   path?: { lat: number; lng: number }[];
+  /** 어느 약속에서 오는가(갈라진 일행이면 바로 앞 칸이 아니거나 여럿). 없으면 바로 앞 약속에서 path로 */
+  from?: { k: number; path?: { lat: number; lng: number }[] }[];
 }
 
+const cameFrom = (stops: FrameStop[], i: number) => stops[i].from ?? (i > 0 ? [{ k: i - 1, path: stops[i].path }] : []);
 const isStayStop = (s: FrameStop) => s.id.startsWith('stay:');
 
 export function dayFramePoints(stops: FrameStop[], playId: string): { lat: number; lng: number }[] {
@@ -23,15 +26,15 @@ export function dayFramePoints(stops: FrameStop[], playId: string): { lat: numbe
   if (k < 0) return [];
   const target = stops[k];
   if (isStayStop(target)) {
-    return k > 0 ? [stops[k - 1], ...(target.path ?? []), target] : [target];
+    return [...cameFrom(stops, k).flatMap((l) => [stops[l.k], ...(l.path ?? [])]), target];
   }
   const day = target.date;
   const out: { lat: number; lng: number }[] = [];
   let seenInDay = false;
   stops.forEach((s, i) => {
     if (s.date !== day || isStayStop(s)) return;
-    if (seenInDay && i > 0 && stops[i - 1].date === day && !isStayStop(stops[i - 1])) {
-      out.push(stops[i - 1], ...(s.path ?? []));
+    for (const l of seenInDay ? cameFrom(stops, i) : []) {
+      if (stops[l.k].date === day && !isStayStop(stops[l.k])) out.push(stops[l.k], ...(l.path ?? []));
     }
     out.push(s);
     seenInDay = true;

@@ -1,6 +1,7 @@
+import { partyOf, pathOf, peopleOf, type Party } from './party';
 import { visitsOf } from './stayOrder';
 import { KR_HOLIDAYS } from '../constants/holidays';
-import { parkingOf, type EntryDetails, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
+import { parkingOf, type EntryDetails, type PlanAlternative, type PlanEntry, type Stay, type Traveler } from '../types/plan';
 import type { WaitLimit } from './planSurvey';
 import { distanceKm } from './nearStation';
 
@@ -276,18 +277,20 @@ export function checkEntry(e: Target, { prev, car, wait }: CheckContext): CheckI
 export const altTarget = (e: PlanEntry, alt: PlanAlternative): PlanEntry => ({ ...e, ...alt, id: e.id, move: e.move && { ...e.move, min: Number.NaN } });
 
 /** 이 일정으로 오기 바로 앞 일정. 사이에 숙소에 들르면 거기서 출발하므로 없음 */
-export function prevOf(entries: PlanEntry[], stays: Stay[], e: PlanEntry): PlanEntry | undefined {
+export function prevOf(entries: PlanEntry[], stays: Stay[], e: PlanEntry, party: Party | null = null): PlanEntry | undefined {
+  // 일행이 갈라져 있으면 이 일정 대표의 앞 일정만
+  const who = party?.lead(e);
   const t = at(e.date, e.time);
   if (t === undefined) return undefined;
   let best: { e: PlanEntry; t: number } | undefined;
-  for (const x of entries) {
+  for (const x of pathOf(entries, party, who)) {
     if (x.id === e.id || x.cancelled || (x.branch && e.branch && x.branch !== e.branch)) continue;
     const xt = at(x.date, x.time);
     if (xt !== undefined && xt < t && (!best || xt > best.t)) best = { e: x, t: xt };
   }
   if (!best || t - best.t > 12 * 60) return undefined;
   const from = best;
-  const slept = visitsOf(entries, stays).flat().some((v) => {
+  const slept = visitsOf(entries, stays, party).filter((_, i) => !who || party!.who({ id: `stay:${stays[i].id}`, who: stays[i].who }).includes(who)).flat().some((v) => {
     const st = at(v.date, v.time);
     return st === undefined ? v.date === from.e.date && e.date > from.e.date : st > from.t && st <= t;
   });
@@ -299,10 +302,11 @@ export interface EntryReport {
   items: CheckItem[];
 }
 /** 오늘부터의 일정 가운데 살펴볼 것이 있는 것 */
-export function checkPlan(plan: { entries: PlanEntry[]; stays?: Stay[]; basics?: { survey?: { wait?: WaitLimit } } }, car: boolean, today: string): EntryReport[] {
+export function checkPlan(plan: { entries: PlanEntry[]; stays?: Stay[]; travelers?: Traveler[]; basics?: { survey?: { wait?: WaitLimit }; companions?: { id: string; name: string }[] } }, car: boolean, today: string): EntryReport[] {
+  const party = partyOf(plan.entries, peopleOf(plan), plan.stays);
   return plan.entries
     .filter((e) => e.date >= today && !e.transport && !e.cancelled)
-    .map((entry) => ({ entry, items: checkEntry(entry, { prev: prevOf(plan.entries, plan.stays ?? [], entry), car, wait: plan.basics?.survey?.wait }) }))
+    .map((entry) => ({ entry, items: checkEntry(entry, { prev: prevOf(plan.entries, plan.stays ?? [], entry, party), car, wait: plan.basics?.survey?.wait }) }))
     .filter((r) => r.items.some((i) => i.level !== 'ok'));
 }
 export const countLevel = (rs: EntryReport[], level: CheckLevel) => rs.reduce((n, r) => n + r.items.filter((i) => i.level === level).length, 0);

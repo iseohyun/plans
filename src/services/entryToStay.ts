@@ -1,4 +1,5 @@
-import type { PlanEntry, Stay, StayVisit } from '../types/plan';
+import type { PlanEntry, Stay, StayVisit, Traveler } from '../types/plan';
+import { partyOf } from './party';
 import { distanceKm } from './nearStation';
 import { isHomeName, keepVisits, neighborsOf, stayEntryId, stayOfId, visitsOf, withVisits, type StayPoints } from './stayOrder';
 
@@ -37,33 +38,39 @@ export function pickKnownStay(input: { name: string; date: string; located: bool
 export const stayOnNight = (stays: Stay[], date: string) => (date ? stays.find((s) => s.checkIn <= date && date < s.checkOut) : undefined);
 
 /** 숙소에 한 번 더 들르기. 예약은 그대로 두고 들르는 때만 더한다 */
-export const addVisit = (entries: PlanEntry[], stays: Stay[], stayId: string, visit: StayVisit): Stay[] =>
-  stays.map((s, i) => (s.id === stayId ? withVisits(s, [...visitsOf(entries, stays)[i], visit]) : s));
+export const addVisit = (entries: PlanEntry[], stays: Stay[], stayId: string, visit: StayVisit, people?: Traveler[]): Stay[] =>
+  stays.map((s, i) => (s.id === stayId ? withVisits(s, [...visitsOf(entries, stays, partyOf(entries, people, stays))[i], visit]) : s));
 
 /** 일정을 빼고 숙박을 넣는다(이미 있는 숙박이면 그 일정의 때에 들르는 것으로). 오가던 이동은 같은 곳이면 숙박의 앞뒤로 옮기고, 아니면 지운다 */
-export function entryToStay(entries: PlanEntry[], stays: Stay[], id: string, stay: Stay): { entries: PlanEntry[]; stays: Stay[] } {
+export function entryToStay(entries: PlanEntry[], stays: Stay[], id: string, stay: Stay, people?: Traveler[]): { entries: PlanEntry[]; stays: Stay[] } {
   const self = entries.find((e) => e.id === id);
   if (!self) throw new Error('고칠 일정을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
   const rest = entries.filter((e) => e.id !== id);
-  const kept = keepVisits(entries, rest, stays);
+  const kept = keepVisits(entries, rest, stays, people);
   const outStays = stays.some((s) => s.id === stay.id)
-    ? addVisit(entries, kept, stay.id, { date: self.date, ...(self.time ? { time: self.time } : {}) })
+    ? addVisit(entries, kept, stay.id, { date: self.date, ...(self.time ? { time: self.time } : {}) }, people)
     : [...kept, stay];
   const has = (p: { lat?: number; lng?: number }): p is { lat: number; lng: number } => typeof p.lat === 'number' && typeof p.lng === 'number';
   const same = has(self) && has(stay) ? distanceKm([self.lat, self.lng], [stay.lat, stay.lng]) <= SAME_KM : !!self.address && self.address === stay.address;
   const here = stayEntryId(stay);
   const root = (x?: PlanEntry) => (x && stayOfId(outStays, x.id) ? stayEntryId(stayOfId(outStays, x.id)!) : x?.id);
   const was = (x?: PlanEntry) => (x?.id === id && same ? here : root(x));
-  const came = same && !self.cancelled ? { by: self.move, from: neighborsOf(entries, stays, NO_POINTS, id).prev?.id } : undefined;
+  const [before, after] = [partyOf(entries, people, stays), partyOf(rest, people, outStays)];
+  const came = same && !self.cancelled ? { by: self.move, from: neighborsOf(entries, stays, NO_POINTS, id, before).prev?.id } : undefined;
   return {
     stays: outStays,
     entries: rest.map((e) => {
       if (e.cancelled) return e;
-      const a = neighborsOf(entries, stays, NO_POINTS, e.id);
-      const b = neighborsOf(rest, outStays, NO_POINTS, e.id);
+      const a = neighborsOf(entries, stays, NO_POINTS, e.id, before);
+      const b = neighborsOf(rest, outStays, NO_POINTS, e.id, after);
       const out = { ...e };
       if (out.move && was(a.prev) !== root(b.prev)) delete out.move;
       if (out.moveAfter && (was(a.next) !== root(b.next) || b.nextIsEntry)) delete out.moveAfter;
+      for (const m of e.partyMoves ?? []) {
+        const same = m.who.every((p) => was(neighborsOf(entries, stays, NO_POINTS, e.id, before, p).prev) === root(neighborsOf(rest, outStays, NO_POINTS, e.id, after, p).prev));
+        if (!same) out.partyMoves = out.partyMoves?.filter((x) => x !== m);
+      }
+      if (!out.partyMoves?.length) delete out.partyMoves;
       // 이 일정으로 오던 이동은 앞 일정에서 숙소로 가는 이동이 된다
       if (came?.by && came.from === e.id && root(b.next) === here && !out.moveAfter) out.moveAfter = came.by;
       return out;

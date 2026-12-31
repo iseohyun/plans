@@ -25,7 +25,7 @@ export interface PlanMerge {
 /** 함께 움직여야 뜻이 맞는 칸들: 주소만 새것이고 좌표는 옛것이 되지 않게 한 덩이로 고른다 */
 const PLACE_KEYS = ['place', 'address', 'area', 'lat', 'lng', 'scope', 'regionCode', 'sigunguCode', 'country'];
 /** 안을 섞지 않고 통째로 고르는 칸(이동 시간과 경로는 서로 맞물림) */
-const WHOLE_KEYS = new Set(['move', 'moveAfter', 'cancelledMoves', 'plansSource']);
+const WHOLE_KEYS = new Set(['move', 'moveAfter', 'partyMoves', 'cancelledMoves', 'plansSource']);
 /** 합친 뒤 다시 정하는 칸 */
 const STAMP_KEYS = ['rev', 'createdAt', 'updatedAt', 'updatedBy'];
 

@@ -1,6 +1,7 @@
 import { basicsOf } from './planBasics';
 import { withAnswer, type Companion } from './companions';
 import type { PlanSurvey } from './planSurvey';
+import { changePartyMove, peopleOf, withoutPerson } from './party';
 import type { Feed } from './feed';
 import { addFollowUp } from './planCandidates';
 import { cancelEntry, restoreEntry } from './entryCancel';
@@ -35,9 +36,10 @@ import {
   type Stay,
   type StayInput,
   type StayVisit,
+  type Traveler,
 } from '../types/plan';
 import {
-  ShByos,
+  buildByosShareCopy,
   byosToPlan,
   hydrateByosPlan,
   planToByos,
@@ -202,7 +204,7 @@ async function refreshDriveShares(plan: Plan, doc: ByosEnvelope<ByosPlanData>): 
       await deleteDriveShareFile(sh.fileId).catch(() => {});
       continue;
     }
-    const copy = ShByos.buildShareCopy(doc, sh.scope);
+    const copy = buildByosShareCopy(doc, sh.scope ?? {});
     const h = hashOf(stableJson(copy.data));
     if (h !== sh.sourceHash) {
       try {
@@ -336,6 +338,7 @@ export async function createPlanFromData(
     stays?: Stay[];
     actual?: ActualTrack;
     basics?: PlanBasics;
+    travelers?: Traveler[];
     source?: PlanSource;
     importedFrom?: PlanImportedFrom;
     owner?: { name?: string; email?: string };
@@ -357,6 +360,7 @@ export async function createPlanFromData(
       rev: data.rev ?? 1,
       ...(data.actual ? { actual: data.actual } : {}),
       ...(data.basics ? { basics: data.basics } : {}),
+      ...(data.travelers ? { travelers: data.travelers } : {}),
       ...(data.source ? { source: data.source } : {}),
       ...(data.importedFrom ? { importedFrom: data.importedFrom } : {}),
       ...(data.owner ? { owner: data.owner } : {}),
@@ -400,14 +404,14 @@ export async function deletePlan(_uid: string, planId: string, hasSource = false
   scheduleDriveSync();
 }
 
-async function mutateEntries(_uid: string, planId: string, change: (entries: PlanEntry[], stays: Stay[]) => PlanEntry[]) {
+async function mutateEntries(_uid: string, planId: string, change: (entries: PlanEntry[], stays: Stay[], people?: Traveler[]) => PlanEntry[]) {
   const { row, plan } = await readPlanRow(planId);
-  const next = change(plan.entries.slice(), plan.stays).sort(compareEntries);
+  const next = change(plan.entries.slice(), plan.stays, peopleOf(plan)).sort(compareEntries);
   checkLimits(next, plan.stays);
-  await writePlanRow({ ...plan, entries: next, stays: keepVisits(plan.entries, next, plan.stays) }, row);
+  await writePlanRow({ ...plan, entries: next, stays: keepVisits(plan.entries, next, plan.stays, peopleOf(plan)) }, row);
 }
 
-const KEEP_KEYS = ['move', 'moveAfter', 'cancelled', 'cancelledMoves', 'meal', 'category', 'end', 'memo', 'branch', 'src', 'details', 'alternatives', 'links'] as const;
+const KEEP_KEYS = ['move', 'moveAfter', 'cancelled', 'cancelledMoves', 'meal', 'category', 'end', 'memo', 'branch', 'who', 'turn', 'partyMoves', 'src', 'details', 'alternatives', 'links'] as const;
 
 export function saveEntry(uid: string, planId: string, input: EntryInput, entryId?: string) {
   return mutateEntries(uid, planId, (entries) => {
@@ -434,14 +438,21 @@ export function patchEntry(uid: string, planId: string, entryId: string, patch: 
   });
 }
 
-/** 이동(채택한 것과 그 안의 후보)만 고친다. 저장된 최신 값에서 고치므로 잇따라 눌러도 앞의 고침이 사라지지 않는다 */
+/** 이동(채택한 것과 그 안의 후보)만 고친다. people이 있으면 다른 데서 오는 그 사람들의 이동(partyMoves). 저장된 최신 값에서 고치므로 잇따라 눌러도 앞의 고침이 사라지지 않는다 */
 let moveQueue: Promise<unknown> = Promise.resolve();
-export function changeMove(uid: string, planId: string, entryId: string, field: 'move' | 'moveAfter', change: (cur: PlanEntry['move']) => PlanEntry['move']) {
+export function changeMove(uid: string, planId: string, entryId: string, field: 'move' | 'moveAfter', change: (cur: PlanEntry['move']) => PlanEntry['move'], people?: string[]) {
   const run = moveQueue.then(() =>
     mutateEntries(uid, planId, (entries) => {
       const i = entries.findIndex((e) => e.id === entryId);
       if (i < 0) throw new Error('고칠 일정을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
       const next: PlanEntry = { ...entries[i] };
+      if (people) {
+        const moves = changePartyMove(next.partyMoves, people, change);
+        if (moves) next.partyMoves = moves;
+        else delete next.partyMoves;
+        entries[i] = next;
+        return entries;
+      }
       const move = change(next[field]);
       if (move) next[field] = move;
       else delete next[field];
@@ -467,13 +478,13 @@ export async function insertFollowUp(uid: string, planId: string, entryId: strin
 
 /** 참여 취소(on) · 다시 참여. 맞닿은 이동도 함께 고친다 */
 export function setEntryCancelled(uid: string, planId: string, entryId: string, on: boolean) {
-  return mutateEntries(uid, planId, (entries, stays) => (on ? cancelEntry : restoreEntry)(entries, stays, entryId));
+  return mutateEntries(uid, planId, (entries, stays, people) => (on ? cancelEntry : restoreEntry)(entries, stays, entryId, people));
 }
 
 /** 일정과 숙소를 한 번에 고친다 */
-async function mutateRows(planId: string, change: (entries: PlanEntry[], stays: Stay[]) => { entries: PlanEntry[]; stays: Stay[] }) {
+async function mutateRows(planId: string, change: (entries: PlanEntry[], stays: Stay[], people?: Traveler[]) => { entries: PlanEntry[]; stays: Stay[] }) {
   const { row, plan } = await readPlanRow(planId);
-  const next = change(plan.entries, plan.stays);
+  const next = change(plan.entries, plan.stays, peopleOf(plan));
   if (next.entries === plan.entries && next.stays === plan.stays) return;
   const [entries, stays] = [next.entries.slice().sort(compareEntries), next.stays.slice().sort(compareStays)];
   checkLimits(entries, stays);
@@ -487,8 +498,8 @@ export interface RowsBefore {
 /** 일정 · 숙소를 끌어서 옮기기. 바뀐 것들의 옮기기 전 모습과 옮긴 날짜 · 시각을 돌려준다(제자리면 null) */
 export async function dropRow(planId: string, rowId: string, slot: DropSlot): Promise<{ before: RowsBefore; to: { date: string; time: string } } | null> {
   let done: { before: RowsBefore; to: { date: string; time: string } } | null = null;
-  await mutateRows(planId, (entries, stays) => {
-    const next = dragRow(entries, stays, rowId, slot);
+  await mutateRows(planId, (entries, stays, people) => {
+    const next = dragRow(entries, stays, rowId, slot, people);
     if (next.to) done = { to: next.to, before: { entries: entries.filter((e) => !next.entries.includes(e)), stays: stays.filter((s) => !next.stays.includes(s)) } };
     return next;
   });
@@ -503,18 +514,18 @@ export function putBackRows(planId: string, before: RowsBefore) {
 
 /** 이미 있는 숙소에 들르기를 더한다. replaces를 주면 그 일정 대신 */
 export function visitStay(planId: string, stayId: string, visit: StayVisit, replaces?: string) {
-  return mutateRows(planId, (entries, stays) => {
+  return mutateRows(planId, (entries, stays, people) => {
     const st = stays.find((s) => s.id === stayId);
     if (!st) throw new Error('고칠 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
-    if (replaces) return entryToStay(entries, stays, replaces, st);
-    const next = addVisit(entries, stays, stayId, visit);
-    return { entries: refitMoves(entries, stays, entries, next), stays: next };
+    if (replaces) return entryToStay(entries, stays, replaces, st, people);
+    const next = addVisit(entries, stays, stayId, visit, people);
+    return { entries: refitMoves(entries, stays, entries, next, people), stays: next };
   });
 }
 
 /** 시각을 정하지 않은 숙소 줄들에 시각을 정한다 */
 export function pinVisits(planId: string, pins: { id: string; time: string }[]) {
-  return mutateRows(planId, (entries, stays) => ({ entries, stays: moveVisits(entries, stays, pins) }));
+  return mutateRows(planId, (entries, stays, people) => ({ entries, stays: moveVisits(entries, stays, pins, people) }));
 }
 
 export function removeEntry(uid: string, planId: string, entryId: string) {
@@ -522,26 +533,26 @@ export function removeEntry(uid: string, planId: string, entryId: string) {
 }
 
 export function saveStay(_uid: string, planId: string, input: StayInput, stayId?: string) {
-  return mutateRows(planId, (entries, stays) => {
+  return mutateRows(planId, (entries, stays, people) => {
     if (!stayId) return { entries, stays: [...stays, { ...input, id: newId() }] };
     const old = stays.find((s) => s.id === stayId);
     if (!old) throw new Error('고칠 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
     // 상자에 없는 좌표는 주소가 그대로일 때만 지킨다
     const point = old.address === input.address && input.lat === undefined && old.lat !== undefined && old.lng !== undefined ? { lat: old.lat, lng: old.lng } : {};
-    const next = stays.map((s) => (s === old ? { ...input, ...point, id: stayId, ...(old.src ? { src: old.src } : {}) } : s));
-    return { entries: refitMoves(entries, stays, entries, next), stays: next };
+    const next = stays.map((s) => (s === old ? { ...(!('who' in input) && old.who ? { who: old.who } : {}), ...input, ...point, id: stayId, ...(old.src ? { src: old.src } : {}) } : s));
+    return { entries: refitMoves(entries, stays, entries, next, people), stays: next };
   });
 }
 
 /** 일정을 숙박으로 바꾼다(한 번에 저장) */
 export function changeEntryToStay(planId: string, entryId: string, input: StayInput) {
-  return mutateRows(planId, (entries, stays) => entryToStay(entries, stays, entryId, { ...input, id: newId() }));
+  return mutateRows(planId, (entries, stays, people) => entryToStay(entries, stays, entryId, { ...input, id: newId() }, people));
 }
 
 export function removeStay(_uid: string, planId: string, stayId: string) {
-  return mutateRows(planId, (entries, stays) => {
+  return mutateRows(planId, (entries, stays, people) => {
     const next = stays.filter((s) => s.id !== stayId);
-    return { entries: refitMoves(entries, stays, entries, next), stays: next };
+    return { entries: refitMoves(entries, stays, entries, next, people), stays: next };
   });
 }
 
@@ -558,15 +569,22 @@ export async function setSurvey(_uid: string, planId: string, survey: PlanSurvey
 }
 
 async function writeCompanions(planId: string, change: (list: Companion[]) => Companion[]) {
-  const { row, plan } = await readPlanRow(planId);
-  const before = plan.basics?.companions ?? [];
+  const { row, plan: cur } = await readPlanRow(planId);
+  const before = cur.basics?.companions ?? [];
   const next = change(before);
+  // 빠진 사람은 일정 · 숙소의 「누구」에서도 뺀다
+  const plan = before.filter((c) => !next.some((x) => x.id === c.id)).reduce((p, c) => withoutPerson(p, c.id, c.name), cur);
   if (next !== before) await writePlanRow({ ...plan, basics: basicsOf(plan.basics?.text, plan.basics?.survey, next) }, row);
 }
 
 /** 일행을 넣거나 고친다. null이면 뺀다 */
 export function setCompanion(planId: string, id: string, c: Companion | null) {
   return writeCompanions(planId, (list) => (!c ? list.filter((x) => x.id !== id) : list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? c : x)) : [...list, c]));
+}
+
+/** 뺄 수 있는 일행인지 본다. 그 사람 혼자의 일정이 있으면 까닭을 던진다 */
+export async function checkCompanionDrop(planId: string, c: Companion) {
+  withoutPerson((await readPlanRow(planId)).plan, c.id, c.name);
 }
 
 /** 수집함에 온 답을 그 일행에 적는다 */
@@ -597,7 +615,7 @@ export async function createByosDriveShare(
 ): Promise<PlanByosShare> {
   const { row, plan } = await readPlanRow(planId);
   const { doc } = planToByos(plan);
-  const shareDoc = ShByos.buildShareCopy(doc, opts.scope);
+  const shareDoc = buildByosShareCopy(doc, opts.scope);
   const shareId = `sh-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const { fileId } = await createDriveShareFile(shareId, shareDoc, opts.audience, opts.emails);
   const entry: PlanByosShare = {
@@ -670,6 +688,7 @@ export async function upsertLinkedPlanFromShare(
 
   const planId = await createPlanFromData(uid, {
     title: hydrated.title,
+    travelers: hydrated.travelers,
     entries: hydrated.entries,
     stays: hydrated.stays,
     actual: hydrated.actual,
@@ -705,6 +724,7 @@ export async function applyLinkedRemoteUpdate(planId: string, remoteDoc: ByosEnv
     {
       ...plan,
       title: hydrated.title,
+      travelers: hydrated.travelers,
       entries: hydrated.entries,
       stays: hydrated.stays,
       ...(hydrated.actual ? { actual: hydrated.actual } : {}),

@@ -8,7 +8,7 @@ import { Icon } from './Icon';
 import { EntryForm, detailsFromDraft, draftFrom, type Draft } from './EntryForm';
 import type { GeoResult } from '../services/geocode';
 import type { PlaceTarget } from './PlaceSheet';
-import { MEAL_LABEL, entryPhoneOf, isPosterLink, parkingOf, type EntryDetails, type EntryLink, type PlanAlternative, type PlanEntry } from '../types/plan';
+import { MEAL_LABEL, entryPhoneOf, isPosterLink, parkingOf, type EntryDetails, type EntryLink, type PlanAlternative, type PlanEntry, type Traveler } from '../types/plan';
 import { safeUrl } from '../constants/platforms';
 import { useSettings } from '../services/settings';
 import { findCategory } from '../services/categories';
@@ -27,6 +27,11 @@ interface Props {
   abroad?: 'jp' | 'world' | null;
   /** 나뉜 구간 안의 일정인지 */
   split?: boolean;
+  /** 일행과 이 일정을 하는 사람 · 성격(갈라진 일정만) */
+  travelers?: Traveler[];
+  whoText?: string;
+  /** 나와 다른 데서 오는 사람들의 이동 */
+  others?: { key: string; label: string; value: string; onOpen?: () => void; onRemove?: () => void }[];
   readOnly?: boolean;
   /** true이면 서랍을 열자마자 편집 모드로 시작 */
   initialEdit?: boolean;
@@ -118,6 +123,9 @@ export function EntryDetailSheet({
   overseas = false,
   abroad = null,
   split = false,
+  travelers,
+  whoText,
+  others = [],
   readOnly = false,
   initialEdit = false,
   reach,
@@ -200,6 +208,7 @@ export function EntryDetailSheet({
 
   // 1차 노출(최초 i 클릭): 전화번호 · 운영시간 · 휴무일 (이후 URL 링크 · 메모가 바로 이어짐)
   const primaryTopRows: KvRow[] = [
+    ...(!alt && whoText ? [{ label: '누구', value: whoText }] : []),
     ...(alt && reach ? [{ label: '가는 길', value: reach.long }] : []),
     ...(phone ? [{ label: '전화번호', value: phone, isPhone: true }] : []),
     ...(hours ? [{ label: '운영시간', value: hours }] : []),
@@ -447,6 +456,7 @@ export function EntryDetailSheet({
           sourced={!!entry.src}
           abroad={abroad}
           split={split}
+          travelers={travelers}
         />
       ) : editing ? (
         <form className={s.form} onSubmit={submitAltEdit}>
@@ -493,6 +503,16 @@ export function EntryDetailSheet({
         </form>
       ) : (
         <div className={s.body}>
+          {!alt && others.length > 0 && (
+            <ul className={s.others} aria-label="다른 일행이 오는 교통편">
+              {others.map((o) => (
+                <li key={o.key}>
+                  <button type="button" disabled={!o.onOpen} onClick={o.onOpen}><strong>{o.label}</strong><span>{o.value}</span></button>
+                  {o.onRemove && <button type="button" className="cg-icon-btn" title="이 교통편 지우기" aria-label={`${o.label} 교통편 지우기`} onClick={o.onRemove}><Icon name="x" /></button>}
+                </li>
+              ))}
+            </ul>
+          )}
           <CheckSection items={checks ?? []} details={details} />
           {!hasPrimary ? (
             <p className={page.muted}>

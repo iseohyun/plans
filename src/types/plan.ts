@@ -58,9 +58,15 @@ export interface PlanEntry {
   memo?: string;
   /**
    * 나뉜 구간(이름에 「[일정 분리]」가 있는 일정 뒤 ~ 「[일정 합체]」 앞)에서 이 일정이 가는 갈래: L 왼쪽 · R 오른쪽.
-   * 없으면 두 갈래가 같이 하는 일정. 나뉜 구간 밖에서는 쓰지 않는다(components/branches.ts)
+   * 없으면 두 갈래가 같이 하는 일정. 나뉜 구간 밖에서는 쓰지 않는다(components/branches.ts). 일행(Plan.travelers)을 적은 플랜은 who를 쓴다
    */
   branch?: Branch;
+  /** 이 일정을 하는 사람들(Plan.travelers의 id). 없으면 모두. 앞뒤 일정과 이동은 사람마다 따로 센다(services/party.ts) */
+  who?: string[];
+  /** 일정 성격: 합류 · 분리 · 보통. 없으면 who에서 저절로 읽는다 */
+  turn?: 'join' | 'split' | 'none';
+  /** 합류할 때 다른 데서 오는 사람의 이동. 대표(나)가 오는 이동은 move */
+  partyMoves?: PartyMove[];
   /** 다른 곳(출처)에서 가져온 일정이면 그 표시(services/feedMerge.ts) */
   src?: ItemSrc;
   /**
@@ -169,7 +175,7 @@ export interface CancelledMoves {
   moveAfter?: Move;
   to?: string;
   /** 앞뒤 일정에 적혀 있던 이동 */
-  others?: { id: string; field: 'move' | 'moveAfter'; move: Move }[];
+  others?: { id: string; field: 'move' | 'moveAfter'; person?: string; move: Move }[];
 }
 
 export interface PlanAlternative {
@@ -505,6 +511,16 @@ export type Move = {
   others?: MoveOption[];
 };
 
+/** 대표(나)와 다른 데서 오는 사람들의 이동 */
+export type PartyMove = Move & { who: string[] };
+
+/** 일행 한 사람. me는 이 플랜을 보는 나(한 사람) */
+export interface Traveler {
+  id: string;
+  name: string;
+  me?: boolean;
+}
+
 /** 채택하지 않고 담아 둔 이동 하나 */
 export type MoveOption = Omit<Move, 'others'> & {
   id: string;
@@ -652,6 +668,8 @@ export interface Stay {
   rating?: string;
   /** 실제로 들르는 때들(예약 날짜와 따로). 없으면 체크인할 때 한 번, 빈 목록이면 예약만 하고 들르지 않음 */
   visits?: StayVisit[];
+  /** 묵는 사람들(Plan.travelers의 id). 없으면 모두 */
+  who?: string[];
   /** 다른 곳(출처)에서 가져온 숙박이면 그 표시 */
   src?: ItemSrc;
 }
@@ -709,6 +727,8 @@ export interface Plan {
   id: string;
   title: string;
   basics?: PlanBasics;
+  /** 일행. 두 사람부터 일정마다 「누구」를 고를 수 있다(services/party.ts) */
+  travelers?: Traveler[];
   entries: PlanEntry[];
   stays: Stay[];
   /** 실제 동선(myLore 위치 기록에서 가져옴). 계획(entries)과 따로 두고 계획은 바꾸지 않는다 */

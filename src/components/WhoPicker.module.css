@@ -1,0 +1,10 @@
+/* 일정마다 「누구」 · 합류/분리 고르기 */
+.box { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.label { font-size: 0.875rem; color: var(--muted); }
+.row button {
+  min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: transparent; color: var(--fg); font: inherit; font-size: 0.9rem; cursor: pointer;
+}
+.row button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700; }
+.row select { width: auto; min-height: 40px; }

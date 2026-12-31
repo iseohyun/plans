@@ -17,7 +17,8 @@ import { MapAppButton, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ra
 import { reachKey, useReach, type ReachTarget, type TravelBy } from '../services/reach';
 import { showToast } from '../services/toast';
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
-import { isStayId, neighborsOf, moveSlots, stayEntry, stayOfId, visitsOf, withStays, withStayStops } from '../services/stayOrder';
+import { isStayId, neighborsOf, moveSlots, savedMove, stayEntry, stayOfId, visitsOf, withStays, withStayStops } from '../services/stayOrder';
+import { TURN_LABEL, arrivals, namesOf, partyOf, pathOf, peopleOf, turnsOf, type Party } from '../services/party';
 import { BottomSheet } from './BottomSheet';
 import { PlaceSheet, type PlaceTarget } from './PlaceSheet';
 import { travelOf } from '../services/planBasics';
@@ -61,7 +62,7 @@ import { RegionMap, type RouteStop } from './RegionMap';
 import { useRoadLegs } from './roadLegs';
 import { touchFirst } from './mapLock';
 import { collectMoveFocusPoints, type CandidatePin, type FocusedMoveSpec, type GeoViewport } from './mapViewport';
-import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
+import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopLegs, stopsOf, type Focus, type Stop } from './planFocus';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
 
@@ -72,10 +73,11 @@ const onRegionMap = (e: PlanEntry) => e.scope === 'domestic' || isJapanRegion(e.
  * 행정경계 지도에 그릴 이동 경로: 국내 · 일본 약속(이어진 일정은 한 약속)을 차례대로.
  * 번호는 거리 지도와 같게 모든 약속 중의 차례, 글은 장소 이름(없으면 일정 이름)만. 날짜는 지도 위 줄에 보인다.
  */
-function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]>, roads?: Map<string, LatLng[]>): RouteStop[] {
-  const out: RouteStop[] = stopsOf(entries)
+function routeOf(entries: PlanEntry[], party: Party | null, focus: Focus, legs?: Map<string, LatLng[]>, roads?: Map<string, LatLng[]>): RouteStop[] {
+  const shown = stopsOf(entries, party)
     .map((s, i) => ({ s, n: i + 1 }))
-    .filter(({ s }) => hasPoint(s.root) && onRegionMap(s.root))
+    .filter(({ s }) => hasPoint(s.root) && onRegionMap(s.root));
+  const out: RouteStop[] = shown
     .map(({ s, n }) => {
       const e = s.root;
       const where = e.name.trim();
@@ -94,16 +96,18 @@ function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]
         on: stopInFocus(s, focus),
         move: firstMove,
         moveAfter: lastMoveAfter,
+        from: [],
       };
     });
   // 앞뒤 약속이 모두 실제와 맞으면 그 사이 선은 실제로 지나간 길로, 아니면 찾아 둔 큰길을 따라
-  out.forEach((r, i) => {
-    if (i === 0) return;
-    const key = `${out[i - 1].id}>${r.id}`;
-    r.via = legs?.get(key);
-    if (!r.via?.length) r.road = roads?.get(key);
-    if (!r.move && out[i - 1].moveAfter) r.move = out[i - 1].moveAfter;
-  });
+  for (const { from, to, move } of stopLegs(shown.map(({ s }) => s), party)) {
+    const r = out[to];
+    const key = `${out[from].id}>${r.id}`;
+    const via = legs?.get(key);
+    const way = { k: from, via, road: via?.length ? undefined : roads?.get(key), move };
+    if (!r.from.length) Object.assign(r, { via: way.via, road: way.road, move });
+    r.from.push(way);
+  }
   return out;
 }
 
@@ -111,14 +115,14 @@ function routeOf(entries: PlanEntry[], focus: Focus, legs?: Map<string, LatLng[]
  * 계획 보기의 경로: 이웃한 두 약속(위치 있는 것)이 모두 실제와 맞으면(같은 곳에 머묾 · 바뀐 일정으로 반영)
  * 그 사이를 실제로 지나간 길로 잇는다. 키는 「앞 약속 id>뒤 약속 id」, 값은 그 사이 점들(양 끝 약속 자리는 뺌)
  */
-function legsOf(entries: PlanEntry[], match: ActualMatch | null, actual: ActualTrack | undefined) {
+function legsOf(entries: PlanEntry[], party: Party | null, match: ActualMatch | null, actual: ActualTrack | undefined) {
   const out = new Map<string, LatLng[]>();
   if (!match || !actual) return out;
   const visits = (s: Stop) => s.members.map((m) => matchedVisit(match.byEntry.get(m.id))).filter((v): v is ActualVisit => !!v);
   const at = (v: ActualVisit, end: boolean) => (end ? `${v.endDate ?? v.date} ${v.end}` : `${v.date} ${v.start}`);
-  const placed = stopsOf(entries).filter((s) => hasPoint(s.root));
-  placed.slice(1).forEach((b, i) => {
-    const a = placed[i];
+  const placed = stopsOf(entries, party).filter((s) => hasPoint(s.root));
+  stopLegs(placed, party).forEach((l) => {
+    const [a, b] = [placed[l.from], placed[l.to]];
     const va = visits(a);
     const vb = visits(b);
     if (!va.length || !vb.length) return;
@@ -374,7 +378,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   const [focusBounds, setFocusBounds] = useState<{ pts: LatLng[]; seq: number } | null>(null);
   /** 위치 선택 시 해당 좌표에 펄스 강조 애니메이션을 띄우기 위한 시퀀스 */
   const [highlightPin, setHighlightPin] = useState<{ lat: number; lng: number; seq: number } | null>(null);
-  const [focusedMoveRef, setFocusedMoveRef] = useState<{ entryId: string; after: boolean; from: string; to: string; draftMove?: PlanEntry['move'] | null } | null>(null);
+  const [focusedMoveRef, setFocusedMoveRef] = useState<{ entryId: string; after: boolean; from: string; to: string; person?: string; draftMove?: PlanEntry['move'] | null } | null>(null);
   const mapSlotRef = useRef<HTMLDivElement | null>(null);
   /** 지도의 ◀ ▶ 또는 재생 버튼으로 고른 약속(위치 있는 약속들 중의 차례) */
   const [step, setStep] = useState<number | null>(null);
@@ -448,7 +452,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   /** 상세 정보(JSON) · 통합 편집 서랍 대상 (altIndex가 있으면 Plan B/C/D 후보 상세) */
   const [detailTarget, setDetailTarget] = useState<{ entryId: string; altIndex?: number; fromScenario?: boolean; initialEdit?: boolean; draft?: Draft } | null>(null);
   /** 상세 서랍 헤더 ↑/↓ 교통편 또는 다시 고르기 버튼으로 열리는 교통편 선택 서랍 */
-  const [trPop, setTrPop] = useState<{ entryId: string; dir: 'from' | 'to'; add?: boolean } | null>(null);
+  const [trPop, setTrPop] = useState<{ entryId: string; dir: 'from' | 'to'; add?: boolean; person?: string } | null>(null);
   /** 시나리오 검토(Plan B/C/D) 서랍 대상 일정 id */
   const [scenarioEntryId, setScenarioEntryIdOnly] = useState<string | null>(null);
   /** 대안 검토 서랍을 열며 바로 편집할 후보 */
@@ -487,6 +491,10 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   /** 후보의 막대로 보일 평점: 전체 평균 또는 플랫폼 이름 */
   const [ratingSite, setRatingSite] = useState(AVERAGE);
 
+  /** 갈라져 다니는 일행. 갈라진 적이 없으면 null */
+  const people = useMemo(() => peopleOf(plan), [plan.travelers, plan.basics]); // eslint-disable-line react-hooks/exhaustive-deps
+  const party = useMemo(() => partyOf(plan.entries, people, plan.stays), [plan.entries, plan.stays, people]);
+
   /** 숙소(Stay) 주소 지오코딩 캐시 (좌표가 없는 기존 숙소도 지도 거점에 포함하기 위해 1회 조회) */
   const [stayCoords, setStayCoords] = useState<Map<string, LatLng>>(() => new Map());
   /** 숙소를 오간 이동에 적힌 숙소 위치 */
@@ -499,12 +507,12 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     for (const e of plan.entries) {
       const [board, alight] = [e.move?.info?.board, e.moveAfter?.info?.alight];
       if (!board && !alight) continue;
-      const { prev, next } = neighborsOf(plan.entries, plan.stays, new Map(), e.id);
+      const { prev, next } = neighborsOf(plan.entries, plan.stays, new Map(), e.id, party);
       put(next, alight);
       put(prev, board);
     }
     return out;
-  }, [plan.stays, plan.entries]);
+  }, [plan.stays, plan.entries, party]);
   useEffect(() => {
     const missing = plan.stays.filter((st) => {
       if (typeof st.lat === 'number' && typeof st.lng === 'number') return false;
@@ -547,7 +555,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   const mapEntries = useMemo(() => {
     const base = mapEntriesOf(plan.entries);
     if (!scenarioPreview) {
-      return withStayStops(base, plan.stays, stayPoints, plan.entries);
+      return withStayStops(base, plan.stays, stayPoints, plan.entries, party);
     }
     const idx = plan.entries.findIndex((x) => x.id === scenarioPreview.entryId);
     if (idx < 0) return base;
@@ -568,22 +576,11 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
           country: alt.country ?? target.country,
         }
       : target;
-    let prev: PlanEntry | undefined;
-    for (let i = idx - 1; i >= 0; i--) {
-      if (hasPoint(plan.entries[i]) && !plan.entries[i].cancelled) {
-        prev = plan.entries[i];
-        break;
-      }
-    }
-    let next: PlanEntry | undefined;
-    for (let i = idx + 1; i < plan.entries.length; i++) {
-      if (hasPoint(plan.entries[i]) && !plan.entries[i].cancelled) {
-        next = plan.entries[i];
-        break;
-      }
-    }
+    const near = (list: PlanEntry[]) => pathOf(list, party, party?.lead(target)).find((x) => hasPoint(x) && !x.cancelled);
+    const prev = near(plan.entries.slice(0, idx).reverse());
+    const next = near(plan.entries.slice(idx + 1));
     return [prev, candidate, next].filter((x): x is PlanEntry => !!x && hasPoint(x));
-  }, [plan.entries, plan.stays, stayPoints, scenarioPreview]);
+  }, [plan.entries, plan.stays, stayPoints, scenarioPreview, party]);
 
   /** 검토 중인 일정의 모든 후보(Plan A ~): 두 지도가 기호와 이름표로 그린다 */
   const candidates = useMemo<CandidatePin[] | undefined>(() => {
@@ -707,9 +704,9 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     showToast(`「${chosen.name}」을(를) 대표 일정(Plan A)으로 확정했습니다`);
   };
   /** 약속 사이 구간 중 실제로 지나간 길로 맞춘 것. 계획 보기는 선으로 그리고, 실제 보기는 재생 점만 이 길로 간다 */
-  const legs = useMemo(() => legsOf(mapEntries, actualMatch, plan.actual), [mapEntries, actualMatch, plan.actual]);
+  const legs = useMemo(() => legsOf(mapEntries, party, actualMatch, plan.actual), [mapEntries, party, actualMatch, plan.actual]);
   /** 약속 사이 큰길 경로(실제로 지나간 길이 없는 구간). 계획 보기는 선으로 그리고, 실제 보기는 재생 점만 이 길로 간다 */
-  const roads = useRoadLegs(mapEntries);
+  const roads = useRoadLegs(mapEntries, party);
   /** 해외 여행 플랜인지('jp' 일본 · 'world' 그 밖): 위치 찾기 안내 · 지도 앱(구글)에 쓴다 */
   const abroad = useMemo(() => abroadOf(plan.entries), [plan.entries]);
   /** 실제 보기 지도의 머문 곳 고리: 계획에 없던 곳과 바뀐 일정으로 반영한 곳 */
@@ -752,7 +749,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   /** 읽기 모드에서 펼친 숙박 예약 */
   const [stayViewId, setStayViewId] = useState<string | null>(null);
   const stayView = stayViewId ? plan.stays.find((x) => x.id === stayViewId) ?? null : null;
-  const playStops = stopsOf(mapEntries).filter((s) => hasPoint(s.root));
+  const playStops = stopsOf(mapEntries, party).filter((s) => hasPoint(s.root));
   const playStop = step != null ? playStops[Math.min(step, playStops.length - 1)] : undefined;
   // ◀ ▶ 로 고른 동안에는 그 약속만 강조한다(마우스를 올려도 바뀌지 않게).
   const focus: Focus = playStop ? { kind: 'entry', id: playStop.root.id } : (hover ?? selected);
@@ -883,13 +880,13 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
 
   /** 길게 누른 일정(숙소 줄 포함): 고칠지, 다음에 넣을지 묻는다 */
   const [held, setHeld] = useState<PlanEntry | null>(null);
-  const openNew = (date: string, time: string) => {
+  const openNew = (date: string, time: string, who?: string[]) => {
     setStayForm(null);
     setTrForm(null);
     setFormReveal((n) => n + 1);
     pinsRef.current = [];
     setEditingId(null);
-    setDraft({ ...emptyDraft(date), time });
+    setDraft({ ...emptyDraft(date), time, who });
     setError(null);
     setFormOpen(true);
     revealStreetMap();
@@ -897,10 +894,10 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   /** 새로 넣기. after를 주면 그 일정 바로 다음 시각으로 */
   const addNew = (kind: AddKind, after?: PlanEntry) => {
     const [at, pins] = after ? afterRow(after) : [{ date: '', time: '' }, []];
-    if (kind === 'entry') openNew(at.date, at.time);
-    else if (kind === 'transport') openTransport(null, { ...emptyTransport(at.date), time: at.time });
+    if (kind === 'entry') openNew(at.date, at.time, after?.who);
+    else if (kind === 'transport') openTransport(null, { ...emptyTransport(at.date), time: at.time, who: after?.who });
     else {
-      const st = emptyStay(at.date, after ? nextDay(at.date) : '');
+      const st = { ...emptyStay(at.date, after ? nextDay(at.date) : ''), who: after?.who };
       // 차례를 정해 넣는 것이므로 체크인 시각과 따로 들르는 때를 적어 둔다
       openStay(null, at.time ? { ...st, visits: [{ date: at.date, time: at.time }] } : st);
     }
@@ -909,7 +906,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   /** 이 줄 다음의 날짜 · 시각. 시각을 정하지 않은 숙소 다음이면 그 숙소들의 시각도 함께(저장할 때 적는다) */
   const afterRow = (after: PlanEntry): [{ date: string; time: string }, { id: string; time: string }[]] => {
     if (!isStayId(after.id) || after.time) return [timeAfter(after, near(after.id).next), []];
-    const day = withStays(plan.entries, plan.stays, stayPoints).filter((x) => x.date === after.date);
+    const day = withStays(plan.entries, plan.stays, stayPoints, plan.entries, party).filter((x) => x.date === after.date);
     const pins = pinStays(day.slice(0, day.findIndex((x) => x.id === after.id) + 1));
     return [timeAfter({ ...after, time: pins[pins.length - 1]?.time }), pins];
   };
@@ -981,7 +978,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   const saveEntryFromSheet = async (entryId: string, nextDraft: Draft, nextDetails?: EntryDetails) => {
     const input = entryInputFrom(nextDraft, await resolveRegion(nextDraft));
     const inSplit = inSplitAt(plan.entries, nextDraft.date, nextDraft.time, entryId);
-    if (!inSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
+    if (party?.travelers || !inSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
     input.details = nextDetails && Object.keys(nextDetails).length ? nextDetails : undefined;
     await saveEntry(uid, plan.id, input, entryId);
     showToast('일정을 저장했습니다');
@@ -999,7 +996,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
       const det = detailsFromDraft(cur);
       if (det) input.details = det;
       // 나뉜 구간 밖으로 옮겼거나 분리 · 합체 표시 일정이면 갈래는 지운다
-      if (!draftSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
+      if (party?.travelers || !draftSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
       if (!editingId) await settlePins();
       await saveEntry(uid, plan.id, input, editingId ?? undefined);
       closeForm();
@@ -1093,7 +1090,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
 
   /** 저장한 숙박을 상자로. 들르는 때는 지금 보이는 대로 */
   const openSavedStay = (st: Stay) => {
-    const visits = visitsOf(plan.entries, plan.stays)[plan.stays.indexOf(st)];
+    const visits = visitsOf(plan.entries, plan.stays, party)[plan.stays.indexOf(st)];
     openStay(st.id, { ...stayDraftFrom(st), ...(st.visits || (visits?.length ?? 0) > 1 ? { visits } : {}) });
   };
 
@@ -1141,41 +1138,54 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
    * 이동 메모를 쓸 자리: ↑ 위 메모는 이 일정의 move(앞에서 여기까지),
    * ↓ 아래 메모는 다음이 같은 날 일정이면 그 일정의 move, 아니면(숙소 · 다음 날) 이 일정의 moveAfter.
    */
-  const [moveEdit, setMoveEdit] = useState<{ id: string; field: 'move' | 'moveAfter'; from: string; to: string } | null>(null);
+  const [moveEdit, setMoveEdit] = useState<{ id: string; field: 'move' | 'moveAfter'; from: string; to: string; person?: string } | null>(null);
   const [moveDetail, setMoveDetail] = useState<{ entry: PlanEntry; after: boolean; from: string; to: string } | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
   /** 이동의 앞뒤 자리(일정 · 숙소). 저장 자리와 지도 · 서랍이 모두 이것으로 정한다 */
-  const near = (id: string) => neighborsOf(plan.entries, plan.stays, stayPoints, id);
-  const moveEnds = (e: PlanEntry, after: boolean) => {
-    const { prev, next } = near(e.id);
+  const near = (id: string, person?: string) => neighborsOf(plan.entries, plan.stays, stayPoints, id, party, person);
+  const moveEnds = (e: PlanEntry, after: boolean, person?: string) => {
+    const { prev, next } = near(e.id, person);
     return after ? { fromE: e as PlanEntry | undefined, toE: next } : { fromE: prev, toE: e as PlanEntry | undefined };
   };
   const moveLabel = (x: PlanEntry | undefined) =>
     !x ? '' : isStayId(x.id) ? x.name : x.transport ? x.transport.to || x.name : x.place?.trim() ? `${x.name}(${x.place.trim()})` : x.name;
   /** 지도에서 이 이동이 지나는 길(실제 길 → 큰길). 앞뒤 거점이 같은 곳일 때만 */
-  const viaOf = (e: PlanEntry, after: boolean) => {
-    const other = after ? near(e.id).next : near(e.id).prev;
-    const i = mapEntries.findIndex((x) => x.id === e.id);
-    const stop = i < 0 ? undefined : mapEntries[after ? i + 1 : i - 1];
+  const viaOf = (e: PlanEntry, after: boolean, person?: string) => {
+    const other = after ? near(e.id, person).next : near(e.id, person).prev;
+    const mine = pathOf(mapEntries, party, person ?? party?.lead(e));
+    const i = mine.findIndex((x) => x.id === e.id);
+    const stop = i < 0 ? undefined : mine[after ? i + 1 : i - 1];
     if (!other || !stop) return undefined;
     const same = stop.id === other.id || (isStayId(other.id) && isStayId(stop.id) && stayOfId(plan.stays, stop.id) === stayOfId(plan.stays, other.id));
     if (!same) return undefined;
     const key = after ? `${e.id}>${stop.id}` : `${stop.id}>${e.id}`;
     return legs.get(key) ?? roads.get(key);
   };
+  /** 숙소까지 한 줄로 놓은 것(누가 어디서 오는지, 합류 · 분리) */
+  const rowsNow = () => withStays(plan.entries, plan.stays, stayPoints, plan.entries, party).filter((x) => !x.cancelled);
+  /** 이 일정으로 오는 사람들을 앞 자리(일정 · 숙소)마다 */
+  const cameTo = (id: string) => {
+    const rows = rowsNow();
+    return arrivals(rows, party)[rows.findIndex((x) => x.id === id)] ?? [];
+  };
+  /** 이 사람과 같은 데서 함께 오는 사람들. 그 이동을 함께 적는다 */
+  const peopleWith = (id: string, person: string | undefined) => {
+    if (!person) return undefined;
+    return cameTo(id).find((a) => a.people.includes(person))?.people ?? [person];
+  };
   const openMove = (e: PlanEntry, where: 'above' | 'below') => {
     const { prev, next } = near(e.id);
-    const { targetId, field } = moveSlot(e, where === 'above' ? 'to' : 'from');
+    const { targetId, field, person } = moveSlot(e, where === 'above' ? 'to' : 'from');
     setMoveError(null);
-    setMoveEdit({ id: targetId, field, from: moveLabel(where === 'above' ? prev : e), to: moveLabel(where === 'above' ? e : next) });
+    setMoveEdit({ id: targetId, field, person, from: moveLabel(where === 'above' ? prev : e), to: moveLabel(where === 'above' ? e : next) });
   };
   const saveMove = async (m: PlanEntry['move']) => {
     if (!moveEdit) return;
     setMoveBusy(true);
     setMoveError(null);
     try {
-      await changeMove(uid, plan.id, moveEdit.id, moveEdit.field, (cur) => (m ? (cur ? updateSaved(cur, ADOPTED, m) : m) : cur && removeSaved(cur, ADOPTED)));
+      await changeMove(uid, plan.id, moveEdit.id, moveEdit.field, (cur) => (m ? (cur ? updateSaved(cur, ADOPTED, m) : m) : cur && removeSaved(cur, ADOPTED)), peopleWith(moveEdit.id, moveEdit.person));
       setMoveEdit(null);
     } catch (err) {
       console.error('[plans] 이동 메모 저장 실패', err);
@@ -1221,53 +1231,54 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     selectMoveOnMap(e, after);
   };
   /** 타임라인 교통편 선택 서랍에서 이동 편집 중 지도에 즉시 집중 · 확대 프리뷰를 반영한다 */
-  const previewQuickMove = (e: PlanEntry, dir: 'from' | 'to', draftMove: PlanEntry['move'] | null) => {
+  const previewQuickMove = (e: PlanEntry, dir: 'from' | 'to', draftMove: PlanEntry['move'] | null, who?: string) => {
     if (!draftMove) {
       setFocusedMoveRef((prev) => (prev?.draftMove ? null : prev));
       return;
     }
-    const { targetId, field } = moveSlot(e, dir);
+    const { targetId, field, person } = moveSlot(e, dir, who);
     const targetE = plan.entries.find((x) => x.id === targetId);
     if (!targetE) return;
     const after = field === 'moveAfter';
-    const { fromE, toE } = moveEnds(targetE, after);
+    const { fromE, toE } = moveEnds(targetE, after, person);
     const { fromPt, toPt } = resolveMovePoints(draftMove, fromE, toE);
     if (!fromPt || !toPt) return;
     const whole = !!draftMove.info?.railLegs?.length;
     setFocusedMoveRef({
       entryId: targetE.id,
       after,
+      person,
       from: (!whole && draftMove.info?.board?.name) || fromE?.place?.trim() || fromE?.name || '출발',
       to: (!whole && draftMove.info?.alight?.name) || toE?.place?.trim() || toE?.name || '도착',
       draftMove,
     });
-    const pts = collectMoveFocusPoints(fromPt, toPt, draftMove, viaOf(targetE, after));
+    const pts = collectMoveFocusPoints(fromPt, toPt, draftMove, viaOf(targetE, after, person));
     if (pts.length) setFocusBounds({ pts, seq: Date.now() });
   };
   /** 고른 방향의 이동을 저장하는 자리: 같은 날 다음 일정의 move, 아니면 이 일정의 moveAfter */
-  const moveSlot = (e: PlanEntry, dir: 'from' | 'to'): { targetId: string; field: 'move' | 'moveAfter' } => {
-    const { next, nextIsEntry } = near(e.id);
-    if (dir === 'to') return { targetId: e.id, field: 'move' };
-    return next && nextIsEntry ? { targetId: next.id, field: 'move' } : { targetId: e.id, field: 'moveAfter' };
+  const moveSlot = (e: PlanEntry, dir: 'from' | 'to', who?: string): { targetId: string; field: 'move' | 'moveAfter'; person?: string } => {
+    if (dir === 'to') return { targetId: e.id, field: 'move', person: who };
+    const { next, nextIsEntry, nextPerson } = near(e.id);
+    return next && nextIsEntry ? { targetId: next.id, field: 'move', person: nextPerson } : { targetId: e.id, field: 'moveAfter' };
   };
-  const savedMoveAt = (e: PlanEntry, dir: 'from' | 'to') => {
-    const { targetId, field } = moveSlot(e, dir);
-    const m = plan.entries.find((x) => x.id === targetId)?.[field];
-    return m && (m.min != null || m.by) ? m : undefined;
+  const savedMoveAt = (e: PlanEntry, dir: 'from' | 'to', who?: string) => {
+    const { targetId, field, person } = moveSlot(e, dir, who);
+    return savedMove(plan.entries.find((x) => x.id === targetId), field, person);
   };
   /** 교통편 선택 서랍에서 고른 이동(채택)과 담은 후보를 저장한다 */
-  const saveQuickMove = async (e: PlanEntry, dir: 'from' | 'to', pick: { adopt?: Move; add: Move[] }) => {
+  const saveQuickMove = async (e: PlanEntry, dir: 'from' | 'to', pick: { adopt?: Move; add: Move[] }, who?: string) => {
     const list = plan.entries;
     if (!list.some((x) => x.id === e.id)) return;
-    const { targetId, field } = moveSlot(e, dir);
+    const { targetId, field, person } = moveSlot(e, dir, who);
     try {
-      await changeMove(uid, plan.id, targetId, field, (cur) => (pick.adopt ? adoptNew(cur, pick.adopt, pick.add) : cur && addMoves(cur, pick.add)));
+      await changeMove(uid, plan.id, targetId, field, (cur) => (pick.adopt ? adoptNew(cur, pick.adopt, pick.add) : cur && addMoves(cur, pick.add)), peopleWith(targetId, person));
       const tEntry = list.find((x) => x.id === targetId) ?? e;
-      const { fromE, toE } = moveEnds(tEntry, field === 'moveAfter');
+      const { fromE, toE } = moveEnds(tEntry, field === 'moveAfter', person);
       if (fromE && toE) {
         setFocusedMoveRef({
           entryId: tEntry.id,
           after: field === 'moveAfter',
+          person,
           from: fromE.place?.trim() || fromE.name,
           to: toE.place?.trim() || toE.name,
         });
@@ -1357,14 +1368,17 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     const nonStayDay = rawDay.filter((x) => !x.id.startsWith('stay:'));
     const dayEntries = withStay || !nonStayDay.length ? rawDay : nonStayDay;
     const pts: LatLng[] = [];
+    const came = arrivals(dayEntries, party);
     dayEntries.forEach((cur, i) => {
       pts.push({ lat: cur.lat, lng: cur.lng });
-      if (!i) return;
-      const prev = dayEntries[i - 1];
-      const via = cur.move?.info?.roadPts ?? legs.get(`${prev.id}>${cur.id}`) ?? roads.get(`${prev.id}>${cur.id}`);
-      if (!via?.length) return;
-      const step = Math.max(1, Math.floor(via.length / 10));
-      for (let k = 0; k < via.length; k += step) pts.push({ lat: via[k].lat, lng: via[k].lng });
+      for (const a of came[i]) {
+        if (a.from < 0) continue;
+        const key = `${dayEntries[a.from].id}>${cur.id}`;
+        const via = (a.lead ? cur.move?.info?.roadPts : undefined) ?? legs.get(key) ?? roads.get(key);
+        if (!via?.length) continue;
+        const step = Math.max(1, Math.floor(via.length / 10));
+        for (let k = 0; k < via.length; k += step) pts.push({ lat: via[k].lat, lng: via[k].lng });
+      }
     });
     return pts;
   };
@@ -1414,8 +1428,8 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     if (!focusedMoveRef) return null;
     const curE = plan.entries.find((x) => x.id === focusedMoveRef.entryId);
     if (!curE) return null;
-    const mv = focusedMoveRef.draftMove ?? (focusedMoveRef.after ? curE.moveAfter : curE.move);
-    const { fromE, toE } = moveEnds(curE, focusedMoveRef.after);
+    const mv = focusedMoveRef.draftMove ?? savedMove(curE, focusedMoveRef.after ? 'moveAfter' : 'move', focusedMoveRef.person);
+    const { fromE, toE } = moveEnds(curE, focusedMoveRef.after, focusedMoveRef.person);
     if (!mv) return null;
     const { fromPt, toPt } = resolveMovePoints(mv, fromE, toE);
     if (!fromPt || !toPt) return null;
@@ -1423,7 +1437,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
       from: { id: fromE?.id ?? `${curE.id}-from`, name: focusedMoveRef.from, lat: fromPt.lat, lng: fromPt.lng },
       to: { id: toE?.id ?? `${curE.id}-to`, name: focusedMoveRef.to, lat: toPt.lat, lng: toPt.lng },
       move: mv,
-      viaPath: viaOf(curE, focusedMoveRef.after),
+      viaPath: viaOf(curE, focusedMoveRef.after, focusedMoveRef.person),
       cc: abroad === 'jp' ? 'jp' : 'kr',
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1599,7 +1613,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     for (const e of plan.entries) if (!e.cancelled && e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
     const marked = mapEntries.filter((e) => inFocus(e, focus) && e.regionCode).map((e) => e.regionCode!);
     const overseas = plan.entries.filter((e) => !e.cancelled && e.scope === 'overseas' && !onRegionMap(e)).length;
-    const route = routeOf(mapEntries, focus, legs, roads);
+    const route = routeOf(mapEntries, party, focus, legs, roads);
     const jpPrefs = [...new Set(route.flatMap((r) => (isJapanRegion(r.regionCode) ? [r.regionCode!] : [])))].sort();
     const homeStops = route.some((r) => !isJapanRegion(r.regionCode));
     const selectedDate = selected?.kind === 'date' ? selected.date : null;
@@ -1612,7 +1626,9 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     const openFocusedMoveDetail = () => {
       if (!focusedMoveRef) return;
       const curE = plan.entries.find((x) => x.id === focusedMoveRef.entryId);
-      if (curE) openMoveDetail(curE, focusedMoveRef.after);
+      if (!curE) return;
+      if (focusedMoveRef.person) setTrPop({ entryId: curE.id, dir: 'to', person: focusedMoveRef.person });
+      else openMoveDetail(curE, focusedMoveRef.after);
     };
     return (
       <div
@@ -1688,6 +1704,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
           {mapMode === 'street' ? (
             <PlanMap
               entries={mapEntries}
+              party={party}
               pick={formOpen ? draft.point : null}
               focusKey={focusKey}
               onPick={formOpen ? onPick : undefined}
@@ -1795,6 +1812,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         sourced={!!editingEntry?.src}
         abroad={abroad}
         split={draftSplit}
+        travelers={people}
       />
     </div>
   ) : null;
@@ -1809,6 +1827,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         error={trError}
         onSubmit={submitTransport}
         onClose={() => setTrForm(null)}
+        travelers={people}
         onRemove={editingTransport ? () => remove(editingTransport) : undefined}
         entries={plan.entries}
       />
@@ -1874,6 +1893,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
       >
         <PlanTimeline
           entries={timelineEntries}
+          party={party}
           focus={focus}
           selected={selected}
           editingId={detailTarget?.initialEdit ? detailTarget.entryId : trForm?.id ?? null}
@@ -1885,13 +1905,13 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
           editingStayId={stayForm?.id ?? stayView?.id ?? null}
           onOpenStay={(st) => setStayViewId(st.id)}
           onOpenPlace={openPlace}
-          onAddMove={readOnly ? undefined : ({ entryId, dir }) => setTrPop({ entryId, dir })}
+          onAddMove={readOnly ? undefined : ({ entryId, dir, person }) => setTrPop({ entryId, dir, person })}
           onHold={readOnly ? undefined : setHeld}
           onDropAt={readOnly || actualView ? undefined : dropAt}
           onAddFirst={readOnly ? undefined : (kind) => addNew(kind)}
           onOpenTransport={(e) => setTrViewId(e.id)}
           onSelectMove={selectMoveOnMap}
-          focusedMoveKey={focusedMoveRef ? `${focusedMoveRef.entryId}:${focusedMoveRef.after ? 'after' : 'before'}` : null}
+          focusedMoveKey={focusedMoveRef && !focusedMoveRef.person ? `${focusedMoveRef.entryId}:${focusedMoveRef.after ? 'after' : 'before'}` : null}
           onOpenMoveDetail={openMoveDetail}
           onAddMoveOption={readOnly ? undefined : (e, after) => setTrPop({ entryId: e.id, dir: after ? 'from' : 'to', add: true })}
           actual={actualView ? actualMatch : null}
@@ -1932,6 +1952,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
                 return st && { name: st.name, onOpen: () => openSavedStay(st),
                   onVisit: stayForm.from ? () => void revisit(st, { date: stayForm.draft.checkIn, time: stayForm.from?.draft.time ?? '' }, [], stayForm.from?.entryId ?? undefined) : undefined };
               })()}
+              travelers={people}
             />
           </BottomSheet>
         )}
@@ -1999,8 +2020,8 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
             onReorder={(from, to) => reorderAlternatives(se.id, from, to)}
             onOpenApp={(altIdx) => openAppFor(se, altIdx, se.id)}
             entry={se}
-            prevEntry={plan.entries[idx - 1]}
-            nextEntry={plan.entries[idx + 1]}
+            prevEntry={pathOf(plan.entries.slice(0, idx), party, party?.lead(se)).slice(-1)[0]}
+            nextEntry={pathOf(plan.entries.slice(idx + 1), party, party?.lead(se))[0]}
             here={here}
             reach={reach}
             travelBy={travelBy}
@@ -2025,8 +2046,25 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         );
       })()}
       {detailTarget && (() => {
-        const de = plan.entries.find((x) => x.id === detailTarget.entryId);
-        if (!de) return null;
+        const at = plan.entries.findIndex((x) => x.id === detailTarget.entryId);
+        if (at < 0) return null;
+        const apart = party?.travelers && party.who(plan.entries[at]).length < party.ids.length ? party.who(plan.entries[at]) : undefined;
+        // 옛 갈래로 적힌 일정도 「누구」로 고치게
+        const de = apart ? { ...plan.entries[at], who: apart } : plan.entries[at];
+        const rows = rowsNow();
+        const turns = (turnsOf(rows, party)[rows.findIndex((x) => x.id === plan.entries[at].id)] ?? []).map((t) => TURN_LABEL[t]);
+        /** 나와 다른 데서 오는 사람들 */
+        const others = party?.travelers ? cameTo(de.id).filter((a) => !a.lead && a.from >= 0).map(({ people }) => {
+          const [person] = people;
+          const mv = savedMove(de, 'move', person);
+          return {
+            key: person,
+            label: `${namesOf(party, people)} · ${moveLabel(near(de.id, person).prev)}에서`,
+            value: mv ? [mv.by, mv.min != null ? `${mv.min}분` : ''].filter(Boolean).join(' · ') : readOnly ? '교통편 없음' : '교통편 넣기',
+            onOpen: readOnly ? undefined : () => { setDetailTarget(null); setSelected({ kind: 'entry', id: de.id }); setTrPop({ entryId: de.id, dir: 'to', person }); },
+            onRemove: readOnly || !mv ? undefined : () => void changeMove(uid, plan.id, de.id, 'move', (cur) => cur && removeSaved(cur, ADOPTED), people).catch((err) => setError(`교통편을 삭제하지 못했습니다: ${describeError(err)}`)),
+          };
+        }) : [];
         const altIdx = detailTarget.altIndex;
         const alt = altIdx !== undefined ? de.alternatives?.[altIdx] : undefined;
         const badgeLabel =
@@ -2036,7 +2074,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
               ? 'Plan A'
               : undefined;
         // 옆이 교통편 일정이면 그것이 이동이다
-        const slots = moveSlots(plan.entries, plan.stays, de.id);
+        const slots = moveSlots(plan.entries, plan.stays, de.id, party);
         const hasUpperTransit = !slots.up || !!slots.up.move;
         const hasLowerTransit = !slots.down || !!slots.down.move;
         return (
@@ -2044,11 +2082,14 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
             entry={de}
             altIndex={altIdx}
             badgeLabel={badgeLabel}
-            checks={de.cancelled ? undefined : checkEntry(alt ? altTarget(de, alt) : de, { prev: prevOf(plan.entries, plan.stays ?? [], de), car: travelBy === 'car', wait: plan.basics?.survey?.wait })}
+            checks={de.cancelled ? undefined : checkEntry(alt ? altTarget(de, alt) : de, { prev: prevOf(plan.entries, plan.stays ?? [], de, party), car: travelBy === 'car', wait: plan.basics?.survey?.wait })}
             reach={typeof alt?.lat === 'number' && typeof alt.lng === 'number' ? reach.get(reachKey({ lat: alt.lat, lng: alt.lng })) : undefined}
             overseas={de.scope ? de.scope === 'overseas' : !!abroad}
             abroad={abroad}
             split={inSplitAt(plan.entries, de.date, de.time ?? '', de.id)}
+            travelers={people}
+            whoText={party?.travelers ? [apart ? namesOf(party, apart) : '모두', ...turns].join(' · ') : undefined}
+            others={others}
             readOnly={readOnly}
             initialEdit={detailTarget.initialEdit}
             initialDraft={detailTarget.draft}
@@ -2101,19 +2142,21 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         const toEp = (x: PlanEntry | undefined): RouteEndpoint | null =>
           x ? { name: x.place?.trim() || x.name.trim(), address: x.address, lat: x.lat, lng: x.lng, time: x.time, end: x.end ?? x.transport?.arriveTime, date: x.date } : null;
         // 그날의 최초 이동은 어젯밤 숙소에서 시작하고, 사이에 숙소가 있으면 그 숙소가 출발 · 도착이 된다
-        const { prev, next } = near(target.id);
+        const { person } = trPop;
+        const { prev, next } = near(target.id, person);
         const travel = travelOf(plan.basics?.text);
         return (
           <TransportPopover
             entry={target}
+            who={person ? namesOf(party, peopleWith(target.id, person)!) : undefined}
             prevEndpoint={toEp(prev)}
-            nextEndpoint={toEp(next)}
+            nextEndpoint={person ? null : toEp(next)}
             preferredMode={travel === 'transit' ? 'bus' : travel}
             initialDir={trPop.dir}
             addOnly={trPop.add}
-            savedMove={(dir) => savedMoveAt(target, dir)}
-            onSave={(dir, pick) => saveQuickMove(target, dir, pick)}
-            onPreviewMove={(dir, move) => previewQuickMove(target, dir, move)}
+            savedMove={(dir) => savedMoveAt(target, dir, person)}
+            onSave={(dir, pick) => saveQuickMove(target, dir, pick, person)}
+            onPreviewMove={(dir, move) => previewQuickMove(target, dir, move, person)}
             onClose={() => {
               previewQuickMove(target, 'to', null);
               setTrPop(null);
@@ -2195,7 +2238,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         <MoveSheet
           from={moveEdit.from}
           to={moveEdit.to}
-          move={plan.entries.find((x) => x.id === moveEdit.id)?.[moveEdit.field]}
+          move={savedMove(plan.entries.find((x) => x.id === moveEdit.id), moveEdit.field, moveEdit.person)}
           busy={moveBusy}
           error={moveError}
           onSave={saveMove}
