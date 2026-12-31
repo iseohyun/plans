@@ -9,8 +9,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-/** 자료(역 이름)나 아직 옮기지 않은 화면(국내 교통편 찾기 · 문진표) */
-const SKIP = /i18n|constants[\\/](stations|stationCoords|holidays|regions)|transitRecommend|cityTransit|TransitDetailBlock|subwayNames|subwayLines|firestoreMigrate|japanFare|transitous|sampleTrip/;
+/** 자료(역 이름)나 아직 옮기지 않은 화면(국내 교통편 찾기 · 문진표), 두 언어를 스스로 적는 글(aiHandoff) */
+const SKIP = /i18n|constants[\\/](stations|stationCoords|holidays|regions)|transitRecommend|cityTransit|TransitDetailBlock|subwayNames|subwayLines|firestoreMigrate|japanFare|transitous|sampleTrip|aiHandoff/;
 const KO = /[가-힣]/;
 
 export function uiStrings() {

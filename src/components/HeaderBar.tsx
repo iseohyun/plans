@@ -5,6 +5,11 @@ import styles from './HeaderBar.module.css';
 import type { Theme } from '../services/settings';
 import { onToast, showToast, TOAST_MS } from '../services/toast';
 import { useAxis } from '../services/axis';
+import { localGetDoc } from '../services/byosStorage';
+import { cachedGuides } from '../services/guides';
+import { buildHandoff, type Handoff } from '../services/aiHandoff';
+import { currentLang } from '../i18n';
+import type { Plan } from '../types/plan';
 import type { TravelBy } from '../services/reach';
 import { TravelSeg } from './TravelSeg';
 import { useLayer } from '../services/layers';
@@ -33,6 +38,8 @@ interface Props {
   travelToggle?: { by: TravelBy; onChange: (by: TravelBy) => void };
   /** 플랜 지도의 지하철 노선 켜고 끄기 */
   subwayToggle?: { on: boolean; onToggle: () => void };
+  /** 주면(내 플랜 화면) 「…」 메뉴에 「AI에게 건네기」: 가이드와 플랜 파일 주소를 복사한다 */
+  handoffPlan?: Plan;
   /** 편집 모드 켜고 끄기. 주면(플랜 화면) 연필 아이콘이 보인다 */
   onEdit?: () => void;
   editActive?: boolean;
@@ -91,12 +98,44 @@ interface HeaderToggle {
   onToggle: () => void;
 }
 
-/** 모바일 헤더의 「…」: 켜고 끄는 단추를 모은 메뉴. 켜진 것은 채운 모양. 눌러도 열어 두어 바뀐 상태가 바로 보인다 */
-function ToggleMenu({ toggles, travel }: { toggles: HeaderToggle[]; travel: Props['travelToggle'] }) {
+const HANDOFF_DONE: Record<Handoff['file'], string> = {
+  drive: '복사했습니다. AI 대화에 붙여 넣으세요',
+  pending: '복사했습니다. 아직 Drive에 올리지 못한 변경이 있습니다',
+  none: '복사했습니다. Drive에 없는 플랜이라 .plan.json 파일도 함께 주세요',
+};
+
+/**
+ * 헤더의 「…」. 모바일에서는 켜고 끄는 단추도 여기에 모은다. 켜진 것은 채운 모양이고, 눌러도 열어 두어 바뀐 상태가 바로 보인다.
+ * 「AI에게 건네기」는 복사하고 닫는다
+ */
+function MoreMenu({ toggles, travel, plan }: { toggles: HeaderToggle[]; travel: Props['travelToggle']; plan?: Plan }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const close = useCallback(() => setOpen(false), []);
   useLayer(open, close);
+  // 누른 그 순간에 복사해야 하는 브라우저(사파리)가 있어, 메뉴를 열 때 글을 미리 만든다
+  const [handoff, setHandoff] = useState<Handoff | null>(null);
+  useEffect(() => {
+    setHandoff(null);
+    if (!open || !plan) return;
+    let live = true;
+    void Promise.all([localGetDoc(plan.id).catch(() => null), cachedGuides().catch(() => [])]).then(([row, mine]) => {
+      if (live) setHandoff(buildHandoff(plan, row, mine, currentLang()));
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, plan]);
+  const copy = async () => {
+    if (!handoff) return;
+    try {
+      await navigator.clipboard.writeText(handoff.text);
+      setOpen(false);
+      showToast(HANDOFF_DONE[handoff.file]);
+    } catch {
+      showToast('복사하지 못했습니다');
+    }
+  };
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -109,15 +148,15 @@ function ToggleMenu({ toggles, travel }: { toggles: HeaderToggle[]; travel: Prop
     <div ref={wrapRef} className={styles.moreWrap}>
       <button
         className={`cg-icon-btn ${open ? styles.iconOn : ''}`}
-        title="보기 켜고 끄기"
-        aria-label="보기 켜고 끄기"
+        title="더보기"
+        aria-label="더보기"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         <Icon name="more" />
       </button>
       {open && (
-        <div className={styles.moreMenu} role="group" aria-label="보기 켜고 끄기">
+        <div className={styles.moreMenu} role="group" aria-label="더보기">
           {travel && <TravelSeg by={travel.by} onChange={travel.onChange} />}
           {toggles.map((x) => (
             <button key={x.icon} type="button" className={styles.moreItem} aria-pressed={x.on} onClick={x.onToggle}>
@@ -125,6 +164,12 @@ function ToggleMenu({ toggles, travel }: { toggles: HeaderToggle[]; travel: Prop
               {x.text}
             </button>
           ))}
+          {plan && (
+            <button type="button" className={styles.moreItem} title="가이드와 이 플랜 파일의 주소를 복사합니다" disabled={!handoff} onClick={() => void copy()}>
+              <Icon name="copy" />
+              AI에게 건네기
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -142,6 +187,7 @@ export function HeaderBar({
   onResetView,
   planBToggle, travelToggle, movesToggle,
   subwayToggle,
+  handoffPlan,
   onEdit,
   editActive,
   onHome,
@@ -222,8 +268,8 @@ export function HeaderBar({
             <Icon name="reset" />
           </button>
         )}
-        {toggles.length > 1 && axis === 'mobile' ? (
-          <ToggleMenu toggles={toggles} travel={travelToggle} />
+        {axis === 'mobile' && toggles.length + (handoffPlan ? 1 : 0) > 1 ? (
+          <MoreMenu toggles={toggles} travel={travelToggle} plan={handoffPlan} />
         ) : (
           <>
           {travelToggle && <TravelSeg by={travelToggle.by} onChange={travelToggle.onChange} iconOnly />}
@@ -232,6 +278,7 @@ export function HeaderBar({
               <Icon name={x.icon} />
             </button>
           ))}
+          {handoffPlan && <MoreMenu toggles={[]} travel={undefined} plan={handoffPlan} />}
           </>
         )}
         {onEdit && (

@@ -465,6 +465,7 @@ export default function App() {
                       }
                     : undefined
                 }
+                handoffPlan={currentPlan}
                 movesToggle={
                   currentPlan
                     ? {
