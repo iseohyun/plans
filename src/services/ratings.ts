@@ -65,7 +65,9 @@ export function shownRating(list: Rating[], site: string): ShownRating | null {
   if (site === AVERAGE) {
     if (!list.length) return null;
     const five = list.reduce((n, r) => n + (r.score / r.max) * 5, 0) / list.length;
-    return { five, text: `${five.toFixed(1)} (${list.length}곳 평균)` };
+    // 평가 수를 적지 않은 플랫폼은 합계에서 빠진다. 하나도 없으면 점수만
+    const count = list.reduce((n, r) => n + (r.count ?? 0), 0);
+    return { five, text: `${five.toFixed(1)}${count ? ` (${count.toLocaleString()})` : ''}` };
   }
   const r = list.find((x) => x.site === site);
   if (!r) return null;
