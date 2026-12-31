@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import type { MapApp } from '../services/settings';
-import { isOverseasTarget, openInMap, type MapTarget } from '../services/mapApp';
+import { useSettings, type MapApp } from '../services/settings';
+import { appFor, type MapTarget } from '../services/mapApp';
 import { AVERAGE, REFUSED, ratingSites, shownRating, type Rating } from '../services/ratings';
 import { parkingLine } from '../services/planCandidates';
 import type { EntryDetails } from '../types/plan';
+import { Icon } from './Icon';
 import styles from './Ratings.module.css';
 
 /** 보일 평점 고르기: 전체 평균과, 후보들에 적힌 플랫폼마다 하나. 국내는 수집이 거부된 네이버를 흐리게 두고, 누르면 까닭을 펼친다 */
@@ -52,12 +53,6 @@ export function RatingBar({ list, site }: { list: Rating[]; site: string }) {
   );
 }
 
-const APPS: { id: MapApp; text: string }[] = [
-  { id: 'naver', text: '네이버' },
-  { id: 'kakao', text: '카카오' },
-  { id: 'google', text: '구글' },
-];
-
 export const MAP_APP_TEXT: Record<MapApp, string> = { naver: '네이버', kakao: '카카오', google: '구글', apple: '애플' };
 
 /** 주차가 되는지 한 줄. 적어 둔 것이 없으면 블로그에서 찾아보는 링크 */
@@ -78,16 +73,14 @@ export function ParkingNote({ place, overseas }: { place: { name: string; place?
   );
 }
 
-/** 지도 앱으로 여는 단추들. 해외는 구글 지도만. onOpen을 주면 바로 열지 않고 넘긴다(주차장 먼저 보이기) */
-export function MapAppButtons({ target, label, onOpen }: { target: MapTarget; label: string; onOpen?: (app: MapApp) => void }) {
+/** 지도 앱으로 가는 아이콘 하나. 어느 앱인지는 설정을 따른다(해외는 구글 지도) */
+export function MapAppButton({ target, label, onOpen }: { target: MapTarget; label: string; onOpen: () => void }) {
+  const { mapApp } = useSettings();
   if (typeof target.lat !== 'number' && !target.address) return null;
+  const text = `${MAP_APP_TEXT[appFor(mapApp, target)]} 지도로 열기`;
   return (
-    <div className={styles.apps} role="group" aria-label={`${label} 지도 앱으로 열기`}>
-      {APPS.filter((a) => a.id === 'google' || !isOverseasTarget(target)).map((a) => (
-        <button key={a.id} type="button" title={`${a.text} 지도로 열기`} aria-label={`${label} ${a.text} 지도로 열기`} onClick={() => (onOpen ? onOpen(a.id) : openInMap(target, a.id))}>
-          {a.text}
-        </button>
-      ))}
-    </div>
+    <button type="button" className={`cg-icon-btn ${styles.app}`} title={text} aria-label={`${label} ${text}`} onClick={onOpen}>
+      <Icon name="pin" />
+    </button>
   );
 }

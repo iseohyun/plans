@@ -1,6 +1,6 @@
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TRANSPORT_LABEL, entryPhoneOf, hasPoint, parkingOf, planAltLabel, transportRoute, transportVehicle, type Move, type MoveOption, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
 import { entryMisuse } from '../services/entryRules';
 import { memoLine } from '../services/entryTitle';
@@ -119,6 +119,8 @@ interface Props {
   onOpenDetails?: (e: PlanEntry) => void;
   /** Plan B 배지 또는 … → B 아이콘 클릭 시 시나리오(Plan B/C/D) 서랍 열기 */
   onOpenScenarios?: (e: PlanEntry, altIndex?: number) => void;
+  /** 견주는 중인 일정의 후보 목록: 그 일정과 다음 일정 사이에 펼친다(펼친 동안 그 일정의 후보 줄은 대신한다). panel이 null이면 서랍에서 보고 있다 */
+  review?: { entryId: string; panel: ReactNode } | null;
   /** 현재 위치에서 후보까지의 안내(열쇠: reachKey). 펼친 후보 줄 오른쪽에 적는다 */
   reach?: Map<string, Reach>;
 }
@@ -133,6 +135,8 @@ type Row =
   /** 앞 일정에서 e까지(after면 e에서 다음까지)의 이동 요약 */
   | { type: 'move'; e: PlanEntry; top: number; after?: boolean; option?: MoveOption }
   | { type: 'alt'; e: PlanEntry; top: number; idx: number }
+  /** 펼친 후보 목록 */
+  | { type: 'review'; e: PlanEntry; top: number }
   /** 숙소가 없는 밤들의 「+ 숙박」(편집 모드) */
   | { type: 'stay'; from: string; to: string; top: number }
   /** 계획에 없던 실제 머문 곳 */
@@ -205,8 +209,19 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries: planned, focus, selected, editingId, onHover, travelBy, onSelect, onEdit, onRemove, stays, stayPoints = NO_POINTS, editingStayId, onNewStay, onEditStay, onRemoveStay, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, reach,
+  entries: planned, focus, selected, editingId, onHover, travelBy, onSelect, onEdit, onRemove, stays, stayPoints = NO_POINTS, editingStayId, onNewStay, onEditStay, onRemoveStay, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, review, reach,
 }: Props) {
+  /** 펼친 후보 목록의 높이: 글 길이에 따라 달라 그린 뒤에 잰다 */
+  const [reviewH, setReviewH] = useState(320);
+  const reviewObs = useRef<ResizeObserver | null>(null);
+  const reviewRef = useCallback((el: HTMLDivElement | null) => {
+    reviewObs.current?.disconnect();
+    if (!el) return;
+    const measure = () => setReviewH(Math.ceil(el.offsetHeight));
+    measure();
+    reviewObs.current = new ResizeObserver(measure);
+    reviewObs.current.observe(el);
+  }, []);
   /** 일정과 숙소를 한 줄로 */
   const entries = useMemo(() => withStays(planned, stays ?? [], stayPoints), [planned, stays, stayPoints]);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -348,7 +363,10 @@ export function PlanTimeline({
     }
     rows.push({ type: 'entry', e, top, lane: laneIdx[i], idx: i });
     top += ENTRY_H;
-    if (showPlanB && onOpenScenarios) {
+    if (review?.panel && review.entryId === e.id) {
+      rows.push({ type: 'review', e, top });
+      top += reviewH + 10;
+    } else if (showPlanB && onOpenScenarios) {
       e.alternatives?.forEach((alt, idx) => {
         rows.push({ type: 'alt', e, top, idx });
         top += altHeight(alt);
@@ -588,6 +606,13 @@ export function PlanTimeline({
                 )}
                 <button className={styles.menuBtn} onClick={close}>닫기</button>
               </div>
+            </div>
+          );
+        }
+        if (r.type === 'review') {
+          return (
+            <div key={`rv${r.e.id}`} data-review className={`${styles.row} ${styles.reviewRow}`} style={{ top: r.top, height: reviewH + 10, paddingLeft: gutter }}>
+              <div ref={reviewRef}>{review?.panel}</div>
             </div>
           );
         }
@@ -860,8 +885,9 @@ export function PlanTimeline({
               <button
                 type="button"
                 className={styles.planBBadge}
-                title="대안 시나리오(Plan B · C · D…) 검토"
+                title={review?.entryId === e.id ? '후보 접기' : '후보(Plan B · C · D…) 펼치기'}
                 aria-label={`${e.name} Plan B 시나리오 검토`}
+                aria-expanded={review?.entryId === e.id}
                 onClick={(ev) => {
                   ev.stopPropagation();
                   setMoreId(null);

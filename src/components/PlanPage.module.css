@@ -8,8 +8,10 @@
 .planGridMapFirst .mapSlot { order: -1; }
 .planGridSplit { display: grid; gap: 16px; align-items: start; }
 .mapSlot { position: relative; min-width: 0; scroll-margin-top: 56px; }
-/* 휴대폰에서 후보를 견주는 동안: 지도와 아래 평점 막대가 한 화면에 들어오게 지도를 낮춘다 */
-@media (max-width: 600px) { .mapSlotReview { --map-h: max(310px, calc(100dvh - 500px)); } }
+/* 후보 서랍을 연 동안: 지도는 헤더와 서랍 사이를 채우고, 맨 위까지 굴릴 수 있게 아래를 비운다. 44px은 지도 위 줄 */
+.mapSlotDrawer { scroll-margin-top: 4px; padding-bottom: var(--drawer-h); --map-h: max(180px, calc(100dvh - var(--header-h) - var(--drawer-h) - 56px)); }
+.mapSlotDrawer :global(.cg-map-controls) { max-height: calc(100% - 24px); box-sizing: border-box; overflow-y: auto; scrollbar-width: none; }
+.mapSlotDrawer :global(.cg-map-controls) > * { flex: none; }
 .planGridSplit .mapSlot { position: sticky; top: 8px; }
 .cornerHandle {
   position: absolute; bottom: 0; width: 20px; height: 20px; z-index: 35; touch-action: none;
@@ -160,26 +162,36 @@
   .nearBox { padding: 8px 0; border-width: 1px 0; border-style: dashed; border-radius: 0; background: none; }
 }
 .mapBar > :first-child { flex: 1; min-width: 0; }
-/* 시나리오 지도 검토 바: 이전 → 후보(Plan A/B/C/D) → 다음 비교 전환 */
-.scenarioBar { display: grid; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--sunken); font-size: 0.875rem; }
+/* 후보 목록: 넓은 화면은 일정과 다음 일정 사이(scenarioBar), 모바일은 서랍(scenarioList) */
+.scenarioList { display: grid; gap: 8px; font-size: 0.875rem; }
+.scenarioList > * { min-width: 0; }
+.scenarioBar { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken); font-size: 0.875rem; }
 .scenarioBar > * { min-width: 0; }
 .scenarioHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.scenarioBarLabel { font-weight: 700; color: var(--accent); }
-/* 후보마다 한 줄: 기호 · 이름 · 평점 막대. 네 줄쯤 보이고 나머지는 굴린다 */
-.scenarioRows { display: grid; gap: 2px; max-height: 172px; overflow-y: auto; }
-.scenarioItem { display: flex; align-items: center; gap: 2px; min-width: 0; border-radius: var(--r-md); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.scenarioTools { flex: none; display: flex; gap: 4px; }
+.scenarioBarLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--accent); }
+.scenarioRows { display: grid; gap: 4px; }
+.scenarioItem {
+  display: flex; flex-wrap: wrap; align-items: center; min-width: 0; padding-right: 2px; border: 1px solid transparent; border-radius: var(--r-md);
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.scenarioItemOn { background: var(--surface); border-color: var(--accent); }
 .scenarioItem[data-held] { background: var(--surface); box-shadow: 0 4px 16px var(--scrim); }
-.scenarioItem[data-drop="before"] { box-shadow: 0 -2px 0 var(--accent); }
-.scenarioItem[data-drop="after"] { box-shadow: 0 2px 0 var(--accent); }
+.scenarioItem[data-drop="before"] { box-shadow: 0 -3px 0 var(--accent); }
+.scenarioItem[data-drop="after"] { box-shadow: 0 3px 0 var(--accent); }
 .scenarioRow {
-  flex: 1; min-width: 0; display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 8px; min-height: 40px; padding: 0 8px;
-  border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+  flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 7px 6px;
+  border: 0; border-radius: var(--r-md); background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
 }
 .scenarioRow:hover { background: var(--active); }
-.scenarioRow b { display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--accent); border-radius: var(--r-pill); color: var(--accent); font-size: 0.8rem; line-height: 1; }
-.scenarioRow[aria-pressed="true"] { background: var(--surface); border-color: var(--accent); font-weight: 700; }
+.scenarioRow b { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--accent); border-radius: var(--r-pill); color: var(--accent); font-size: 0.875rem; line-height: 1; }
 .scenarioRow[aria-pressed="true"] b { background: var(--accent); color: var(--surface); }
-.scenarioName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scenarioText { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.scenarioName { min-width: 0; overflow-wrap: anywhere; font-size: 0.95rem; }
+.scenarioRow[aria-pressed="true"] .scenarioName { font-weight: 700; }
+.scenarioFacts { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scenarioRow[aria-pressed="true"] .scenarioFacts { white-space: normal; }
+.scenarioMore { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 6px 8px 38px; }
 .scenarioExit {
   flex: none; min-height: 32px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--line);
   background: transparent; color: var(--muted); font: inherit; cursor: pointer;

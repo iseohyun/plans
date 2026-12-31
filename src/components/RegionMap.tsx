@@ -1432,10 +1432,13 @@ export function RegionMap({
     }
     return index;
   }, [view, size, subwayOn, subwayTracks, regionSubway, shapes]);
+  // 후보를 견줄 때 이름표를 둘 범위: 옮겨 가는 중이면 도착할 보기로 정한다(가는 도중의 보기로 정하면 도착한 뒤 화면을 벗어난다)
+  const settled = candidates && dayView ? visibleRect(dayView, size) : null;
+  const candVis = settled && Math.abs(settled.ppu / lz - 1) < 0.01 ? settled : vis;
   const layoutKey = [
     lz.toFixed(4), mapFontScale.toFixed(2), stopKey, labelLines.map((l) => l.join('/')).join('|'), routeLines ? 1 : 0, cur,
     route?.map((r) => `${r.via?.length ?? 0},${r.road?.length ?? 0}`).join(';') ?? '', actualPaths?.map((p) => p.length).join(',') ?? '',
-    frameView.x, frameView.y, frameView.w, dayOnly ? onlyDay : '', subwayTracks.length, candidates?.map((c) => `${c.altIndex}${c.active ? '*' : ''}${c.name}/${c.note ?? ''}@${c.lat},${c.lng}`).join(';') ?? '',
+    frameView.x, frameView.y, frameView.w, candidates ? `${size.join()}/${dayView?.x},${dayView?.y},${candVis === vis ? 0 : 1}` : '', dayOnly ? onlyDay : '', subwayTracks.length, candidates?.map((c) => `${c.altIndex}${c.active ? '*' : ''}${c.name}/${c.note ?? ''}@${c.lat},${c.lng}`).join(';') ?? '',
   ].join('#');
   const placed = useMemo(() => {
     if (!shapes) return [];
@@ -1454,7 +1457,7 @@ export function RegionMap({
     }
     actualPaths?.forEach((pts) => addLine(pts.map((p) => shapes.pt([p.lng, p.lat]))));
     // 후보를 견줄 때는 지금 보이는 범위에(오른쪽 지도 단추 자리는 비움)
-    const keep: Box = candidates ? { x0: vis.x0 * lz + 4, y0: vis.y0 * lz + 4, x1: vis.x1 * lz - 62, y1: vis.y1 * lz - 4 } : {
+    const keep: Box = candidates ? { x0: candVis.x0 * lz + 4, y0: candVis.y0 * lz + 4, x1: candVis.x1 * lz - 62, y1: candVis.y1 * lz - 4 } : {
       x0: frameView.x * lz,
       y0: frameView.y * lz,
       x1: (frameView.x + frameView.w) * lz - 52,

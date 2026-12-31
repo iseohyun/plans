@@ -181,9 +181,7 @@ export function PlaceSheet({ target, autoParking, onClose }: { target: PlaceTarg
                       {l.memo && <span className={styles.lotFacts}>{l.memo}</span>}
                     </span>
                   </button>
-                  {appText
-                    ? <button type="button" className={`${page.btn} ${styles.appBtn}`} aria-label={`${l.name} ${appText} 지도로 열기`} onClick={() => open(l)}>{appText}</button>
-                    : <button type="button" className="cg-icon-btn" title="지도 앱으로 열기" aria-label={`${l.name} 지도 앱으로 열기`} onClick={() => open(l)}><Icon name="pin" /></button>}
+                  <button type="button" className="cg-icon-btn" title="지도 앱으로 열기" aria-label={`${l.name} 지도 앱으로 열기`} onClick={() => open(l)}><Icon name="pin" /></button>
                 </li>
               ))}
             </ol>

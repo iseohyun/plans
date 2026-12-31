@@ -1,5 +1,5 @@
 import { transitCountryAt } from '../services/transit';
-import { usePatchSettings, useSettings, type MapApp, type PlanView } from '../services/settings';
+import { usePatchSettings, useSettings, type PlanView } from '../services/settings';
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
@@ -7,11 +7,11 @@ import { changeMove, createPlan, deletePlan, describeError, insertFollowUp, patc
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
 import { AVERAGE, ratingsOf, refusedOn } from '../services/ratings';
-import { isOverseasTarget, mapTargetOf, openInMap } from '../services/mapApp';
-import { blurbOf, moveAlternative } from '../services/planCandidates';
+import { appFor, isOverseasTarget, mapTargetOf, openInMap } from '../services/mapApp';
+import { blurbOf, moveAlternative, parkingLine } from '../services/planCandidates';
 import { useHoldDrag } from './useHoldDrag';
 import { Icon } from './Icon';
-import { MapAppButtons, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ratings';
+import { MapAppButton, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ratings';
 import { reachKey, useReach, type ReachTarget, type TravelBy } from '../services/reach';
 import { showToast } from '../services/toast';
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
@@ -32,6 +32,7 @@ import { JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
 import { prefetchWants, type PrefetchState } from '../services/mapPrefetch';
 import { isJapanRegion } from '../constants/regions';
 import { PrefetchNow } from './MapPrefetch';
+import { ReviewDrawer, loadDrawerHeight } from './ReviewDrawer';
 import { MapFullscreenHost, useMapFullscreen } from './mapFullscreen';
 import { EntryForm, detailsFromDraft, emptyDraft, entryInputFrom, resolveRegion, type Draft } from './EntryForm';
 import { MERGE_MARK, SPLIT_MARK, inSplitAt } from './branches';
@@ -451,14 +452,20 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   const [placeBack, setPlaceBack] = useState<string | null>(null);
   /** 지도의 후보 이름표에 짧은 설명을 덧붙이는지(리모컨의 「?」) */
   const [showNotes, setShowNotes] = useState(false);
+  /** 견주는 중인 일정과 고른 후보: altIndex === -1이면 Plan A, 0 이상이면 alternatives[altIndex] */
+  const [scenarioPreview, setScenarioPreview] = useState<{ entryId: string; altIndex: number } | null>(null);
+  /** 모바일 후보 서랍의 높이(화면 높이의 %) */
+  const [drawerH, setDrawerH] = useState(loadDrawerHeight);
+  /** 서랍을 열기 전에 보던 자리: 접으면 그 일정으로 돌아간다 */
+  const beforeReview = useRef<{ el: Element; top: number } | null>(null);
   /** 후보까지 안내의 이동 기준과, 후보를 보이는 동안만 묻는 현재 위치 */
   const travelBy: TravelBy = settings.travelBy[plan.id] ?? travelOf(plan.basics?.text) ?? 'car';
   const setTravelBy = (by: TravelBy) => patchSettings({ travelBy: { ...settings.travelBy, [plan.id]: by } });
-  const here = useHere((settings.showPlanB && hasPlanB(plan)) || scenarioEntryId !== null || detailTarget?.altIndex !== undefined);
+  const here = useHere((settings.showPlanB && hasPlanB(plan)) || scenarioEntryId !== null || scenarioPreview !== null || detailTarget?.altIndex !== undefined);
   /** 안내를 찾을 후보: 연 서랍의 것 먼저, 타임라인에 펼쳤으면 오늘 뒤의 것, 지난 것 차례 */
   const reachTargets = useMemo<ReachTarget[]>(() => {
     if (!here) return [];
-    const openId = scenarioEntryId ?? (detailTarget?.altIndex !== undefined ? detailTarget.entryId : null);
+    const openId = scenarioEntryId ?? scenarioPreview?.entryId ?? (detailTarget?.altIndex !== undefined ? detailTarget.entryId : null);
     const today = todayStr();
     const rank = (e: PlanEntry) => (e.id === openId ? 0 : e.date >= today ? 1 : 2);
     return plan.entries
@@ -466,12 +473,10 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       .sort((a, b) => rank(a) - rank(b))
       .flatMap((e) => [...(e.id === openId ? [e] : []), ...(e.alternatives ?? [])])
       .flatMap((p) => (typeof p.lat === 'number' && typeof p.lng === 'number' ? [{ lat: p.lat, lng: p.lng, name: p.name, parking: parkingOf(p.details?.parking) }] : []));
-  }, [here, scenarioEntryId, detailTarget, plan.entries, settings.showPlanB]);
+  }, [here, scenarioEntryId, scenarioPreview?.entryId, detailTarget, plan.entries, settings.showPlanB]);
   const reach = useReach(here, travelBy, reachTargets);
-  /** 지도 시나리오 검토 프리뷰: altIndex === -1이면 Plan A, 0 이상이면 alternatives[altIndex] */
   /** 후보의 막대로 보일 평점: 전체 평균 또는 플랫폼 이름 */
   const [ratingSite, setRatingSite] = useState(AVERAGE);
-  const [scenarioPreview, setScenarioPreview] = useState<{ entryId: string; altIndex: number } | null>(null);
 
   /** 숙소(Stay) 주소 지오코딩 캐시 (좌표가 없는 기존 숙소도 지도 거점에 포함하기 위해 1회 조회) */
   const [stayCoords, setStayCoords] = useState<Map<string, LatLng>>(() => new Map());
@@ -578,7 +583,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
         break;
       }
     }
-    return [prev, candidate, next].filter((x): x is PlanEntry => !!x);
+    return [prev, candidate, next].filter((x): x is PlanEntry => !!x && hasPoint(x));
   }, [plan.entries, plan.stays, stayPoints, scenarioPreview]);
 
   /** 검토 중인 일정의 모든 후보(Plan A ~): 두 지도가 기호와 이름표로 그린다 */
@@ -1385,10 +1390,19 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   );
   const candidatePoints = (e: PlanEntry): LatLng[] =>
     [e, ...(e.alternatives ?? [])].flatMap((p) => (typeof p.lat === 'number' && typeof p.lng === 'number' ? [{ lat: p.lat, lng: p.lng }] : []));
+  const scrollToMap = () => window.setTimeout(() => mapSlotRef.current?.scrollIntoView({ behavior: 'smooth', block: isSplit ? 'nearest' : 'start' }), 60);
+  const closeReview = () => {
+    setScenarioPreview(null);
+    const back = beforeReview.current;
+    beforeReview.current = null;
+    if (back) window.setTimeout(() => back.el.scrollTo({ top: back.top }), 60);
+  };
   /** 후보를 지도에서 보기. camera: all 후보가 모두 보이게 · one 그 후보로 · none 그대로(지도의 이름표를 눌렀을 때) */
-  const showCandidate = (e: PlanEntry, altIndex: number, camera: 'all' | 'one' | 'none') => {
+  const showCandidate = (e: PlanEntry, altIndex: number, camera: 'all' | 'one' | 'none', toMap = false) => {
     const at = altIndex >= 0 ? e.alternatives?.[altIndex] : e;
-    if (typeof at?.lat !== 'number' || typeof at?.lng !== 'number') {
+    if (!at) return;
+    const point = typeof at.lat === 'number' && typeof at.lng === 'number' ? { lat: at.lat, lng: at.lng } : null;
+    if (!point && toMap) {
       showToast('위치가 없는 후보입니다');
       return;
     }
@@ -1398,25 +1412,36 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     setStep(null);
     setSelected(null);
     setScenarioPreview({ entryId: e.id, altIndex });
-    if (camera !== 'none') setFocusBounds({ pts: camera === 'one' ? [{ lat: at.lat, lng: at.lng }] : candidatePoints(e), seq });
-    setHighlightPin({ lat: at.lat, lng: at.lng, seq });
+    // 위치가 없는 후보는 목록에서만 고른다
+    const pts = camera === 'one' ? (point ? [point] : []) : candidatePoints(e);
+    if (camera !== 'none' && pts.length) setFocusBounds({ pts, seq });
+    if (point) setHighlightPin({ ...point, seq });
     setScenarioEntryId(null);
-    if (camera !== 'all') return;
+    if (!toMap) return;
     // 서랍이 닫히며 초점을 돌려준 뒤에 지도로 굴린다
-    window.setTimeout(() => mapSlotRef.current?.scrollIntoView({ behavior: 'smooth', block: isSplit ? 'nearest' : 'start' }), 60);
+    scrollToMap();
   };
-  /** Plan B를 누르면 바로 지도에서 견주기. 위치가 있는 후보가 없으면 대안 검토 서랍 */
+  /**
+   * Plan B를 누르면 지도를 후보 보기로 바꾸고 후보를 늘어놓는다. 한 번 더 누르면 접는다.
+   * 지도와 일정이 나란히 보이면 그 일정과 다음 일정 사이에, 아니면 지도 아래쪽을 덮는 서랍에(사용자 결정, 2026-12-31)
+   */
   const openPlanB = (e: PlanEntry, altIndex = -1) => {
-    const has = (i: number) => {
-      const p = i < 0 ? e : e.alternatives?.[i];
-      return typeof p?.lat === 'number' && typeof p?.lng === 'number';
-    };
-    const at = [altIndex, -1, ...(e.alternatives ?? []).map((_, i) => i)].find(has);
-    if (!e.alternatives?.some((_, i) => has(i)) || at === undefined) setScenarioEntryId(e.id);
-    else showCandidate(e, at, 'all');
+    if (scenarioPreview?.entryId === e.id) {
+      closeReview();
+      return;
+    }
+    const main = mapSlotRef.current?.closest('main');
+    if (!scenarioPreview) beforeReview.current = !isSplit && main ? { el: main, top: main.scrollTop } : null;
+    showCandidate(e, altIndex, 'all');
+    if (!isSplit) {
+      scrollToMap();
+      return;
+    }
+    // 펼친 칸이 화면 아래로 넘치면 보이게
+    window.setTimeout(() => document.querySelector('[data-review]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 120);
   };
-  /** 지도 앱 단추: 차로 가면 바로 열지 않고 주차장부터 보인다. 대중교통이면 바로 연다 */
-  const openAppFor = (e: PlanEntry, altIndex: number, app: MapApp, back: string | null) => {
+  /** 지도 앱 아이콘(앱은 설정에서 고른 것): 차로 가면 바로 열지 않고 주차장부터 보인다. 대중교통이면 바로 연다 */
+  const openAppFor = (e: PlanEntry, altIndex: number, back: string | null) => {
     const p = altIndex < 0 ? e : e.alternatives?.[altIndex];
     if (!p) return;
     const t = mapTargetOf(p);
@@ -1424,12 +1449,12 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     const parking = parkingOf(p.details?.parking);
     // 해외는 적어 둔 주차장만 있으므로 없으면 보일 것이 없다
     if (travelBy === 'transit' || (overseas && !parking)) {
-      openInMap({ ...t, overseas }, app);
+      openInMap({ ...t, overseas });
       return;
     }
     setScenarioEntryId(null);
     setPlaceBack(back);
-    setPlace({ id: `app-${p.id}`, name: t.name, lat: t.lat, lng: t.lng, address: t.address, overseas, parking, app });
+    setPlace({ id: `app-${p.id}`, name: t.name, lat: t.lat, lng: t.lng, address: t.address, overseas, parking, app: appFor(settings.mapApp, { ...t, overseas }) });
   };
   const reviewEntry = scenarioPreview ? plan.entries.find((x) => x.id === scenarioPreview.entryId) : undefined;
   const rowHold = useHoldDrag({
@@ -1453,6 +1478,62 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     const e = plan.entries.find((x) => x.id === scenarioPreview?.entryId);
     if (e) showCandidate(e, altIndex, 'none');
   };
+  /** 후보 목록(머리 · 속): 넓은 화면은 타임라인의 일정 사이에, 모바일은 서랍에 넣는다 */
+  const reviewParts = scenarioPreview && reviewEntry && (() => {
+    const se = reviewEntry;
+    const points = [se, ...(se.alternatives ?? [])];
+    const lists = points.map(ratingsOf);
+    const site = siteIn(ratingSite, lists);
+    return {
+      head: (
+        <div className={styles.scenarioHead}>
+          <span className={styles.scenarioBarLabel}>{isSplit ? '' : `${se.name} · `}후보 {points.length - 1}곳</span>
+          <span className={styles.scenarioTools}>
+            <button type="button" className={styles.scenarioExit} onClick={() => setScenarioEntryId(se.id)}>자세히</button>
+            <button type="button" className={styles.scenarioExit} onClick={closeReview}>접기</button>
+          </span>
+        </div>
+      ),
+      body: (
+        <>
+        <RatingPicker lists={lists} site={site} overseas={se.scope === 'overseas' || isOverseasTarget(mapTargetOf(se))} refused={refusedOn(points)} onChange={setRatingSite} />
+        <div className={styles.scenarioRows} {...rowHold.list}>
+          {points.map((p, i) => {
+            const on = i - 1 === scenarioPreview.altIndex;
+            const way = typeof p.lat === 'number' && typeof p.lng === 'number' ? reach.get(reachKey({ lat: p.lat, lng: p.lng })) : undefined;
+            const park = parkingLine(p);
+            return (
+              <div key={p.id} className={`${styles.scenarioItem} ${on ? styles.scenarioItemOn : ''}`} {...rowHold.item(i - 1)}>
+                <button type="button" className={styles.scenarioRow} aria-pressed={on} onClick={() => showCandidate(se, i - 1, 'one')}>
+                  <b>{i ? planAltLabel(i - 1).slice(5) : 'A'}</b>
+                  <span className={styles.scenarioText}>
+                    <span className={styles.scenarioName}>{p.name}</span>
+                    <RatingBar list={lists[i]} site={site} />
+                    {!on && (way || park) && <span className={styles.scenarioFacts}>{[way?.short, park && (park.ok ? '주차 가능' : park.text)].filter(Boolean).join(' · ')}</span>}
+                    {on && way && <span className={styles.scenarioFacts}>{way.long}</span>}
+                  </span>
+                </button>
+                {i > 0 && !readOnly && (
+                  <button type="button" className="cg-icon-btn" title="다음 일정으로 넣기 (남은 후보도 그 일정으로 옮김)" aria-label={`${p.name} 다음 일정으로 넣기`} onClick={() => void followAlternative(se.id, i - 1)}>
+                    <Icon name="plus" />
+                  </button>
+                )}
+                {on && (
+                  <div className={styles.scenarioMore}>
+                    <ParkingNote place={p} overseas={isOverseasTarget(mapTargetOf(p))} />
+                    <MapAppButton target={mapTargetOf(p)} label={p.name} onOpen={() => openAppFor(se, i - 1, null)} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        </>
+      ),
+    };
+  })();
+  const reviewLabel = reviewEntry ? `${reviewEntry.name} 후보 견주기` : '';
+  const drawerOpen = !!reviewParts && !isSplit;
   const mapCard = (large: boolean) => {
     const counts: Record<string, number> = {};
     for (const e of plan.entries) if (e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
@@ -1617,60 +1698,6 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             />
           )}
         </div>
-        {scenarioPreview && (() => {
-          const se = plan.entries.find((x) => x.id === scenarioPreview.entryId);
-          if (!se) return null;
-          const points = [se, ...(se.alternatives ?? [])];
-          const picked = points[scenarioPreview.altIndex + 1];
-          const lists = points.map(ratingsOf);
-          const site = siteIn(ratingSite, lists);
-          return (
-            <div className={styles.scenarioBar} role="region" aria-label="시나리오 지도 검토">
-              <div className={styles.scenarioHead}>
-                <span className={styles.scenarioBarLabel}>Plan B 검토</span>
-                <button type="button" className={styles.scenarioExit} onClick={() => setScenarioEntryId(se.id)}>자세히 견주기</button>
-              </div>
-              {picked && (
-                <div className={styles.scenarioHead}>
-                  <span className={styles.scenarioName}>{picked.name}</span>
-                  <MapAppButtons target={mapTargetOf(picked)} label={picked.name} onOpen={(app) => openAppFor(se, scenarioPreview.altIndex, app, null)} />
-                </div>
-              )}
-              {picked && <ParkingNote place={picked} overseas={isOverseasTarget(mapTargetOf(picked))} />}
-              <RatingPicker lists={lists} site={site} overseas={se.scope === 'overseas' || isOverseasTarget(mapTargetOf(se))} refused={refusedOn(points)} onChange={setRatingSite} />
-              <div
-                className={styles.scenarioRows}
-                {...rowHold.list}
-                ref={(el) => {
-                  rowHold.list.ref(el);
-                  // 고른 후보가 바뀌면 목록 안에서만 굴려 보이게 한다
-                  const on = el?.children[scenarioPreview.altIndex + 1] as HTMLElement | undefined;
-                  if (el && on && el.dataset.at !== String(scenarioPreview.altIndex)) {
-                    el.dataset.at = String(scenarioPreview.altIndex);
-                    const [r, box] = [on.getBoundingClientRect(), el.getBoundingClientRect()];
-                    if (r.top < box.top) el.scrollTop += r.top - box.top;
-                    else if (r.bottom > box.bottom) el.scrollTop += r.bottom - box.bottom;
-                  }
-                }}
-              >
-                {points.map((p, i) => (
-                  <div key={p.id} className={styles.scenarioItem} {...rowHold.item(i - 1)}>
-                    <button type="button" className={styles.scenarioRow} aria-pressed={i - 1 === scenarioPreview.altIndex} onClick={() => showCandidate(se, i - 1, 'one')}>
-                      <b>{i ? planAltLabel(i - 1).slice(5) : 'A'}</b>
-                      <span className={styles.scenarioName}>{p.name}</span>
-                      <RatingBar list={lists[i]} site={site} />
-                    </button>
-                    {i > 0 && !readOnly && (
-                      <button type="button" className="cg-icon-btn" title="다음 일정으로 넣기 (남은 후보도 그 일정으로 옮김)" aria-label={`${p.name} 다음 일정으로 넣기`} onClick={() => void followAlternative(se.id, i - 1)}>
-                        <Icon name="plus" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })()}
         {mapMode === 'region' && formOpen && <p className={styles.mapNote}>위치를 고르려면 「거리 지도」로 바꿔 주세요.</p>}
         {mapMode === 'region' && overseas > 0 && <p className={styles.mapNote}>국외 일정 {overseas}개는 거리 지도에서 보입니다.</p>}
         {!large && prefetch && (prefetch.state?.running || prefetchHere) && (
@@ -1866,6 +1893,10 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           readOnly={readOnly}
           onOpenDetails={(e) => setDetailTarget({ entryId: e.id })}
           onOpenScenarios={openPlanB}
+          review={reviewParts && reviewEntry ? {
+            entryId: reviewEntry.id,
+            panel: isSplit ? <div className={styles.scenarioBar} role="region" aria-label={reviewLabel}>{reviewParts.head}{reviewParts.body}</div> : null,
+          } : null}
           reach={reach}
         />
         {formOpen && !editingId && entryFormBox}
@@ -1919,7 +1950,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             }}
             onFollowUp={(altIdx) => followAlternative(se.id, altIdx)}
             onReorder={(from, to) => reorderAlternatives(se.id, from, to)}
-            onOpenApp={(altIdx, app) => openAppFor(se, altIdx, app, se.id)}
+            onOpenApp={(altIdx) => openAppFor(se, altIdx, se.id)}
             entry={se}
             prevEntry={plan.entries[idx - 1]}
             nextEntry={plan.entries[idx + 1]}
@@ -1933,7 +1964,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             readOnly={readOnly}
             onClose={() => setScenarioEntryId(null)}
             onPreview={(altIndex) => setScenarioPreview(altIndex === null ? null : { entryId: se.id, altIndex })}
-            onShowOnMap={(altIndex) => showCandidate(se, altIndex, 'all')}
+            onShowOnMap={(altIndex) => showCandidate(se, altIndex, 'all', true)}
             onSelectForDetail={(altIndex) => {
               setScenarioPreview({ entryId: se.id, altIndex: altIndex ?? -1 });
               const pts = candidatePoints(se);
@@ -2143,7 +2174,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
 
       <div
         ref={mapSlotRef}
-        className={`${styles.mapSlot} ${scenarioPreview && !isSplit ? styles.mapSlotReview : ''}`}
+        className={`${styles.mapSlot} ${drawerOpen ? styles.mapSlotDrawer : ''}`}
         style={
           isSplit
             ? ({
@@ -2151,10 +2182,29 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
                 gridRow: 1,
                 '--map-h': `${splitH}px`,
               } as CSSProperties)
-            : undefined
+            : drawerOpen
+              ? ({ '--drawer-h': `${drawerH}dvh` } as CSSProperties)
+              : undefined
         }
       >
         <MapFullscreenHost full={mapFull.full}>{mapCard(mapFull.full)}</MapFullscreenHost>
+        {drawerOpen && reviewParts && reviewEntry && (
+          <ReviewDrawer
+            label={reviewLabel}
+            head={reviewParts.head}
+            height={drawerH}
+            onHeight={(h) => {
+              setDrawerH(h);
+              // 지도 높이가 바뀌므로 후보가 다시 다 보이게 맞춘다
+              const pts = candidatePoints(reviewEntry);
+              if (pts.length) setFocusBounds({ pts, seq: Date.now() });
+              scrollToMap();
+            }}
+            onClose={closeReview}
+          >
+            <div className={styles.scenarioList}>{reviewParts.body}</div>
+          </ReviewDrawer>
+        )}
         {isSplit && !mapFull.full && (
           <div
             className={`${styles.cornerHandle} ${settings.mapSplitSide === 'left' ? styles.cornerRight : styles.cornerLeft}`}

@@ -1,0 +1,13 @@
+.drawer {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: calc(var(--z-backdrop) - 10); box-sizing: border-box;
+  display: flex; flex-direction: column; margin: 0 auto; width: min(100%, 640px);
+  background: var(--sunken); color: var(--fg); border-top: 1px solid var(--line);
+  border-top-left-radius: var(--r-lg); border-top-right-radius: var(--r-lg); box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.18);
+  animation: up var(--t-base) ease;
+}
+@keyframes up { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
+.head { flex: none; padding: 0 12px 6px; touch-action: none; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
+.grip { display: grid; place-items: center; height: 22px; }
+.grip::before { content: ''; width: 40px; height: 4px; border-radius: var(--r-pill); background: var(--line); }
+.body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px calc(12px + env(safe-area-inset-bottom)); }

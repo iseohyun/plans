@@ -8,9 +8,8 @@ import { distanceText, type Here } from '../services/here';
 import { reachKey, type Reach, type TravelBy } from '../services/reach';
 import { useLayer } from '../services/layers';
 import { isOverseasTarget, mapTargetOf } from '../services/mapApp';
-import type { MapApp } from '../services/settings';
 import { ratingsOf, refusedOn } from '../services/ratings';
-import { MapAppButtons, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ratings';
+import { MapAppButton, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ratings';
 import { useHoldDrag } from './useHoldDrag';
 import { TravelSeg } from './TravelSeg';
 import { newId } from '../services/planStore';
@@ -53,7 +52,7 @@ interface Props {
   /** 후보 순서 바꾸기 */
   onReorder: (from: number, to: number) => Promise<void> | void;
   /** 지도 앱 단추: 바로 열지 않고 주차장부터 보인다 */
-  onOpenApp: (altIndex: number, app: MapApp) => void;
+  onOpenApp: (altIndex: number) => void;
 }
 
 interface AltDraft {
@@ -316,11 +315,11 @@ export function ScenarioSheet({
 
   const ratingLists = [entry, ...alts].map(ratingsOf);
   const shownSite = siteIn(ratingSite, ratingLists);
-  /** 카드 아래 줄: 주차와 지도 앱 단추 */
+  /** 카드 아래 줄: 주차와 지도 앱 아이콘 */
   const renderFoot = (p: PlanEntry | PlanAlternative, i: number, label: string) => (
     <div className={s.cardFoot}>
       <ParkingNote place={p} overseas={isOverseasTarget(mapTargetOf(p))} />
-      <MapAppButtons target={mapTargetOf(p)} label={label} onOpen={(app) => onOpenApp(i - 1, app)} />
+      <MapAppButton target={mapTargetOf(p)} label={label} onOpen={() => onOpenApp(i - 1)} />
     </div>
   );
 

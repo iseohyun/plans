@@ -96,6 +96,8 @@
 .planBBadge:hover { background: var(--accent); color: var(--bg); }
 /* 헤더에서 Plan B를 켰을 때 일정 아래에 펼치는 후보 줄 */
 .altRow { pointer-events: auto; display: flex; align-items: center; }
+.reviewRow { pointer-events: auto; display: block; scroll-margin: 64px 0 12px; }
+.planBBadge[aria-expanded="true"] { background: var(--accent); color: var(--surface); }
 .altBtn {
   flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 6px 0 74px;
   border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer;
