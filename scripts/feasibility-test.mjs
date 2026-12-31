@@ -56,6 +56,11 @@ const lot = (o) => ({ details: { parking: { lots: [{ name: 'A', ...o }] } } });
 eq([level({}, 'parking', { car: true }), level({}, 'parking'), level({ move: { min: 5, by: '차', mode: 'car' } }, 'parking')], ['unknown', undefined, 'unknown'], '자동차일 때만');
 eq([level(lot({ walkMin: 4 }), 'parking', { car: true }), level(lot({ walkMin: 25 }), 'parking', { car: true }), level({ details: { parking: { onsite: true } } }, 'parking', { car: true })], ['ok', 'warn', 'ok'], '주차장까지 거리');
 
+// 웨이팅
+const wait = { askMin: 30, dropMin: 60 };
+eq([20, 40, 70].map((waitMin) => level({ details: { check: { waitMin } } }, 'wait', { wait })), ['ok', 'warn', 'bad'], '문진표의 시간과 견줌');
+eq([level({ meal: 'dinner' }, 'wait', { wait }), level({ meal: 'dinner' }, 'wait')], ['unknown', undefined], '정해 두었을 때만 묻기');
+
 // 공지 · 앞 일정
 eq(level({ details: { check: { notices: [{ text: '우천 취소' }] } } }, 'notice'), 'warn', '특별 공지');
 const es = [prev(), e({})];

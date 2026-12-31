@@ -16,3 +16,5 @@
 .survey dt { color: var(--muted); }
 .survey dd { margin: 0; overflow-wrap: anywhere; word-break: keep-all; }
 .ask { justify-self: start; font-size: 0.9rem; }
+.unsent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 0.875rem; color: var(--danger); }
+.unsent span { flex: 1 1 14em; word-break: keep-all; }

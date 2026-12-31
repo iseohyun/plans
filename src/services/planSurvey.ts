@@ -9,6 +9,35 @@ export interface PlanSurvey {
   tour?: string[];
   meal?: string[];
   stay?: string[];
+  /** 식당에서 기다릴 수 있는 시간(분) */
+  wait?: WaitLimit;
+}
+
+/** askMin까지는 그냥 추천, 넘으면 빼기 전에 물어보고, dropMin을 넘으면 묻지 않고 뺀다 */
+export interface WaitLimit {
+  askMin: number;
+  dropMin: number;
+}
+export const WAIT_MAX = 240;
+export const WAIT_STEP = 10;
+/** 시간으로 정하기 전에 쓰던 뜻이 흐린 항목. 시간을 정하면 뺀다 */
+export const OLD_WAIT_ITEM = '오래 기다리지 않기';
+
+const minutes = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(WAIT_MAX, Math.max(0, Math.round(v))) : undefined);
+export function waitOf(raw: unknown): WaitLimit | undefined {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const [ask, drop] = [minutes(r.askMin), minutes(r.dropMin)];
+  if (ask === undefined && drop === undefined) return undefined;
+  const askMin = ask ?? drop!;
+  return { askMin, dropMin: Math.max(askMin, drop ?? askMin) };
+}
+export const waitClock = (min: number) => (min < 60 ? `${min}분` : `${Math.floor(min / 60)}시간${min % 60 ? ` ${min % 60}분` : ''}`);
+export function waitText({ askMin, dropMin }: WaitLimit): string {
+  return [
+    askMin ? `${waitClock(askMin)}까지는 그냥 추천` : '기다리지 않는 곳만 그냥 추천',
+    ...(dropMin > askMin ? [`${waitClock(dropMin)}까지는 먼저 물어봄`] : []),
+    dropMin ? `${waitClock(dropMin)} 넘으면 묻지 않고 뺌` : '기다려야 하면 묻지 않고 뺌',
+  ].join(' · ');
 }
 
 export const SURVEY_PARTS: { id: SurveyPart; label: string; items: string[] }[] = [
@@ -18,7 +47,7 @@ export const SURVEY_PARTS: { id: SurveyPart; label: string; items: string[] }[] 
   },
   {
     id: 'meal', label: '식사',
-    items: ['맵지 않은 메뉴', '아이가 먹을 메뉴', '부드러운 음식', '날것 빼기', '내장 · 선지 빼기', '향 · 비린내 강한 음식 빼기', '채식', '의자 있는 자리', '반려견과 갈 수 있는 식당', '그 고장 음식', '가성비', '오래 기다리지 않기'],
+    items: ['맵지 않은 메뉴', '아이가 먹을 메뉴', '부드러운 음식', '날것 빼기', '내장 · 선지 빼기', '향 · 비린내 강한 음식 빼기', '채식', '의자 있는 자리', '반려견과 갈 수 있는 식당', '그 고장 음식', '가성비'],
   },
   {
     id: 'stay', label: '숙소',
@@ -52,7 +81,15 @@ export function surveyOf(raw: unknown): PlanSurvey | undefined {
     const list = [...new Set(v.filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, TEXT_MAX)).filter(Boolean))].slice(0, LIST_MAX);
     if (list.length) out[k] = list;
   }
+  const wait = waitOf((raw as Record<string, unknown>).wait);
+  if (wait) out.wait = wait;
   return Object.keys(out).length ? out : undefined;
+}
+
+/** 기다릴 시간을 정하거나(wait) 정하지 않음으로 */
+export function setWait(s: PlanSurvey, wait: WaitLimit | undefined): PlanSurvey {
+  const { wait: _old, ...rest } = s;
+  return wait ? { ...rest, meal: (s.meal ?? []).filter((x) => x !== OLD_WAIT_ITEM), wait } : rest;
 }
 
 const flip = (list: string[] = [], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);

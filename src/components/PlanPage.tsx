@@ -2027,7 +2027,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             entry={de}
             altIndex={altIdx}
             badgeLabel={badgeLabel}
-            checks={checkEntry(alt ? altTarget(de, alt) : de, { prev: prevOf(plan.entries, plan.stays ?? [], de), car: travelBy === 'car' })}
+            checks={checkEntry(alt ? altTarget(de, alt) : de, { prev: prevOf(plan.entries, plan.stays ?? [], de), car: travelBy === 'car', wait: plan.basics?.survey?.wait })}
             reach={typeof alt?.lat === 'number' && typeof alt.lng === 'number' ? reach.get(reachKey({ lat: alt.lat, lng: alt.lng })) : undefined}
             overseas={de.scope ? de.scope === 'overseas' : !!abroad}
             abroad={abroad}

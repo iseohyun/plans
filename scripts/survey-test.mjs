@@ -36,6 +36,13 @@ eq(m.surveyOf({ who: ['a', 'a', 3, ' '], meal: '글', x: ['y'] }), { who: ['a'] 
 eq([m.surveyOf(null), m.surveyOf([]), m.surveyOf({ who: [] })], [null, null, null].map(() => undefined), '빈 것');
 eq([m.basicsOf('', undefined) ?? null, m.basicsOf('글', undefined), m.basicsOf('', { who: ['노인'] })], [null, { text: '글' }, { text: '', survey: { who: ['노인'] } }], '글과 문진표 묶기');
 
+// 기다릴 수 있는 시간
+eq(m.surveyOf({ wait: { askMin: 30, dropMin: 60 } }), { wait: { askMin: 30, dropMin: 60 } }, '시간만 정해도 저장');
+eq([m.waitOf({ askMin: 90, dropMin: 60 }), m.waitOf({ dropMin: 999 }), m.waitOf({ askMin: 'x' }) ?? null], [{ askMin: 90, dropMin: 90 }, { askMin: 240, dropMin: 240 }, null], '뒤집힌 값 · 4시간 넘는 값');
+eq(m.basicsOf('', { wait: { askMin: 0, dropMin: 0 } }), { text: '', survey: { wait: { askMin: 0, dropMin: 0 } } }, '0분도 값');
+eq(m.setWait({ meal: ['오래 기다리지 않기', '채식'] }, { askMin: 20, dropMin: 40 }), { meal: ['채식'], wait: { askMin: 20, dropMin: 40 } }, '옛 항목은 시간으로 바뀜');
+eq(m.waitText({ askMin: 30, dropMin: 90 }), '30분까지는 그냥 추천 · 1시간 30분까지는 먼저 물어봄 · 1시간 30분 넘으면 묻지 않고 뺌', '풀어 쓴 글');
+
 for (const f of fails) console.log(`✗ ${f}`);
 console.log(`문진표: 통과 ${pass}, 실패 ${fails.length}`);
 process.exit(fails.length ? 1 : 0);

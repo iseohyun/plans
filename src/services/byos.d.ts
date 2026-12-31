@@ -149,7 +149,7 @@ export interface ByosStay {
 export interface ByosPlanBasics {
   text?: string;
   /** 여행 문진표에서 고른 항목의 글(who · tour · meal · stay) */
-  survey?: { who?: string[]; tour?: string[]; meal?: string[]; stay?: string[] };
+  survey?: { who?: string[]; tour?: string[]; meal?: string[]; stay?: string[]; wait?: { askMin: number; dropMin: number } };
 }
 
 export interface ByosPlanData {

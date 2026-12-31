@@ -1,9 +1,35 @@
 import { useState } from 'react';
-import { itemsOf, SURVEY_PARTS, SURVEY_WHO, surveyOf, toggleItem, toggleWho, type PlanSurvey } from '../services/planSurvey';
+import { itemsOf, SURVEY_PARTS, SURVEY_WHO, WAIT_MAX, WAIT_STEP, setWait, surveyOf, toggleItem, toggleWho, waitClock, waitText, type PlanSurvey } from '../services/planSurvey';
 import { describeError } from '../services/planStore';
 import { BottomSheet } from './BottomSheet';
 import page from './Page.module.css';
 import styles from './SurveySheet.module.css';
+
+/** 기다릴 수 있는 시간: 0 ~ 4시간, 10분 단위. 물어볼 시간은 빼는 시간을 넘지 않게 서로 민다 */
+function WaitFields({ survey, onChange }: { survey: PlanSurvey; onChange: (s: PlanSurvey) => void }) {
+  const w = survey.wait;
+  const slider = (label: string, value: number, set: (n: number) => void) => (
+    <label>
+      <span>{label}<b>{waitClock(value)}</b></span>
+      <input type="range" min={0} max={WAIT_MAX} step={WAIT_STEP} value={value} aria-valuetext={waitClock(value)} onChange={(e) => set(Number(e.target.value))} />
+    </label>
+  );
+  return (
+    <div className={styles.wait}>
+      <label className={styles.waitOn}>
+        <input type="checkbox" checked={!!w} onChange={(e) => onChange(setWait(survey, e.target.checked ? { askMin: 30, dropMin: 60 } : undefined))} />
+        기다릴 수 있는 시간 정하기
+      </label>
+      {w && (
+        <>
+          {slider('이보다 길면 빼기 전에 물어보기', w.askMin, (n) => onChange(setWait(survey, { askMin: n, dropMin: Math.max(n, w.dropMin) })))}
+          {slider('이보다 길면 묻지 않고 빼기', w.dropMin, (n) => onChange(setWait(survey, { askMin: Math.min(n, w.askMin), dropMin: n })))}
+          <p className={styles.hint}>{waitText(w)}</p>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** 여행 문진표 서랍: 동행 단추로 한꺼번에 고르고, 관광 · 식사 · 숙소를 체크로 다듬는다 */
 export function SurveySheet({ survey, onSave, onClose }: { survey?: PlanSurvey; onSave: (s: PlanSurvey | undefined) => Promise<void>; onClose: () => void }) {
@@ -44,6 +70,7 @@ export function SurveySheet({ survey, onSave, onClose }: { survey?: PlanSurvey; 
                 <label key={x}><input type="checkbox" checked={!!draft[p.id]?.includes(x)} onChange={() => setDraft((s) => toggleItem(s, p.id, x))} />{x}</label>
               ))}
             </div>
+            {p.id === 'meal' && <WaitFields survey={draft} onChange={setDraft} />}
           </fieldset>
         ))}
         {error && <p className={page.error} role="alert">{error}</p>}

@@ -62,7 +62,7 @@ export function CheckSection({ items, details }: { items: CheckItem[]; details?:
 }
 
 /** 플랜 맨 위: 오늘부터의 일정을 모두 살핀 결과. 누르면 펼치고, 일정을 누르면 상세로 */
-export function PlanCheckBar({ plan, car, onOpen }: { plan: Pick<Plan, 'entries' | 'stays'>; car: boolean; onOpen: (entryId: string) => void }) {
+export function PlanCheckBar({ plan, car, onOpen }: { plan: Pick<Plan, 'entries' | 'stays' | 'basics'>; car: boolean; onOpen: (entryId: string) => void }) {
   const reports = useMemo(() => checkPlan(plan, car, todayStr()), [plan, car]);
   if (!reports.length) return null;
   const counts = LEVELS.map((l) => ({ l, n: countLevel(reports, l) })).filter((x) => x.n);

@@ -1,5 +1,6 @@
 import { KR_HOLIDAYS } from '../constants/holidays';
 import { parkingOf, type EntryDetails, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
+import type { WaitLimit } from './planSurvey';
 import { distanceKm } from './nearStation';
 
 /*
@@ -10,7 +11,7 @@ import { distanceKm } from './nearStation';
 /** bad 못 할 수 있음 · warn 살펴볼 것 · unknown 확인 안 됨 · ok 맞음 */
 export type CheckLevel = 'bad' | 'warn' | 'unknown' | 'ok';
 export interface CheckItem {
-  key: 'reach' | 'entry' | 'first' | 'hours' | 'break' | 'order' | 'closed' | 'parking' | 'notice';
+  key: 'reach' | 'entry' | 'first' | 'hours' | 'break' | 'order' | 'wait' | 'closed' | 'parking' | 'notice';
   label: string;
   level: CheckLevel;
   text: string;
@@ -37,6 +38,8 @@ export interface EntryCheck {
   breakTime?: string;
   /** HH:MM */
   lastOrder?: string;
+  /** 그 시간대에 예상되는 대기(분) */
+  waitMin?: number;
   notices: CheckNote[];
   /** 커뮤니티(블로그 · 카페 · 후기)에서 얻은 정보 */
   reports: CheckNote[];
@@ -60,6 +63,7 @@ export function checkOf(details?: EntryDetails): EntryCheck {
     ...(typeof r.event === 'boolean' ? { event: r.event } : {}),
     ...(typeof r.firstCome === 'boolean' ? { firstCome: r.firstCome } : {}),
     entryBy: str(r.entryBy), entryNote: str(r.entryNote), breakTime: str(r.breakTime), lastOrder: str(r.lastOrder), checkedAt: str(r.checkedAt),
+    ...(typeof r.waitMin === 'number' && r.waitMin >= 0 ? { waitMin: Math.round(r.waitMin) } : {}),
     notices: notesOf(r.notices), reports: notesOf(r.reports),
   };
 }
@@ -158,10 +162,12 @@ export interface CheckContext {
   prev?: PlanEntry;
   /** 이동 방법이 적혀 있지 않은 일정에서 주차를 볼지 */
   car: boolean;
+  /** 문진표의 기다릴 수 있는 시간 */
+  wait?: WaitLimit;
 }
 
 /** 일정 하나(후보도 같은 꼴로)를 살핀다. 심한 것부터 */
-export function checkEntry(e: Target, { prev, car }: CheckContext): CheckItem[] {
+export function checkEntry(e: Target, { prev, car, wait }: CheckContext): CheckItem[] {
   if (e.transport) return [];
   const out: CheckItem[] = [];
   const add = (key: CheckItem['key'], label: string, level: CheckLevel, text: string) => out.push({ key, label, level, text });
@@ -229,6 +235,13 @@ export function checkEntry(e: Target, { prev, car }: CheckContext): CheckItem[] 
   } else if (order) add('order', '라스트오더', NONE.test(order) ? 'ok' : 'warn', order);
   else if (meal) add('order', '라스트오더', 'unknown', '마지막 주문 시각을 확인해 주세요');
 
+  // 웨이팅: 문진표에서 정한 시간과 견준다
+  if (c.waitMin !== undefined) {
+    const over = wait && (c.waitMin > wait.dropMin ? 'drop' : c.waitMin > wait.askMin ? 'ask' : null);
+    add('wait', '웨이팅', over === 'drop' ? 'bad' : over === 'ask' ? 'warn' : 'ok',
+      `예상 ${spanText(c.waitMin)}${over === 'drop' ? ` · 뺄 기준(${spanText(wait!.dropMin)})을 넘습니다` : over === 'ask' ? ` · 물어볼 기준(${spanText(wait!.askMin)})을 넘습니다` : ''}`);
+  } else if (meal && wait) add('wait', '웨이팅', 'unknown', '그 시간대에 얼마나 기다리는지 확인해 주세요');
+
   // 정기휴일 · 공휴일
   if (closedText) {
     const shut = closedOn(closedText, e.date);
@@ -285,10 +298,10 @@ export interface EntryReport {
   items: CheckItem[];
 }
 /** 오늘부터의 일정 가운데 살펴볼 것이 있는 것 */
-export function checkPlan(plan: { entries: PlanEntry[]; stays?: Stay[] }, car: boolean, today: string): EntryReport[] {
+export function checkPlan(plan: { entries: PlanEntry[]; stays?: Stay[]; basics?: { survey?: { wait?: WaitLimit } } }, car: boolean, today: string): EntryReport[] {
   return plan.entries
     .filter((e) => e.date >= today && !e.transport)
-    .map((entry) => ({ entry, items: checkEntry(entry, { prev: prevOf(plan.entries, plan.stays ?? [], entry), car }) }))
+    .map((entry) => ({ entry, items: checkEntry(entry, { prev: prevOf(plan.entries, plan.stays ?? [], entry), car, wait: plan.basics?.survey?.wait }) }))
     .filter((r) => r.items.some((i) => i.level !== 'ok'));
 }
 export const countLevel = (rs: EntryReport[], level: CheckLevel) => rs.reduce((n, r) => n + r.items.filter((i) => i.level === level).length, 0);

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { BASICS_MAX, travelOf } from '../services/planBasics';
-import { describeError } from '../services/planStore';
-import { SURVEY_PARTS, type PlanSurvey } from '../services/planSurvey';
+import { describeError, refreshPlansFromDrive } from '../services/planStore';
+import { SURVEY_PARTS, waitText, type PlanSurvey } from '../services/planSurvey';
+import { useByosSyncState } from '../services/hooks';
 import { Icon } from './Icon';
 import { SurveySheet } from './SurveySheet';
 import page from './Page.module.css';
@@ -25,9 +26,21 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
 
   if (!onSave && !text && !survey) return null;
   const picked = [{ id: 'who' as const, label: '동행' }, ...SURVEY_PARTS].filter((p) => survey?.[p.id]?.length);
+  const wait = survey?.wait;
   const editing = !!onSave && (draft !== null || !text);
   const value = draft ?? text;
   const travel = travelOf(value);
+
+  /** 로그인했는데 Drive 연결이 끊겨 올리지 못한 채로 있는가 */
+  const sync = useByosSyncState();
+  const unsent = (sync.status === 'need-auth' || sync.status === 'error') && sync.pendingCount > 0;
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    const res = await refreshPlansFromDrive();
+    if (res.error) setError(`Drive에 올리지 못했습니다: ${res.error}`);
+    setBusy(false);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -68,15 +81,22 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
       )}
       {travel && <p className={styles.note}>{NOTE[travel]}</p>}
       {/* 문진표: 고른 것만 종류마다 한 줄로 */}
-      {picked.length > 0 && (
+      {(picked.length > 0 || wait) && (
         <dl className={styles.survey}>
           {picked.map((p) => <div key={p.id}><dt>{p.label}</dt><dd>{survey![p.id]!.join(', ')}</dd></div>)}
+          {wait && <div><dt>대기</dt><dd>{waitText(wait)}</dd></div>}
         </dl>
       )}
       {onSaveSurvey && (
-        <button type="button" className={`${page.btn} ${styles.ask}`} onClick={() => setAsking(true)}>{picked.length ? '문진표 고치기' : '문진표로 고르기'}</button>
+        <button type="button" className={`${page.btn} ${styles.ask}`} onClick={() => setAsking(true)}>{picked.length || wait ? '문진표 고치기' : '문진표로 고르기'}</button>
       )}
       {asking && onSaveSurvey && <SurveySheet survey={survey} onSave={onSaveSurvey} onClose={() => setAsking(false)} />}
+      {onSave && unsent && (
+        <p className={styles.unsent} role="status">
+          <span>고친 내용이 이 기기에만 있습니다. 다른 기기와 AI는 아직 볼 수 없습니다.</span>
+          <button type="button" className={page.btn} disabled={busy} onClick={() => void send()}>Drive에 올리기</button>
+        </p>
+      )}
       {error && <p className={page.error} role="alert">{error}</p>}
     </section>
   );
