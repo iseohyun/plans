@@ -5,6 +5,7 @@ import type { Feed } from './feed';
 import { addFollowUp } from './planCandidates';
 import { cancelEntry, restoreEntry } from './entryCancel';
 import { dragEntry, type DropSlot } from './entryDrag';
+import { entryToStay } from './entryToStay';
 import { hashOf, stableJson, type MappedFeed } from './feedMap';
 import {
   CHOICE_LABEL,
@@ -506,6 +507,15 @@ export function saveStay(uid: string, planId: string, input: StayInput, stayId?:
     stays[i] = { ...input, ...point, id: stayId, ...(old.src ? { src: old.src } : {}) };
     return stays;
   });
+}
+
+/** 일정을 숙박으로 바꾼다(한 번에 저장) */
+export async function changeEntryToStay(_uid: string, planId: string, entryId: string, input: StayInput) {
+  const { row, plan } = await readPlanRow(planId);
+  const next = entryToStay(plan.entries, plan.stays, entryId, { ...input, id: newId() });
+  const stays = next.stays.sort(compareStays);
+  checkLimits(next.entries, stays);
+  await writePlanRow({ ...plan, entries: next.entries, stays }, row);
 }
 
 export function removeStay(uid: string, planId: string, stayId: string) {

@@ -1824,7 +1824,7 @@
 "진하기": "Opacity",
 "질문이나 답변 검색...": "Search questions and answers…",
 "집": "Home",
-"집에 돌아가 쉬는 것은 일정으로 넣지 않습니다. 「+ 숙박」에 집을 넣고 귀가 시각과 메모를 적어 주세요.": "Going home to rest is not an entry. Use \"+ Stay\" with your home, a return time and a note.",
+"집에 돌아가 쉬는 것은 일정으로 넣지 않습니다. 아래 분류에서 「숙박」을 고르고 귀가 시각과 메모를 적어 주세요.": "Going home to rest is not an entry. Pick \"Stay\" under Category below, then add a return time and a note.",
 "집합": "Meeting",
 "차 댈 곳을 정해 주세요": "choose where to park",
 "차를 댈 곳을 고르면": "Choose where to park to open it in",
@@ -2150,5 +2150,12 @@
 "옮겼습니다": "Moved",
 "옮기기 전으로 되돌렸습니다": "Move undone",
 "숙소와 교통편은 끌어서 옮기지 않습니다": "Stays and transport can't be dragged",
-"분리 · 합체 일정은 끌어서 옮기지 않습니다": "Split and merge items can't be dragged"
+"분리 · 합체 일정은 끌어서 옮기지 않습니다": "Split and merge items can't be dragged",
+"숙박 입력으로 바꿉니다": "Switches to the stay form",
+"일정 입력으로 돌아갑니다": "Back to the item form",
+"저장하면 일정": "Saving replaces the item",
+"대신 숙박으로 들어갑니다. 그 일정의 링크와 Plan B는 옮기지 않습니다.": "with a stay. Its links and Plan Bs are not carried over.",
+"이 밤에는 이미 숙박이 있습니다:": "There is already a stay this night:",
+"그 숙박 고치기": "Edit that stay",
+"전에 쓴 숙소": "Stays you used before"
 }

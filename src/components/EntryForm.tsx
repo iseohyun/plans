@@ -8,7 +8,7 @@ import { entryPhoneOf, parkingOf, hasPoint, isPosterLink, type Branch, type Entr
 import { safeUrl } from '../constants/platforms';
 import { usePatchSettings, useSettings } from '../services/settings';
 import { MISUSE_HINT, entryMisuse } from '../services/entryRules';
-import { UNIPALETTE_7X3, findCategory, pickNextCategoryColor } from '../services/categories';
+import { UNIPALETTE_7X3, findCategory, isStayCategory, pickNextCategoryColor } from '../services/categories';
 import { MERGE_MARK, SPLIT_MARK } from './branches';
 import type { LatLng } from './PlanMap';
 import page from './Page.module.css';
@@ -212,6 +212,8 @@ interface Props {
   /** 고칠 때만: 참여 취소 · 다시 참여 */
   onToggleCancelled?: () => void;
   cancelled?: boolean;
+  /** 분류에서 「숙박」을 고르면: 적던 값을 넘기고 숙박 상자로 바꾼다 */
+  onPickStay?: (draft: Draft) => void;
   /** 다른 곳(출처)에서 가져온 일정을 고칠 때 */
   sourced?: boolean;
   /** 해외 여행 플랜이면 그 쪽('jp' 일본 · 'world' 그 밖): 위치 찾기에 현지어 · 영어 이름 안내를 붙인다 */
@@ -231,7 +233,7 @@ const ABROAD_EXAMPLE = {
 } as const;
 
 /** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
-export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, onToggleCancelled, cancelled, sourced, abroad, split, embedded, titleId }: Props) {
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, onToggleCancelled, cancelled, onPickStay, sourced, abroad, split, embedded, titleId }: Props) {
   const { categories } = useSettings();
   const patchSettings = usePatchSettings();
   const [customMode, setCustomMode] = useState(false);
@@ -342,6 +344,10 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
   const commitCustomCategory = (): string | null => {
     const name = customName.trim();
     if (!name) return null;
+    if (onPickStay && isStayCategory({ id: '', name })) {
+      onPickStay(draft);
+      return null;
+    }
     const existing = categories.find((c) => c.name === name);
     if (existing) {
       if (existing.color.toUpperCase() !== customColor.toUpperCase()) {
@@ -366,10 +372,8 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
     e.preventDefault();
     if (customMode && customName.trim()) {
       const catId = commitCustomCategory();
-      if (catId) {
-        onSubmit({ ...draft, category: catId });
-        return;
-      }
+      if (catId) onSubmit({ ...draft, category: catId });
+      return;
     }
     onSubmit();
   };
@@ -418,6 +422,107 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           <span>제목<span className={styles.req}>*</span></span>
           <input value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="예: 해운대 점심, KTX 출발" required />
         </label>
+        {misuse && <p className={`${styles.wide} ${styles.note}`} role="status"><b>{MISUSE_HINT[misuse]}</b></p>}
+
+        {/* 2. 분류: 숙박을 고르면 아래 칸이 숙박 상자로 바뀌므로 제목 바로 다음에 둔다 (관광 · 식사 · 업무 · 활동 · 직접입력 + 오른쪽 정렬 색상 pair 선택) */}
+        <div className={`${styles.wide} ${styles.catField}`}>
+          <span className={styles.placeLabel}>분류</span>
+          <div className={styles.catPickRow}>
+            <div className={styles.catChips} role="radiogroup" aria-label="분류">
+              {[...categories, ...(onPickStay && !categories.some(isStayCategory) ? [{ id: 'stay', name: '숙박', color: '' }] : [])].map((cat) => {
+                const toStay = !!onPickStay && isStayCategory(cat);
+                const on = !customMode && (draft.category === cat.id || draft.category === cat.name);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    className={`${styles.catChipBtn} ${on ? styles.catChipBtnOn : ''}`}
+                    title={toStay ? '숙박 입력으로 바꿉니다' : undefined}
+                    onClick={() => {
+                      setCustomMode(false);
+                      if (toStay) return onPickStay(draft);
+                      set('category', on ? '' : cat.id);
+                    }}
+                  >
+                    {toStay
+                      ? <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg>
+                      : <span className={styles.catChipDot} style={{ backgroundColor: cat.color }} aria-hidden="true" />}
+                    {cat.name}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={customMode}
+                className={`${styles.catChipBtn} ${customMode ? styles.catChipBtnOn : ''}`}
+                onClick={() => {
+                  setCustomMode(true);
+                  setCustomColor(pickNextCategoryColor(categories));
+                }}
+              >
+                직접입력
+              </button>
+            </div>
+            <button
+              type="button"
+              className={styles.catColorBtn}
+              disabled={!activeCat && !customMode}
+              title={activeCat || customMode ? `분류 색상 변경 (${activeColor})` : '분류를 먼저 선택해 주세요'}
+              aria-label="분류 색상 선택"
+              aria-expanded={paletteOpen}
+              onClick={() => setPaletteOpen((v) => !v)}
+            >
+              <span className={styles.catColorSwatch} style={{ backgroundColor: activeColor }} aria-hidden="true" />
+            </button>
+          </div>
+          {customMode && (
+            <div className={styles.catCustomRow}>
+              <input
+                value={customName}
+                maxLength={24}
+                placeholder="새 분류 이름 입력 (예: 쇼핑, 휴식)"
+                onChange={(e) => setCustomName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitCustomCategory();
+                  }
+                }}
+              />
+              <button type="button" className={page.btn} disabled={!customName.trim()} onClick={() => commitCustomCategory()}>
+                추가
+              </button>
+            </div>
+          )}
+          {paletteOpen && (activeCat || customMode) && (
+            <div className={styles.catPaletteBox}>
+              <div className={styles.catPaletteGrid} role="group" aria-label="UniPalette 7×3 팔레트">
+                {UNIPALETTE_7X3.map((row, rIdx) =>
+                  row.map((hex, cIdx) => (
+                    <button
+                      key={`${rIdx}-${cIdx}`}
+                      type="button"
+                      className={`${styles.catPalCell} ${activeColor.toUpperCase() === hex.toUpperCase() ? styles.catPalOn : ''}`}
+                      style={{ backgroundColor: hex }}
+                      title={hex}
+                      aria-label={`색상 ${hex}`}
+                      onClick={() => pickCategoryColor(hex)}
+                    />
+                  )),
+                )}
+              </div>
+              <label className={styles.catCustomColor}>
+                <span>직접 선택</span>
+                <input type="color" value={activeColor} onChange={(e) => pickCategoryColor(e.target.value)} />
+                <code>{activeColor}</code>
+              </label>
+            </div>
+          )}
+        </div>
+
         {split && !draft.name.includes(SPLIT_MARK) && !draft.name.includes(MERGE_MARK) && (
           <div className={`${styles.wide} ${styles.seg}`} role="radiogroup" aria-label="갈래" title="일행이 나뉜 동안 이 일정을 하는 쪽">
             {([['', '같이'], ['L', '왼쪽 갈래'], ['R', '오른쪽 갈래']] as const).map(([b, label]) => (
@@ -434,7 +539,7 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           </p>
         )}
 
-        {/* 2. 주소 · 위치 찾기 */}
+        {/* 3. 주소 · 위치 찾기 */}
         <div className={`${styles.wide} ${styles.locField}`}>
           <label htmlFor="entry-address">주소 · 위치 찾기</label>
           <div className={styles.searchRow}>
@@ -531,7 +636,7 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           </div>
         </div>
 
-        {/* 3. 날짜 · 4. 시간 */}
+        {/* 4. 날짜 · 5. 시간 */}
         <label>
           <span>날짜<span className={styles.req}>*</span></span>
           <input type="date" value={draft.date} onChange={(e) => set('date', e.target.value)} required />
@@ -543,102 +648,6 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
             ~
             <input type="time" value={draft.end} onChange={(e) => set('end', e.target.value)} aria-label="끝 시각" />
           </div>
-        </div>
-
-        {misuse && <p className={`${styles.wide} ${styles.note}`} role="status"><b>{MISUSE_HINT[misuse]}</b></p>}
-
-        {/* 5. 분류 (관광 · 식사 · 업무 · 활동 · 직접입력 + 오른쪽 정렬 색상 pair 선택) */}
-        <div className={`${styles.wide} ${styles.catField}`}>
-          <span className={styles.placeLabel}>분류</span>
-          <div className={styles.catPickRow}>
-            <div className={styles.catChips} role="radiogroup" aria-label="분류">
-              {categories.map((cat) => {
-                const on = !customMode && (draft.category === cat.id || draft.category === cat.name);
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    className={`${styles.catChipBtn} ${on ? styles.catChipBtnOn : ''}`}
-                    onClick={() => {
-                      setCustomMode(false);
-                      set('category', on ? '' : cat.id);
-                    }}
-                  >
-                    <span className={styles.catChipDot} style={{ backgroundColor: cat.color }} aria-hidden="true" />
-                    {cat.name}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={customMode}
-                className={`${styles.catChipBtn} ${customMode ? styles.catChipBtnOn : ''}`}
-                onClick={() => {
-                  setCustomMode(true);
-                  setCustomColor(pickNextCategoryColor(categories));
-                }}
-              >
-                직접입력
-              </button>
-            </div>
-            <button
-              type="button"
-              className={styles.catColorBtn}
-              disabled={!activeCat && !customMode}
-              title={activeCat || customMode ? `분류 색상 변경 (${activeColor})` : '분류를 먼저 선택해 주세요'}
-              aria-label="분류 색상 선택"
-              aria-expanded={paletteOpen}
-              onClick={() => setPaletteOpen((v) => !v)}
-            >
-              <span className={styles.catColorSwatch} style={{ backgroundColor: activeColor }} aria-hidden="true" />
-            </button>
-          </div>
-          {customMode && (
-            <div className={styles.catCustomRow}>
-              <input
-                value={customName}
-                maxLength={24}
-                placeholder="새 분류 이름 입력 (예: 쇼핑, 휴식)"
-                onChange={(e) => setCustomName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitCustomCategory();
-                  }
-                }}
-              />
-              <button type="button" className={page.btn} disabled={!customName.trim()} onClick={() => commitCustomCategory()}>
-                추가
-              </button>
-            </div>
-          )}
-          {paletteOpen && (activeCat || customMode) && (
-            <div className={styles.catPaletteBox}>
-              <div className={styles.catPaletteGrid} role="group" aria-label="UniPalette 7×3 팔레트">
-                {UNIPALETTE_7X3.map((row, rIdx) =>
-                  row.map((hex, cIdx) => (
-                    <button
-                      key={`${rIdx}-${cIdx}`}
-                      type="button"
-                      className={`${styles.catPalCell} ${activeColor.toUpperCase() === hex.toUpperCase() ? styles.catPalOn : ''}`}
-                      style={{ backgroundColor: hex }}
-                      title={hex}
-                      aria-label={`색상 ${hex}`}
-                      onClick={() => pickCategoryColor(hex)}
-                    />
-                  )),
-                )}
-              </div>
-              <label className={styles.catCustomColor}>
-                <span>직접 선택</span>
-                <input type="color" value={activeColor} onChange={(e) => pickCategoryColor(e.target.value)} />
-                <code>{activeColor}</code>
-              </label>
-            </div>
-          )}
         </div>
 
         {/* 6. 전화번호 · 7. 운영시간 · 8. 휴무일 */}

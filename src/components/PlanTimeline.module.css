@@ -59,6 +59,8 @@
 /* 길게 누르기: 글자 고르기 · 브라우저 메뉴가 끼어들지 않게. 잡히면 테두리로 알린다 */
 .row[data-hold] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .row[data-held] { background: var(--active); box-shadow: inset 0 0 0 2px var(--accent); }
+/* 끄는 동안에는 뒤의 놓일 자리가 비치게 흐리게, 테두리도 연하게 */
+.row[data-dragging] { opacity: 0.55; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
 /* 끄는 동안 놓일 자리와 그 자리의 날짜 · 시각 */
 .dropLine { position: absolute; left: 0; right: 0; z-index: 4; height: 0; border-top: 3px solid var(--accent); pointer-events: none; }
 .dropLine span {

@@ -15,5 +15,5 @@ export function entryMisuse(name: string, categoryName?: string): EntryMisuse | 
 
 export const MISUSE_HINT: Record<EntryMisuse, string> = {
   move: '이동은 일정으로 넣지 않습니다. 앞뒤 일정을 누르고 「↑교통편」 · 「↓교통편」에서 넣어 주세요. KTX처럼 예약한 편은 「+ 교통편」입니다.',
-  home: '집에 돌아가 쉬는 것은 일정으로 넣지 않습니다. 「+ 숙박」에 집을 넣고 귀가 시각과 메모를 적어 주세요.',
+  home: '집에 돌아가 쉬는 것은 일정으로 넣지 않습니다. 아래 분류에서 「숙박」을 고르고 귀가 시각과 메모를 적어 주세요.',
 };

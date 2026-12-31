@@ -43,6 +43,10 @@ interface Props {
   onDeleteEntry?: () => Promise<void> | void;
   /** Plan A: 참여 취소 · 다시 참여 */
   onToggleCancelled?: () => Promise<void> | void;
+  /** Plan A: 분류에서 「숙박」을 고르면 숙박 상자로 */
+  onPickStay?: (draft: Draft) => void;
+  /** 숙박 상자에서 돌아왔을 때 적던 값 */
+  initialDraft?: Draft;
   /** Plan A: 헤더의 ↑ 교통편('to') · ↓ 교통편('from') 버튼 클릭 시 */
   onQuickTransit?: (dir: 'to' | 'from') => void;
   /** 위쪽 / 아래쪽에 이미 교통편이 등록되어 있으면 해당 방향 버튼을 숨긴다 */
@@ -123,6 +127,8 @@ export function EntryDetailSheet({
   onSaveEntry,
   onDeleteEntry,
   onToggleCancelled,
+  onPickStay,
+  initialDraft,
   onQuickTransit,
   hasUpperTransit = false,
   hasLowerTransit = false,
@@ -159,7 +165,7 @@ export function EntryDetailSheet({
   const [editing, setEditing] = useState(initialEdit && !readOnly);
   const [busy, setBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(entry));
+  const [draft, setDraft] = useState<Draft>(() => initialDraft ?? draftFrom(entry));
   const [fCategory, setFCategory] = useState<string>(currentCat?.id ?? '');
   const [fAddress, setFAddress] = useState(address);
   const [fHours, setFHours] = useState(hours);
@@ -411,6 +417,7 @@ export function EntryDetailSheet({
           error={editError}
           onSubmit={(override) => void submitMainEdit(override)}
           onClose={onClose}
+          onPickStay={onPickStay}
           onRemove={
             onDeleteEntry
               ? async () => {

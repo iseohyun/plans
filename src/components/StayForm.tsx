@@ -8,6 +8,8 @@ import { collectStayPresets, loadFavoriteStays, matchesStayQuery, toggleFavorite
 import { openKoreanAddressSearch, searchGlobalAddress, type GlobalAddressResult, type KoreanAddressPick } from '../services/addressSearch';
 import { GEOCODER_CREDIT } from '../services/geocode';
 import { checkInAt, isHomeName } from '../services/stayOrder';
+import { isStayCategory } from '../services/categories';
+import { useSettings } from '../services/settings';
 import { dayLabel } from './planFocus';
 import page from './Page.module.css';
 import { AssetImg } from './AssetImg';
@@ -43,6 +45,8 @@ export interface StayDraft {
   memo: string;
   parking?: ParkingInfo;
   rating?: string;
+  /** 숙소 좌표. 주소를 그대로 둔 동안만 저장한다 */
+  point?: { lat: number; lng: number; address: string };
 }
 
 /** 날짜 사이 줄의 「+ 숙박」에서 열 때: 그 밤의 체크인 · 체크아웃 날짜를 채워 둔다 */
@@ -65,6 +69,35 @@ export function stayDraftFrom(s: StayInput): StayDraft {
     vatIncluded: !!s.vatIncluded,
     breakfast: !!s.breakfast,
   } as StayDraft;
+}
+
+/** 전에 쓴 숙소의 이름 · 주소 · 위치와 예약자 같은 값을 채운다. 날짜 · 가격 · 예약번호는 물려받지 않는다 */
+export function withKnownStay(draft: StayDraft, st: Stay): StayDraft {
+  return {
+    ...draft,
+    name: st.name,
+    address: st.address ?? draft.address,
+    addressEn: st.addressEn ?? draft.addressEn,
+    // 집의 귀가 시각은 날마다 다르므로 물려받지 않는다
+    checkInFrom: isHomeName(st.name) ? '' : st.checkInFrom ?? draft.checkInFrom,
+    checkInTo: st.checkInTo ?? draft.checkInTo,
+    checkOutBy: st.checkOutBy ?? draft.checkOutBy,
+    currency: st.currency ?? draft.currency,
+    vatIncluded: st.vatIncluded ?? draft.vatIncluded,
+    payment: st.payment ?? draft.payment,
+    site: st.site ?? draft.site,
+    bookingUrl: st.bookingUrl ?? draft.bookingUrl,
+    guestName: st.guestName ?? draft.guestName,
+    guestNameEn: st.guestNameEn ?? draft.guestNameEn,
+    email: st.email ?? draft.email,
+    phone: st.phone ?? draft.phone,
+    room: st.room ?? draft.room,
+    breakfast: st.breakfast ?? draft.breakfast,
+    cancelPolicy: st.cancelPolicy ?? draft.cancelPolicy,
+    parking: st.parking ?? draft.parking,
+    rating: st.rating ?? draft.rating,
+    point: typeof st.lat === 'number' && typeof st.lng === 'number' ? { lat: st.lat, lng: st.lng, address: st.address ?? draft.address } : undefined,
+  };
 }
 
 /** 빈 칸은 빼고 저장할 모양으로. 맞지 않으면 까닭을 던진다 */
@@ -105,6 +138,7 @@ export function stayInputFrom(d: StayDraft): StayInput {
     memo: t(d.memo.replace(/\r\n?/g, '\n')),
     parking: d.parking,
     rating: d.rating,
+    ...(d.point && d.point.address.trim() === d.address.trim() ? { lat: d.point.lat, lng: d.point.lng } : {}),
   };
 }
 
@@ -120,6 +154,12 @@ interface Props {
   /** 이전 숙박 자동 완성 · 초성 검색 · 즐겨찾기 추천용 전체 플랜 목록 */
   allPlans?: Plan[];
   titleId?: string;
+  /** 일정 상자의 분류에서 「숙박」을 골라 왔을 때: 다른 분류를 고르면 다시 일정 상자로 */
+  onBackToEntry?: (category: string) => void;
+  /** 숙박으로 바꾸는 일정의 이름. 저장하면 그 일정은 없어진다 */
+  replaces?: string;
+  /** 그 밤에 이미 있는 숙박과 그것을 고치러 가기 */
+  sameNight?: { name: string; onOpen: () => void };
 }
 
 /** 날짜 칸 옆에 붙이는 요일: 2026-12-11 → (금) */
@@ -129,7 +169,8 @@ const weekday = (date: string) => (date ? dayLabel(date).slice(5) : '');
  * 숙박 예약 상자: 상호 · 주소 · 체크인/아웃 · 가격 · 예약번호 · 예약자 · 기타.
  * 예약번호 PIN은 가려 두고 「보기」로 보인다. 모든 값은 본인만 읽는 플랜 문서에만 저장한다.
  */
-export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose, allPlans = [], titleId }: Props) {
+export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRemove, onClose, allPlans = [], titleId, onBackToEntry, replaces, sameNight }: Props) {
+  const { categories } = useSettings();
   const [showPin, setShowPin] = useState(false);
   const [imgBusy, setImgBusy] = useState(false);
   const [imgError, setImgError] = useState<string | null>(null);
@@ -221,30 +262,7 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
   }, [dropOpen]);
 
   const applyPreset = (st: Stay) => {
-    onChange({
-      ...draft,
-      name: st.name,
-      address: st.address ?? draft.address,
-      addressEn: st.addressEn ?? draft.addressEn,
-      // 집의 귀가 시각은 날마다 다르므로 물려받지 않는다
-      checkInFrom: isHomeName(st.name) ? '' : st.checkInFrom ?? draft.checkInFrom,
-      checkInTo: st.checkInTo ?? draft.checkInTo,
-      checkOutBy: st.checkOutBy ?? draft.checkOutBy,
-      currency: st.currency ?? draft.currency,
-      vatIncluded: st.vatIncluded ?? draft.vatIncluded,
-      payment: st.payment ?? draft.payment,
-      site: st.site ?? draft.site,
-      bookingUrl: st.bookingUrl ?? draft.bookingUrl,
-      guestName: st.guestName ?? draft.guestName,
-      guestNameEn: st.guestNameEn ?? draft.guestNameEn,
-      email: st.email ?? draft.email,
-      phone: st.phone ?? draft.phone,
-      room: st.room ?? draft.room,
-      breakfast: st.breakfast ?? draft.breakfast,
-      cancelPolicy: st.cancelPolicy ?? draft.cancelPolicy,
-      parking: st.parking ?? draft.parking,
-      rating: st.rating ?? draft.rating,
-    });
+    onChange(withKnownStay(draft, st));
     setDropOpen(false);
   };
 
@@ -304,6 +322,15 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
         </button>
       </div>
       <div className={styles.form}>
+        {replaces && (
+          <p className={`${styles.wide} ${styles.note}`}>저장하면 일정 <b translate="no">「{replaces}」</b> 대신 숙박으로 들어갑니다. 그 일정의 링크와 Plan B는 옮기지 않습니다.</p>
+        )}
+        {sameNight && (
+          <p className={`${styles.wide} ${styles.note}`} role="status">
+            이 밤에는 이미 숙박이 있습니다: <b translate="no">{sameNight.name}</b>{' '}
+            <button type="button" className={styles.linkBtn} onClick={sameNight.onOpen}>그 숙박 고치기</button>
+          </p>
+        )}
         <div ref={nameBoxRef} className={`${styles.wide} ${s.nameField}`}>
           <label>
             <span>상호명(별명) <span className={styles.req}>(꼭)</span></span>
@@ -397,6 +424,42 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
             </ul>
           )}
         </div>
+        {onBackToEntry && (
+          <div className={`${styles.wide} ${styles.catField}`}>
+            <span className={styles.placeLabel}>분류</span>
+            <div className={styles.catChips} role="radiogroup" aria-label="분류">
+              {[...categories, ...(categories.some(isStayCategory) ? [] : [{ id: 'stay', name: '숙박', color: '' }])].map((cat) => {
+                const on = isStayCategory(cat);
+                return (
+                  <button key={cat.id} type="button" role="radio" aria-checked={on} disabled={busy}
+                    className={`${styles.catChipBtn} ${on ? styles.catChipBtnOn : ''}`}
+                    title={on ? undefined : '일정 입력으로 돌아갑니다'}
+                    onClick={() => { if (!on) onBackToEntry(cat.id); }}>
+                    {on
+                      ? <svg className="ico ico-14" aria-hidden="true"><use href="/icons.svg#i-bed" /></svg>
+                      : <span className={styles.catChipDot} style={{ backgroundColor: cat.color }} aria-hidden="true" />}
+                    {cat.name}
+                  </button>
+                );
+              })}
+            </div>
+            {presets.length > 0 && (
+              <>
+                <span className={styles.placeLabel}>전에 쓴 숙소</span>
+                <div className={styles.catChips} role="group" aria-label="전에 쓴 숙소">
+                  {presets.slice(0, 6).map((p) => (
+                    <button key={p.name} type="button" translate="no" disabled={busy} aria-pressed={p.name === trimmedName}
+                      className={`${styles.catChipBtn} ${p.name === trimmedName ? styles.catChipBtnOn : ''}`}
+                      // 일정에 적은 시각은 그대로 둔다
+                      onClick={() => { onChange({ ...withKnownStay(draft, p.stay), checkInFrom: draft.checkInFrom }); setDropOpen(false); }}>
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <div className={`${styles.wide} ${s.addrField}`}>
           <label>
             <span>주소</span>

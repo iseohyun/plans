@@ -79,13 +79,17 @@ export function buildOrderedPaletteColors(): string[] {
 
 const ORDERED_PALETTE = buildOrderedPaletteColors();
 
-/** 기본 제공 일정 카테고리 4종 (1, 4, 2, 6번 색 자동 배정) */
+/** 기본 제공 일정 카테고리 5종 (1, 4, 2, 6, 3번 색 자동 배정). 숙박은 고르면 숙박 상자로 바뀐다 */
 export const DEFAULT_CATEGORIES: PlanCategory[] = [
   { id: 'sightseeing', name: '관광', color: ORDERED_PALETTE[0] }, // 1번 색
   { id: 'meal', name: '식사', color: ORDERED_PALETTE[1] },        // 4번 색
   { id: 'work', name: '업무', color: ORDERED_PALETTE[2] },        // 2번 색
   { id: 'activity', name: '활동', color: ORDERED_PALETTE[3] },    // 6번 색
+  { id: 'stay', name: '숙박', color: ORDERED_PALETTE[4] },        // 3번 색
 ];
+
+/** 숙박 분류인가: 기본 분류이거나 사람이 만든 「숙박」 · 「숙소」 */
+export const isStayCategory = (c: Pick<PlanCategory, 'id' | 'name'>) => c.id === 'stay' || c.name === '숙박' || c.name === '숙소';
 
 /** 기존 카테고리들이 사용 중인 색을 피해 최대 거리 순서로 다음 추천 색을 고른다 */
 export function pickNextCategoryColor(existing: PlanCategory[]): string {
@@ -100,7 +104,7 @@ export function pickNextCategoryColor(existing: PlanCategory[]): string {
 export function categoryIcon(cat?: PlanCategory): 'meal' | 'bed' | undefined {
   if (!cat) return undefined;
   if (cat.id === 'meal' || cat.name === '식사') return 'meal';
-  return cat.name === '숙박' || cat.name === '숙소' ? 'bed' : undefined;
+  return isStayCategory(cat) ? 'bed' : undefined;
 }
 
 /** id 또는 이름으로 카테고리 찾기 */

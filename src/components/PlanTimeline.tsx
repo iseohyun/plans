@@ -771,7 +771,7 @@ export function PlanTimeline({
         const span = (a?.kind === 'seen' || a?.kind === 'changed') && a.start ? { start: a.start, end: a.end } : null;
         const check = !!actual && needsCheck(e, a);
         return (
-          <div key={e.id} {...(onHold ? hold.item(r.idx) : {})} data-entry={e.id} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter, ...(dragged?.id === e.id && canDrag(e) ? { transform: `translateY(${hold.drag?.dy ?? 0}px)`, zIndex: 3 } : {}) }}>
+          <div key={e.id} {...(onHold ? hold.item(r.idx) : {})} data-entry={e.id} data-dragging={dragged?.id === e.id && canDrag(e) ? '' : undefined} className={cls.join(' ')} style={{ top: r.top, height: ENTRY_H, paddingLeft: gutter, ...(dragged?.id === e.id && canDrag(e) ? { transform: `translateY(${hold.drag?.dy ?? 0}px)`, zIndex: 3 } : {}) }}>
             <button
               className={styles.entryBtn}
               onClick={() => {

@@ -3,7 +3,7 @@ import { usePatchSettings, useSettings, type PlanView } from '../services/settin
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
-import { changeMove, createPlan, describeError, dropEntry, insertFollowUp, patchEntry, putBackEntries, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
+import { changeEntryToStay, changeMove, createPlan, describeError, dropEntry, insertFollowUp, patchEntry, putBackEntries, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
 import { rememberBack, stopTrack } from './rideTrack';
@@ -46,11 +46,13 @@ import { PrismText } from './PrismText';
 import { StayView } from './StayView';
 import { EntryHoldSheet, type AddKind } from './EntryHoldSheet';
 import { canDrag, type DropSlot } from '../services/entryDrag';
+import { pickKnownStay, stayOnNight } from '../services/entryToStay';
+import { collectStayPresets, loadFavoriteStays } from '../services/stayHistory';
 import { PlanManageSheet } from './PlanManageSheet';
 import { timeAfter } from '../services/entryTime';
 import { TransportForm, emptyTransport, transportDraftFrom, transportInputFrom, type TransportDraft } from './TransportForm';
 import { TransportView } from './TransportView';
-import { StayForm, emptyStay, stayDraftFrom, stayInputFrom, type StayDraft } from './StayForm';
+import { StayForm, emptyStay, stayDraftFrom, stayInputFrom, withKnownStay, type StayDraft } from './StayForm';
 import { PlanTimeline, nextDay } from './PlanTimeline';
 import { FeedImport } from './FeedImport';
 import { SourceBar } from './SourceBar';
@@ -444,7 +446,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   const [place, setPlace] = useState<PlaceTarget | null>(null);
   const actualView = view === 'actual' && !!plan.actual && !!actualMatch;
   /** 상세 정보(JSON) · 통합 편집 서랍 대상 (altIndex가 있으면 Plan B/C/D 후보 상세) */
-  const [detailTarget, setDetailTarget] = useState<{ entryId: string; altIndex?: number; fromScenario?: boolean; initialEdit?: boolean } | null>(null);
+  const [detailTarget, setDetailTarget] = useState<{ entryId: string; altIndex?: number; fromScenario?: boolean; initialEdit?: boolean; draft?: Draft } | null>(null);
   /** 상세 서랍 헤더 ↑/↓ 교통편 또는 다시 고르기 버튼으로 열리는 교통편 선택 서랍 */
   const [trPop, setTrPop] = useState<{ entryId: string; dir: 'from' | 'to'; add?: boolean } | null>(null);
   /** 시나리오 검토(Plan B/C/D) 서랍 대상 일정 id */
@@ -746,7 +748,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     }
   };
   /** 숙박 상자: id가 null이면 새 숙박 */
-  const [stayForm, setStayForm] = useState<{ id: string | null; draft: StayDraft } | null>(null);
+  const [stayForm, setStayForm] = useState<{ id: string | null; draft: StayDraft; /** 일정 상자에서 왔으면 그 일정(새 일정이면 null)과 적던 값 */ from?: { entryId: string | null; draft: Draft } } | null>(null);
   const [stayBusy, setStayBusy] = useState(false);
   const [stayError, setStayError] = useState<string | null>(null);
   /** 교통편 상자: id가 null이면 새 교통편 */
@@ -1071,11 +1073,37 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   const closeStayView = useCallback(() => setStayViewId(null), []);
 
   /** 숙박 서랍 열기(일정 상자는 닫는다) */
-  const openStay = (id: string | null, draft: StayDraft) => {
+  const openStay = (id: string | null, draft: StayDraft, from?: { entryId: string | null; draft: Draft }) => {
     if (formOpen) closeForm();
     setTrForm(null);
     setStayError(null);
-    setStayForm({ id, draft });
+    setStayForm({ id, draft, ...(from ? { from } : {}) });
+  };
+
+  /** 일정 상자의 분류에서 「숙박」을 고르면: 전에 쓴 숙소의 위치를 채워 숙박 상자로 바꾼다 */
+  const pickStay = (entryId: string | null, d: Draft) => {
+    const old = entryId ? plan.entries.find((x) => x.id === entryId) : undefined;
+    const known = pickKnownStay({ name: d.name, date: d.date, located: !!d.point || !!d.address.trim() || !!d.place.trim() },
+      plan.stays, collectStayPresets(allPlans, loadFavoriteStays()).map((p) => p.stay));
+    const base = emptyStay(d.date, d.date ? nextDay(d.date) : '');
+    const address = d.address.trim();
+    const parking = parkingOf({ ...parkingOf(old?.details?.parking), onsite: d.parking });
+    const typed: StayDraft = {
+      ...base, name: d.name.trim() || d.place.trim(), address, phone: d.phone.trim(),
+      ...(d.point ? { point: { lat: d.point.lat, lng: d.point.lng, address } } : {}),
+      ...(parking ? { parking } : {}),
+    };
+    const filled = known ? withKnownStay(base, known) : typed;
+    setDetailTarget(null);
+    openStay(null, { ...filled, memo: d.memo, ...(d.time ? { checkInFrom: d.time } : {}) }, { entryId, draft: d });
+  };
+  const backToEntry = (category: string) => {
+    if (!stayForm?.from) return;
+    const from = { ...stayForm.from, draft: { ...stayForm.from.draft, category } };
+    setStayForm(null);
+    if (from.entryId) return setDetailTarget({ entryId: from.entryId, initialEdit: true, draft: from.draft });
+    openNew(from.draft.date, from.draft.time);
+    setDraft(from.draft);
   };
 
   /** 읽기 모드의 연필 → 「식사 넣기」: 고른 일정과 같은 날, 한 시간 뒤(끼니는 그 시각에 맞춰) */
@@ -1262,7 +1290,8 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     }
     setStayBusy(true);
     try {
-      await saveStay(uid, plan.id, input, stayForm.id ?? undefined);
+      if (stayForm.from?.entryId) await changeEntryToStay(uid, plan.id, stayForm.from.entryId, input);
+      else await saveStay(uid, plan.id, input, stayForm.id ?? undefined);
       setStayForm(null);
     } catch (err) {
       console.error('[plans] 숙박 저장 실패', err);
@@ -1728,6 +1757,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         onSubmit={submit}
         onClose={closeForm}
         onRemove={editingEntry ? () => remove(editingEntry) : undefined}
+        onPickStay={(d) => pickStay(editingId, d)}
         sourced={!!editingEntry?.src}
         abroad={abroad}
         split={draftSplit}
@@ -1861,6 +1891,12 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
               onClose={() => setStayForm(null)}
               allPlans={allPlans}
               titleId="stay-form-title"
+              onBackToEntry={stayForm.from ? backToEntry : undefined}
+              replaces={stayForm.from?.entryId ? plan.entries.find((x) => x.id === stayForm.from?.entryId)?.name : undefined}
+              sameNight={(() => {
+                const st = stayForm.id ? undefined : stayOnNight(plan.stays, stayForm.draft.checkIn);
+                return st && { name: st.name, onOpen: () => openStay(st.id, stayDraftFrom(st)) };
+              })()}
             />
           </BottomSheet>
         )}
@@ -1975,6 +2011,8 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
             split={inSplitAt(plan.entries, de.date, de.time ?? '', de.id)}
             readOnly={readOnly}
             initialEdit={detailTarget.initialEdit}
+            initialDraft={detailTarget.draft}
+            onPickStay={readOnly || altIdx !== undefined || de.transport || de.name.includes(SPLIT_MARK) || de.name.includes(MERGE_MARK) ? undefined : (d) => pickStay(de.id, d)}
             hasUpperTransit={hasUpperTransit}
             hasLowerTransit={hasLowerTransit}
             onClose={() => setDetailTarget(null)}
