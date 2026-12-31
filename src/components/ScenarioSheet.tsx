@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
 import { openKoreanAddressSearch } from '../services/addressSearch';
 import { lookupRegion } from '../services/regionLookup';
-import { distanceKm } from '../services/nearStation';
+import { distanceText, type Here } from '../services/here';
 import { newId } from '../services/planStore';
 import { entryPhoneOf, hasPoint, planAltLabel, type EntryDetails, type PlanAlternative, type PlanEntry } from '../types/plan';
 import page from './Page.module.css';
@@ -17,6 +17,8 @@ interface Props {
   /** 현재 지도에서 검토 중인 후보(-1 = Plan A, 0 = Plan B, 1 = Plan C …, null = 없음) */
   activeAltIndex: number | null;
   readOnly?: boolean;
+  /** 현재 위치(알 때만). 후보마다 여기서의 직선 거리를 적는다 */
+  here?: Here | null;
   onClose: () => void;
   /** 지도에서 [이전 → 선택한 후보 → 다음] 검토만 반영 */
   onPreview: (altIndex: number | null) => void;
@@ -87,18 +89,11 @@ function draftFromAlt(alt: PlanAlternative): AltDraft {
   };
 }
 
-function fmtKm(a?: { lat?: number; lng?: number }, b?: { lat?: number; lng?: number }): string | null {
-  if (typeof a?.lat !== 'number' || typeof a?.lng !== 'number' || typeof b?.lat !== 'number' || typeof b?.lng !== 'number') {
-    return null;
-  }
-  const d = distanceKm([a.lat, a.lng], [b.lat, b.lng]);
-  return d < 1 ? `${Math.round(d * 1000)}m` : `${d.toFixed(1)}km`;
-}
-
 export function ScenarioSheet({
   entry,
   prevEntry,
   nextEntry,
+  here = null,
   activeAltIndex,
   readOnly = false,
   onClose,
@@ -240,11 +235,14 @@ export function ScenarioSheet({
   };
 
   const renderDist = (pt: { lat?: number; lng?: number }) => {
-    const dPrev = prevEntry && hasPoint(prevEntry) ? fmtKm(prevEntry, pt) : null;
-    const dNext = nextEntry && hasPoint(nextEntry) ? fmtKm(pt, nextEntry) : null;
+    const dPrev = prevEntry && hasPoint(prevEntry) ? distanceText(prevEntry, pt) : null;
+    const dNext = nextEntry && hasPoint(nextEntry) ? distanceText(pt, nextEntry) : null;
+    // 현재 위치를 알면 거기서의 거리만, 모르면 앞뒤 일정과의 거리
+    const dHere = distanceText(here, pt);
+    if (dHere) return <span className={s.dist} title="직선 거리">현재 위치에서 {dHere}</span>;
     if (!dPrev && !dNext) return null;
     return (
-      <span className={s.dist}>
+      <span className={s.dist} title="직선 거리">
         {dPrev ? `이전 ${dPrev}` : ''}
         {dPrev && dNext ? ' · ' : ''}
         {dNext ? `다음 ${dNext}` : ''}

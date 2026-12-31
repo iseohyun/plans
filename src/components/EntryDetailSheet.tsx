@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { distanceText, type Here } from '../services/here';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icon';
 import { EntryForm, detailsFromDraft, draftFrom, type Draft } from './EntryForm';
@@ -26,6 +27,8 @@ interface Props {
   readOnly?: boolean;
   /** true이면 서랍을 열자마자 편집 모드로 시작 */
   initialEdit?: boolean;
+  /** 현재 위치(알 때만). 후보 상세의 첫 줄에 여기서의 직선 거리를 적는다 */
+  here?: Here | null;
   onClose: () => void;
   /** 지도 아이콘: 행선지 지도 · 주차장 서랍 */
   onMap: (target: Omit<PlaceTarget, 'id'>) => void;
@@ -106,6 +109,7 @@ export function EntryDetailSheet({
   split = false,
   readOnly = false,
   initialEdit = false,
+  here = null,
   onClose,
   onMap,
   onSaveEntry,
@@ -179,7 +183,9 @@ export function EntryDetailSheet({
   type KvRow = { label: string; value: string; isPhone?: boolean; isRec?: boolean; colorDot?: string };
 
   // 1차 노출(최초 i 클릭): 전화번호 · 운영시간 · 휴무일 (이후 URL 링크 · 메모가 바로 이어짐)
+  const hereText = alt ? distanceText(here, alt) : null;
   const primaryTopRows: KvRow[] = [
+    ...(hereText ? [{ label: '거리', value: `현재 위치에서 ${hereText} (직선)` }] : []),
     ...(phone ? [{ label: '전화번호', value: phone, isPhone: true }] : []),
     ...(hours ? [{ label: '운영시간', value: hours }] : []),
     ...(closedDays ? [{ label: '휴무일', value: closedDays }] : []),

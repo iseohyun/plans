@@ -103,6 +103,8 @@
 .altBtn:hover { background: var(--active); color: var(--fg); }
 .altLabel { flex: none; padding: 0 7px; border: 1px dashed var(--accent); border-radius: var(--r-pill); color: var(--accent); font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
 .altName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 현재 위치에서의 직선 거리: 이름이 길어도 잘리지 않는다 */
+.altDist { flex: none; margin-left: auto; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 오른쪽 …(더보기) 액션 팝오버 */
 .moreWrap { position: relative; display: inline-flex; align-items: center; }
 .moreMenu {

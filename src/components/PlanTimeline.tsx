@@ -10,6 +10,7 @@ import { openInMap } from '../services/mapApp';
 import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
 import type { ActualTrack, ActualVisit } from '../types/plan';
 import { distanceKm } from '../services/nearStation';
+import { distanceText, type Here } from '../services/here';
 import { MOVE_MAX } from '../services/moveOptions';
 import { movePlanLabel, rideFacts } from '../services/moveSummary';
 import { formatDurationHHMM } from '../services/transitRecommend';
@@ -110,6 +111,8 @@ interface Props {
   onOpenDetails?: (e: PlanEntry) => void;
   /** Plan B 배지 또는 … → B 아이콘 클릭 시 시나리오(Plan B/C/D) 서랍 열기 */
   onOpenScenarios?: (e: PlanEntry) => void;
+  /** 현재 위치(알 때만). 펼친 후보 줄 오른쪽에 여기서의 직선 거리를 적는다 */
+  here?: Here | null;
 }
 
 type Row =
@@ -194,7 +197,7 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries: planned, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, stayPoints = NO_POINTS, editingStayId, onNewStay, onEditStay, onRemoveStay, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios,
+  entries: planned, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, stayPoints = NO_POINTS, editingStayId, onNewStay, onEditStay, onRemoveStay, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, here = null,
 }: Props) {
   /** 일정과 숙소를 한 줄로 */
   const entries = useMemo(() => withStays(planned, stays ?? [], stayPoints), [planned, stays, stayPoints]);
@@ -583,12 +586,14 @@ export function PlanTimeline({
         if (r.type === 'alt') {
           const alt = r.e.alternatives![r.idx];
           const label = planAltLabel(r.idx, alt.label);
+          const dist = distanceText(here, alt);
           return (
             <div key={`alt${r.e.id}:${alt.id}`} className={`${styles.row} ${styles.altRow} ${dimPast && r.e.date < today ? styles.past : ''}`} style={{ top: r.top, height: ALT_H, paddingLeft: gutter }}>
               <button type="button" className={styles.altBtn} onClick={() => onOpenScenarios?.(r.e)}
-                title={[entryTitle(alt), alt.memo].filter(Boolean).join(' · ')} aria-label={`${r.e.name}의 후보 ${label}: ${entryTitle(alt)}`}>
+                title={[entryTitle(alt), dist && `현재 위치에서 직선 ${dist}`, alt.memo].filter(Boolean).join(' · ')} aria-label={`${r.e.name}의 후보 ${label}: ${entryTitle(alt)}${dist ? `, 현재 위치에서 ${dist}` : ''}`}>
                 <span className={styles.altLabel}>{label}</span>
                 <span className={styles.altName}>{entryTitle(alt)}</span>
+                {dist && <span className={styles.altDist}>{dist}</span>}
               </button>
             </div>
           );

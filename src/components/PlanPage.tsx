@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
 import { changeMove, createPlan, deletePlan, describeError, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setPlanHidden, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
+import { useHere } from '../services/here';
 import { showToast } from '../services/toast';
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
 import { isStayId, neighborsOf, moveSlots, stayEntry, stayOfId, withStayStops } from '../services/stayOrder';
@@ -19,7 +20,7 @@ import { ScenarioSheet } from './ScenarioSheet';
 import { TransportPopover } from './TransportPopover';
 import type { RouteEndpoint } from '../services/transitRecommend';
 import { searchPlace, type GeoResult } from '../services/geocode';
-import { abroadOf, hasPoint, parkingOf, mapEntriesOf, planAltLabel, type ActualTrack, type ActualVisit, type EntryDetails, type EntryLink, type Move, type Plan, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
+import { abroadOf, hasPlanB, hasPoint, parkingOf, mapEntriesOf, planAltLabel, type ActualTrack, type ActualVisit, type EntryDetails, type EntryLink, type Move, type Plan, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
 import { JAPAN_PREFS_GEO, PROVINCES_GEO, japanMunisGeo } from '../services/geo';
 import { prefetchWants, type PrefetchState } from '../services/mapPrefetch';
 import { isJapanRegion } from '../constants/regions';
@@ -433,6 +434,8 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   const [trPop, setTrPop] = useState<{ entryId: string; dir: 'from' | 'to'; add?: boolean } | null>(null);
   /** 시나리오 검토(Plan B/C/D) 서랍 대상 일정 id */
   const [scenarioEntryId, setScenarioEntryId] = useState<string | null>(null);
+  /** 후보를 보이는 동안만 현재 위치를 묻는다: 후보마다 여기서의 거리 */
+  const here = useHere((settings.showPlanB && hasPlanB(plan)) || scenarioEntryId !== null || detailTarget?.altIndex !== undefined);
   /** 지도 시나리오 검토 프리뷰: altIndex === -1이면 Plan A, 0 이상이면 alternatives[altIndex] */
   const [scenarioPreview, setScenarioPreview] = useState<{ entryId: string; altIndex: number } | null>(null);
 
@@ -1691,6 +1694,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           readOnly={readOnly}
           onOpenDetails={(e) => setDetailTarget({ entryId: e.id })}
           onOpenScenarios={(e) => setScenarioEntryId(e.id)}
+          here={here}
         />
         {formOpen && !editingId && entryFormBox}
         {stayForm && (
@@ -1738,6 +1742,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             entry={se}
             prevEntry={plan.entries[idx - 1]}
             nextEntry={plan.entries[idx + 1]}
+            here={here}
             activeAltIndex={scenarioPreview?.entryId === se.id ? scenarioPreview.altIndex : null}
             readOnly={readOnly}
             onClose={() => setScenarioEntryId(null)}
@@ -1772,6 +1777,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             entry={de}
             altIndex={altIdx}
             badgeLabel={badgeLabel}
+            here={here}
             overseas={de.scope ? de.scope === 'overseas' : !!abroad}
             abroad={abroad}
             split={inSplitAt(plan.entries, de.date, de.time ?? '', de.id)}
