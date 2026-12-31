@@ -65,6 +65,18 @@ export function blurbOf(p: Place, max = 22): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
+/**
+ * 그 일정에 차로 닿는지(「주차공간 있음」 배지를 보일지). 헤더의 기준이 대중교통이면 아니다.
+ * 적어 둔 이동이 있으면 그것으로(택시는 댈 일이 없어 뺌), 없으면 헤더의 기준으로 정한다.
+ */
+export function comesByCar(move: { by?: string; mode?: string } | undefined, travelBy: 'car' | 'transit'): boolean {
+  if (travelBy !== 'car') return false;
+  const by = str(move?.by);
+  if (/택시/.test(by)) return false;
+  if (move?.mode) return move.mode === 'car';
+  return by ? /자차|자가용|승용차|렌터카|렌트|자동차|드라이브/.test(by) : true;
+}
+
 /** 주차 한 줄. ok면 그곳에 댈 수 있음, 모르면 null */
 export function parkingLine(p: Place): { ok: boolean; text: string } | null {
   const info = parkingOf(p.details?.parking);

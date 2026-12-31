@@ -8,7 +8,7 @@ import { categoryIcon, findCategory } from '../services/categories';
 import { areaGroups, continuationNote, continuations, dayLabel, entryTitle, inFocus, sameFocus, type Focus } from './planFocus';
 import { openInMap } from '../services/mapApp';
 import { AVERAGE, ratingsOf } from '../services/ratings';
-import { parkingLine } from '../services/planCandidates';
+import { comesByCar, parkingLine } from '../services/planCandidates';
 import { RatingBar } from './Ratings';
 import { actualTimeOf, isLate, needsCheck, visitKey, visitLabel, visitsOn, type ActualMatch, type EntryActual } from '../services/actual';
 import type { ActualTrack, ActualVisit } from '../types/plan';
@@ -70,6 +70,8 @@ interface Props {
   selected: Focus;
   editingId: string | null;
   onHover: (f: Focus) => void;
+  /** 헤더의 이동 기준: 「주차공간 있음」은 차로 닿는 일정에만 */
+  travelBy: 'car' | 'transit';
   onSelect: (f: Focus) => void;
   onEdit: (e: PlanEntry) => void;
   onRemove: (e: PlanEntry) => void;
@@ -203,7 +205,7 @@ function layoutAreas(entries: PlanEntry[], stays: Stay[]) {
  * 일정 사이의 이동은 git 기록 그래프처럼 갈래 사이를 오가는 선으로 잇는다.
  */
 export function PlanTimeline({
-  entries: planned, focus, selected, editingId, onHover, onSelect, onEdit, onRemove, stays, stayPoints = NO_POINTS, editingStayId, onNewStay, onEditStay, onRemoveStay, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, reach,
+  entries: planned, focus, selected, editingId, onHover, travelBy, onSelect, onEdit, onRemove, stays, stayPoints = NO_POINTS, editingStayId, onNewStay, onEditStay, onRemoveStay, onOpenStay, onOpenPlace, onAddMove, onAddMoveOption, editable, onOpenTransport, onSelectMove, focusedMoveKey, onOpenMoveDetail, actual, actualTrack, onVisitLabel, onEntryActual, readOnly, onOpenDetails, onOpenScenarios, reach,
 }: Props) {
   /** 일정과 숙소를 한 줄로 */
   const entries = useMemo(() => withStays(planned, stays ?? [], stayPoints), [planned, stays, stayPoints]);
@@ -722,6 +724,7 @@ export function PlanTimeline({
         const { e } = r;
         const st = isStayId(e.id) ? stayOfId(stays ?? [], e.id) : undefined;
         const parking = st ? st.parking : parkingOf(e.details?.parking);
+        const parkHere = !!parking?.onsite && comesByCar(e.move, travelBy);
         const note2 = memoLine(st ? st.memo : e.memo, e.name);
         const f: Focus = { kind: 'entry', id: e.id };
         const isSel = sameFocus(selected, f);
@@ -807,11 +810,11 @@ export function PlanTimeline({
               ) : a?.kind === 'cancelled' ? (
                 // 실제로는 안 한 계획: 취소선만
                 <span className={styles.title}><del className={styles.planDel}>{entryTitle(e)}</del></span>
-              ) : note2 || parking?.onsite ? (
+              ) : note2 || parkHere ? (
                 // 이름 아래 흐린 줄: 주차 배지와 메모 첫 줄(전체는 마우스를 올리면). 숙소도 같고, 메모가 없으면 줄을 두지 않는다
                 <span className={`${styles.title} ${styles.withMemo}`}>
                   <span className={styles.trRoute}>{st ? st.name : entryTitle(e)}</span>
-                  <span className={styles.memoLine}>{parking?.onsite && <span className={styles.parkBadge} title={parking.note ?? '이곳에 주차할 수 있습니다'}>주차공간 있음</span>}{note2}</span>
+                  <span className={styles.memoLine}>{parkHere && <span className={styles.parkBadge} title={parking?.note ?? '이곳에 주차할 수 있습니다'}>주차공간 있음</span>}{note2}</span>
                 </span>
               ) : (
                 <span className={styles.title}>{st ? st.name : entryTitle(e)}</span>
@@ -894,8 +897,8 @@ export function PlanTimeline({
                 </button>
               </span>
             )}
-            {/* 읽기 모드: 선택 또는 호버 시 오른쪽에 …(더보기) 버튼 표시 → 지도 · 상세(편집 포함) · Plan B · 전화기 */}
-            {!editable && (isSel || isOn(e) || moreId === e.id) && (
+            {/* 읽기 모드: 고른 일정에만(마우스를 올린 것으로는 안 보임) 오른쪽에 …(더보기) 버튼 표시 → 지도 · 상세(편집 포함) · Plan B · 전화기 */}
+            {!editable && (isSel || moreId === e.id) && (
               <span className={styles.actions} data-more-menu>
                 {isSel && onEntryActual && actualTrack && !e.transport && !st && e.date >= actualTrack.from && e.date <= actualTrack.to && (
                   <button className={`${styles.linkBtn} ${actEdit?.id === e.id ? styles.penOn : ''}`} title="실제와 맞추기: 바뀐 일정 · 안 함"

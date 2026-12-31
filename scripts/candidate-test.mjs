@@ -44,6 +44,9 @@ eq(got.map((e) => e.id), ['1', '2', 'new', '3', '4'], '바로 뒤에(같은 시�
 eq(got[2], { name: '후보c', lat: 35, lng: 129, memo: '국밥', details: { rating: '구글 4.1' }, id: 'new', date: D, time: '12:00', category: 'meal', meal: 'lunch', alternatives: [A('b'), A('d')] }, '새 일정: 후보의 값 + 날짜 · 분류, 남은 후보를 옮김');
 eq(['alternatives' in got[1], got[1].move, got[1].memo], [false, { min: 5 }, '점심'], '앞 일정은 후보만 빠짐');
 eq(plan[1].alternatives.length, 3, '받은 일정은 고치지 않음');
+const car = (move, by = 'car') => m.comesByCar(move, by);
+eq([car({ by: '자차 (5.3km)' }), car({ by: '자차 · 고속도로', mode: 'car' }), car({ by: '렌트' }), car(undefined), car({ min: 5 })], [true, true, true, true, true], '차로 닿음(안 적었으면 헤더 기준)');
+eq([car({ by: '셔틀버스' }), car({ by: '도보 (50m)' }), car({ by: '지하철', mode: 'train' }), car({ by: '택시', mode: 'car' }), car({ by: '자차' }, 'transit'), car(undefined, 'transit')], [false, false, false, false, false, false], '차로 닿지 않음');
 const only = m.addFollowUp([E('2', '12:00', { alternatives: [A('b')] })], '2', 'b', 'new');
 eq('alternatives' in only[1], false, '남은 후보가 없으면 칸도 없음');
 const at = (end, next) => m.addFollowUp([E('2', '12:00', { end, alternatives: [A('b')] }), ...(next ? [E('3', next)] : [])], '2', 'b', 'new')[1].time;

@@ -1840,6 +1840,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
           selected={selected}
           editingId={detailTarget?.initialEdit ? detailTarget.entryId : trForm?.id ?? null}
           onHover={setHover}
+          travelBy={travelBy}
           onSelect={select}
           onEdit={startEdit}
           onRemove={remove}
