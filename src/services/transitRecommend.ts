@@ -82,6 +82,8 @@ export interface TransitRecommendation {
   min: number;
   fare?: number;
   info: TransitInfo;
+  /** 「최소시간」 … (cityTransit.ts) */
+  badges?: string[];
 }
 
 interface KrIntercityRoute {
@@ -106,9 +108,11 @@ interface BusStopIndexCity {
   count?: number;
 }
 
-interface SubwayGraph {
+export interface SubwayGraph {
   stations: TransitSubwayStation[];
-  stationByRegionNorm: Map<string, TransitSubwayStation>;
+  /** 노드(지역|노선|역) → 역 */
+  stationOf: (node: string) => TransitSubwayStation | undefined;
+  extraWaitOf: (lineId: string) => number;
   lineById: Map<string, { id: string; name: string; shortName: string; color: string; region: string }>;
   rawLines: Array<TransitSubwayLine & { region?: string }>;
   adj: Map<string, Array<{ to: string; w: number; kind: 'ride' | 'xfer' }>>;
@@ -135,7 +139,7 @@ export interface SubwayRegionMap {
   lines: SubwayRegionLine[];
 }
 
-interface SubwayConn {
+export interface SubwayConn {
   fromStation: { name: string; lat: number; lng: number; line: string; color: string; walkKm: number; walkMin: number };
   toStation: { name: string; lat: number; lng: number; line: string; color: string; walkKm: number; walkMin: number };
   lines: Array<{ id: string; shortName: string; color: string }>;
@@ -143,6 +147,8 @@ interface SubwayConn {
   transferStations: string[];
   stopsCount: number;
   rideMin: number;
+  /** 첫 열차를 기다리는 분(없으면 3) */
+  waitMin?: number;
   totalMin: number;
   fare?: number;
   headwayText: string;
@@ -186,7 +192,7 @@ export function formatAccessNote(km?: number): string {
   return `이동 약 ${rideMin}분 (${km.toFixed(1)}km)`;
 }
 
-function cleanStopName(name: string): string {
+export function cleanStopName(name: string): string {
   return name.replace(/\s*\([^)]*\)$/, '').trim();
 }
 
@@ -214,7 +220,7 @@ function parseTimeMin(hhmm?: string): number | null {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
-function extractRefTime(ep: RouteEndpoint): string {
+export function extractRefTime(ep: RouteEndpoint): string {
   const m = String(ep.time ?? '').match(/(\d{1,2}:\d{2})/);
   if (m) return m[1].padStart(5, '0');
   const now = new Date();
@@ -269,11 +275,11 @@ function pickNextDepartures(departures: TransitDeparture[], refTime: string, lim
   return { list: sorted.slice(0, limit), nextDay: true };
 }
 
-function hasCoords(p: { lat?: number; lng?: number } | undefined): p is { lat: number; lng: number } {
+export function hasCoords(p: { lat?: number; lng?: number } | undefined): p is { lat: number; lng: number } {
   return !!p && typeof p.lat === 'number' && typeof p.lng === 'number';
 }
 
-function kakaoRouteUrl(from: RouteEndpoint, to: RouteEndpoint): string {
+export function kakaoRouteUrl(from: RouteEndpoint, to: RouteEndpoint): string {
   if (!hasCoords(from) || !hasCoords(to)) return '';
   return `https://map.kakao.com/link/from/${encodeURIComponent(from.name || '출발지')},${from.lat},${from.lng}/to/${encodeURIComponent(to.name || '도착지')},${to.lat},${to.lng}`;
 }
@@ -311,7 +317,7 @@ function toStopInfo(
   };
 }
 
-function nearestItems<T extends { lat: number | null; lng: number | null }>(
+export function nearestItems<T extends { lat: number | null; lng: number | null }>(
   list: T[],
   at: [number, number],
   limit: number,
@@ -334,10 +340,10 @@ function normSubwayName(name: string): string {
 
 function stripCodePrefix(token: string): string {
   const idx = token.indexOf(':');
-  return idx >= 0 ? token.slice(idx + 1).trim() : token.trim();
+  return (idx >= 0 ? token.slice(idx + 1) : token).replace(/"/g, '').trim();
 }
 
-function getSubwayGraph(cc: 'kr' | 'jp' | 'tw' | 'th'): Promise<SubwayGraph | null> {
+export function getSubwayGraph(cc: 'kr' | 'jp' | 'tw' | 'th'): Promise<SubwayGraph | null> {
   const cached = subwayGraphCache.get(cc);
   if (cached) return cached;
   const p = (async (): Promise<SubwayGraph | null> => {
@@ -383,6 +389,23 @@ function getSubwayGraph(cc: 'kr' | 'jp' | 'tw' | 'th'): Promise<SubwayGraph | nu
       }
     };
 
+    const stationByNode = new Map<string, TransitSubwayStation>();
+    for (const st of stations) {
+      const norm = normSubwayName(st.name);
+      if (!stationByNode.has(`${st.region || ''}|${norm}`)) stationByNode.set(`${st.region || ''}|${norm}`, st);
+      for (const lid of st.lines ?? []) stationByNode.set(`${st.region || ''}|${lid}|${norm}`, st);
+    }
+    const stationOf = (node: string) => {
+      const [region, , norm] = node.split('|');
+      return stationByNode.get(node) ?? stationByNode.get(`${region}|${norm}`);
+    };
+    /** 이름만 같고 멀리 떨어진 역은 갈아탈 수 없다 */
+    const isNear = (u: string, v: string) => {
+      const [a, b] = [stationOf(u), stationOf(v)];
+      if (!hasCoords(a as never) || !hasCoords(b as never)) return true;
+      return distanceKm([a!.lat!, a!.lng!], [b!.lat!, b!.lng!]) <= 0.5;
+    };
+
     const hasOrderedGraph = cc === 'kr' && rawLines.some((l) => Array.isArray(l.stationOrder) || Array.isArray(l.segments));
     const nodesByRegionNorm = new Map<string, Set<string>>();
     const registerNode = (region: string, lineId: string, rawName: string) => {
@@ -399,6 +422,33 @@ function getSubwayGraph(cc: 'kr' | 'jp' | 'tw' | 'th'): Promise<SubwayGraph | nu
     };
 
     const schedLines = schedDoc?.lines ?? {};
+    // 노선표와 역 자료의 이름이 다르거나(교대앞 · 교대) 같은 이름의 다른 역(부산 1호선 좌천 · 동해선 좌천)이 있어 노선 + 번호로 맞춘다
+    const byCode = new Map<string, TransitSubwayStation>();
+    for (const st of stations) for (const [lid, code] of Object.entries(st.codes ?? {})) byCode.set(`${lid}|${code}`, st);
+    const nodeName = (lineId: string, token: string) =>
+      byCode.get(`${lineId}|${token.split(':')[0].replace(/"/g, '').trim()}`)?.name ?? stripCodePrefix(token);
+    const headwayMinOf = (lineId: string, rawName: string): number | undefined => {
+      const stMap = schedLines[lineId]?.stations;
+      if (!stMap) return undefined;
+      const norm = normSubwayName(rawName);
+      const rec = stMap[rawName] || stMap[norm] || stMap[`${norm}역`];
+      const wd = rec?.wd ?? [];
+      const hws = wd.map((row) => row?.[4]).filter((v): v is number => typeof v === 'number' && v > 0);
+      if (!hws.length) return undefined;
+      return Math.max(1, Math.round(hws.reduce((a, b) => a + b, 0) / hws.length));
+    };
+    /** 드물게 오는 노선은 더 기다린다(동해선처럼 20분 넘게 뜸하면 5분쯤) */
+    const waits = new Map<string, number>();
+    const extraWaitOf = (lineId: string) => {
+      let w = waits.get(lineId);
+      if (w === undefined) {
+        const hws = Object.keys(schedLines[lineId]?.stations ?? {}).flatMap((n) => headwayMinOf(lineId, n) ?? []);
+        w = hws.length ? Math.max(0, Math.round(hws.reduce((a, b) => a + b, 0) / hws.length / 2 - 5)) : 0;
+        waits.set(lineId, w);
+      }
+      return w;
+    };
+    const xferMin = (toNode: string) => 5 + extraWaitOf(toNode.split('|')[1]);
     const edgeMinOf = (lineId: string, aRaw: string, bRaw: string) => {
       const edges = schedLines[lineId]?.edges;
       if (!edges) return 2.1;
@@ -428,10 +478,10 @@ function getSubwayGraph(cc: 'kr' | 'jp' | 'tw' | 'th'): Promise<SubwayGraph | nu
         for (const ord of orders) {
           for (let i = 0; i < ord.length; i++) {
             const nameA = stripCodePrefix(ord[i]);
-            const u = registerNode(reg, ln.id, nameA);
+            const u = registerNode(reg, ln.id, nodeName(ln.id, ord[i]));
             if (i > 0) {
               const namePrev = stripCodePrefix(ord[i - 1]);
-              const pKey = registerNode(reg, ln.id, namePrev);
+              const pKey = registerNode(reg, ln.id, nodeName(ln.id, ord[i - 1]));
               addEdge(pKey, u, edgeMinOf(ln.id, namePrev, nameA), 'ride');
               addEdge(u, pKey, edgeMinOf(ln.id, nameA, namePrev), 'ride');
             }
@@ -444,8 +494,8 @@ function getSubwayGraph(cc: 'kr' | 'jp' | 'tw' | 'th'): Promise<SubwayGraph | nu
         const keys = st.lines.map((lid) => registerNode(reg, lid, st.name));
         for (let i = 0; i < keys.length; i++) {
           for (let j = i + 1; j < keys.length; j++) {
-            addEdge(keys[i], keys[j], 5, 'xfer');
-            addEdge(keys[j], keys[i], 5, 'xfer');
+            addEdge(keys[i], keys[j], xferMin(keys[j]), 'xfer');
+            addEdge(keys[j], keys[i], xferMin(keys[i]), 'xfer');
           }
         }
       }
@@ -454,35 +504,20 @@ function getSubwayGraph(cc: 'kr' | 'jp' | 'tw' | 'th'): Promise<SubwayGraph | nu
         const arr = [...set];
         for (let i = 0; i < arr.length; i++) {
           for (let j = i + 1; j < arr.length; j++) {
-            addEdge(arr[i], arr[j], 5, 'xfer');
-            addEdge(arr[j], arr[i], 5, 'xfer');
+            if (!isNear(arr[i], arr[j])) continue;
+            addEdge(arr[i], arr[j], xferMin(arr[j]), 'xfer');
+            addEdge(arr[j], arr[i], xferMin(arr[i]), 'xfer');
           }
         }
       }
     }
 
-    const stationByRegionNorm = new Map<string, TransitSubwayStation>();
-    for (const st of stations) {
-      const rk = `${st.region || ''}|${normSubwayName(st.name)}`;
-      if (!stationByRegionNorm.has(rk)) stationByRegionNorm.set(rk, st);
-    }
-
-    const headwayMinOf = (lineId: string, rawName: string): number | undefined => {
-      const stMap = schedLines[lineId]?.stations;
-      if (!stMap) return undefined;
-      const norm = normSubwayName(rawName);
-      const rec = stMap[rawName] || stMap[norm] || stMap[`${norm}역`];
-      const wd = rec?.wd ?? [];
-      const hws = wd.map((row) => row?.[4]).filter((v): v is number => typeof v === 'number' && v > 0);
-      if (!hws.length) return undefined;
-      return Math.max(1, Math.round(hws.reduce((a, b) => a + b, 0) / hws.length));
-    };
     const headwayOf = (lineId: string, rawName: string) => {
       const avg = headwayMinOf(lineId, rawName);
       return avg ? `약 ${avg}분 간격` : '';
     };
 
-    return { stations, stationByRegionNorm, lineById, rawLines, adj, hasOrderedGraph, headwayOf, headwayMinOf };
+    return { stations, stationOf, extraWaitOf, lineById, rawLines, adj, hasOrderedGraph, headwayOf, headwayMinOf };
   })();
   subwayGraphCache.set(cc, p);
   return p;
@@ -571,7 +606,7 @@ export function loadSubwayRegionMap(cc: 'kr' | 'jp' | 'tw' | 'th', region: strin
         for (const tok of ord) {
           const rawName = stripCodePrefix(tok);
           const norm = normSubwayName(rawName);
-          const st = g.stationByRegionNorm.get(`${ln.region || reg}|${norm}`) ?? g.stationByRegionNorm.get(`|${norm}`);
+          const st = g.stationOf(`${ln.region || reg}|${ln.id}|${norm}`) ?? g.stationOf(`|${ln.id}|${norm}`);
           if (st && typeof st.lat === 'number' && typeof st.lng === 'number') {
             pts.push({ name: displayName(st), lat: st.lat, lng: st.lng, transfer: Boolean(st.transfer) });
           }
@@ -619,10 +654,26 @@ export function loadSubwayRegionMap(cc: 'kr' | 'jp' | 'tw' | 'th', region: strin
   return p;
 }
 
-async function findSubwayConnection(
+/** 타거나 내릴 역. cost는 거기까지(거기서부터) 걸리는 분(없으면 걸어서) */
+export interface SubwayEnd {
+  item: TransitSubwayStation & { lat: number; lng: number };
+  km: number;
+  cost?: number;
+}
+
+/** 부산은 10km를 넘으면 2구간(2024-05-03 시행). 다른 곳은 기본요금 어림값 */
+function subwayFare(region: string, legs: TransitSubwayLeg[]): number {
+  if (region !== 'busan') return 1600;
+  const km = legs.reduce((sum, l) => sum + (l.stations ?? []).reduce((k, p, i, a) => (i ? k + distanceKm([a[i - 1].lat, a[i - 1].lng], [p.lat, p.lng]) : 0), 0), 0);
+  return km > 10 ? 1800 : 1600;
+}
+
+/** opts: 버스로 닿는 역에서 찾기(starts · ends), 갈아타기를 꺼리는 정도(xferPenalty, 분) */
+export async function findSubwayConnection(
   fromPt: { lat?: number; lng?: number },
   toPt: { lat?: number; lng?: number },
   cc: 'kr' | 'jp' | 'tw' | 'th' | null,
+  opts: { starts?: SubwayEnd[]; ends?: SubwayEnd[]; xferPenalty?: number } = {},
 ): Promise<SubwayConn | null> {
   // 일본 자료에는 노선마다 역 순서가 없어 엉뚱한 노선을 잇는다(우메다 → 난바를 주오선으로). 실제 편은 recommendJapanRail이 찾는다
   if (!cc || cc === 'jp' || !hasCoords(fromPt) || !hasCoords(toPt)) return null;
@@ -633,8 +684,8 @@ async function findSubwayConnection(
   if (!g || !g.stations.length) return null;
 
   const maxWalkKm = Math.min(2.2, Math.max(0.9, directKm * 0.45));
-  const nearA = nearestItems(g.stations, [fromPt.lat, fromPt.lng], 5).filter((x) => x.km <= maxWalkKm);
-  const nearB = nearestItems(g.stations, [toPt.lat, toPt.lng], 5).filter((x) => x.km <= maxWalkKm);
+  const nearA: SubwayEnd[] = opts.starts ?? nearestItems(g.stations, [fromPt.lat, fromPt.lng], 5).filter((x) => x.km <= maxWalkKm);
+  const nearB: SubwayEnd[] = opts.ends ?? nearestItems(g.stations, [toPt.lat, toPt.lng], 5).filter((x) => x.km <= maxWalkKm);
   if (!nearA.length || !nearB.length) return null;
 
   const walkMinOf = (km: number) => Math.max(1, Math.round(km * 14));
@@ -682,10 +733,10 @@ async function findSubwayConnection(
     for (const a of nearA) {
       const reg = a.item.region || '';
       const norm = normSubwayName(a.item.name);
-      const initCost = walkMinOf(a.km) + 3;
       for (const lid of a.item.lines ?? []) {
         const k = `${reg}|${lid}|${norm}`;
         if (!g.adj.has(k)) continue;
+        const initCost = (a.cost ?? walkMinOf(a.km)) + 3 + g.extraWaitOf(lid);
         if (!dist.has(k) || initCost < dist.get(k)!) {
           dist.set(k, initCost);
           startMeta.set(k, a);
@@ -700,7 +751,7 @@ async function findSubwayConnection(
         const k = `${reg}|${lid}|${norm}`;
         if (!g.adj.has(k)) continue;
         const prevB = targetSet.get(k);
-        if (!prevB || b.km < prevB.km) targetSet.set(k, b);
+        if (!prevB || (b.cost ?? walkMinOf(b.km)) < (prevB.cost ?? walkMinOf(prevB.km))) targetSet.set(k, b);
       }
     }
     if (!pq.length || !targetSet.size) return null;
@@ -717,7 +768,7 @@ async function findSubwayConnection(
 
       const bHit = targetSet.get(cur.node);
       if (bHit) {
-        const total = cur.cost + walkMinOf(bHit.km);
+        const total = cur.cost + (bHit.cost ?? walkMinOf(bHit.km));
         if (total < bestTotal) {
           bestTotal = total;
           bestEnd = { node: cur.node, b: bHit };
@@ -725,7 +776,7 @@ async function findSubwayConnection(
       }
       for (const e of g.adj.get(cur.node) ?? []) {
         if (visited.has(e.to)) continue;
-        const nc = cur.cost + e.w;
+        const nc = cur.cost + e.w + (e.kind === 'xfer' ? opts.xferPenalty ?? 0 : 0);
         if (nc < (dist.get(e.to) ?? Infinity) && nc < bestTotal) {
           dist.set(e.to, nc);
           prev.set(e.to, { from: cur.node, kind: e.kind, w: e.w });
@@ -780,19 +831,18 @@ async function findSubwayConnection(
       const endNode = nodes[nodes.length - 1];
       const ln = g.lineById.get(lineId) ?? { id: lineId, shortName: lineId, name: lineId, color: '#0052A4', region: '' };
       const [regS, , normS] = startNode.split('|');
-      const [regE, , normE] = endNode.split('|');
-      const stS = (isFirst ? aHit.item : undefined) ?? g.stationByRegionNorm.get(`${regS}|${normS}`);
-      const stE = (isLast ? bHit.item : undefined) ?? g.stationByRegionNorm.get(`${regE}|${normE}`);
+      const [, , normE] = endNode.split('|');
+      const stS = (isFirst ? aHit.item : undefined) ?? g.stationOf(startNode);
+      const stE = (isLast ? bHit.item : undefined) ?? g.stationOf(endNode);
       const fromName = stS ? displayName(stS) : (cc === 'kr' && !normS.endsWith('역') ? `${normS}역` : normS);
       const toName = stE ? displayName(stE) : (cc === 'kr' && !normE.endsWith('역') ? `${normE}역` : normE);
       const hwMin = g.headwayMinOf(lineId, stS ? stS.name : normS);
       const legStations: Array<{ name: string; lat: number; lng: number }> = [];
       nodes.forEach((nd, idx) => {
-        const [rN, , nm] = nd.split('|');
         const st =
           (idx === 0 && isFirst ? aHit.item : undefined) ??
           (idx === nodes.length - 1 && isLast ? bHit.item : undefined) ??
-          g.stationByRegionNorm.get(`${rN}|${nm}`);
+          g.stationOf(nd);
         if (st && typeof st.lat === 'number' && typeof st.lng === 'number') {
           legStations.push({ name: displayName(st), lat: st.lat, lng: st.lng });
         }
@@ -866,8 +916,9 @@ async function findSubwayConnection(
       transferStations: transfers,
       stopsCount,
       rideMin: Math.max(3, Math.round(rideMin)),
+      waitMin: 3 + g.extraWaitOf(firstLine.id),
       totalMin,
-      fare: 1600,
+      fare: subwayFare(aHit.item.region || '', subwayLegs),
       headwayText,
       lineColor: firstLine.color,
       linePathStr,
@@ -1085,7 +1136,7 @@ export async function buildKrLocalBusCorridor(
   return { ridePts, fullRoutePts, stopsCount: Math.max(1, midStops.length + 1) };
 }
 
-interface BusRouteEntry {
+export interface BusRouteEntry {
   id: string;
   no: string;
   type?: string;
@@ -1199,6 +1250,71 @@ function sliceBusGeom(
   return out;
 }
 
+/** 노선의 iA번째 정류장에서 타서 iB번째에서 내리는 편. dA · dB는 걷는 거리(km) */
+export function busMatch(best: { r: BusRouteEntry; dir: NonNullable<BusRouteEntry['dirs']>[number]; iA: number; iB: number; dA: number; dB: number }): RealLocalBusMatch {
+  const fullStops = best.dir.stops.map((s) => ({
+    name: s[3] ? `${s[0]}(${s[3]})` : s[0],
+    lat: s[1],
+    lng: s[2],
+    ars: s[3] || undefined,
+  }));
+  const rideStops = fullStops.slice(best.iA, best.iB + 1);
+  const fromStop = fullStops[best.iA];
+  const toStop = fullStops[best.iB];
+  const fullGeom =
+    best.dir.geom && best.dir.geom.length >= 2
+      ? best.dir.geom.map(([lng, lat]) => ({ lat, lng }))
+      : fullStops.map((s) => ({ lat: s.lat, lng: s.lng }));
+  const denom = Math.max(1, fullStops.length - 1);
+  const rideGeom = sliceBusGeom(fullGeom, rideStops, best.iA / denom, best.iB / denom);
+  let rideKm = 0;
+  for (let i = 1; i < rideGeom.length; i++) {
+    rideKm += distanceKm([rideGeom[i - 1].lat, rideGeom[i - 1].lng], [rideGeom[i].lat, rideGeom[i].lng]);
+  }
+  const routeNo = /번$/.test(String(best.r.no)) ? String(best.r.no) : `${best.r.no}번`;
+  return {
+    routeId: best.r.id,
+    routeNo,
+    routeType: best.r.type || '일반버스',
+    startName: best.r.start || fullStops[0].name,
+    endName: best.r.end || fullStops[fullStops.length - 1].name,
+    fromStop: { ...fromStop, distanceKm: Number(best.dA.toFixed(2)), accessNote: formatAccessNote(best.dA) },
+    toStop: { ...toStop, distanceKm: Number(best.dB.toFixed(2)), accessNote: formatAccessNote(best.dB) },
+    walkFromKm: Number(best.dA.toFixed(2)),
+    walkToKm: Number(best.dB.toFixed(2)),
+    rideKm: Number(Math.max(0.2, rideKm).toFixed(2)),
+    stopsCount: Math.max(1, best.iB - best.iA),
+    ridePts: rideGeom,
+    rideStops,
+    fullRoutePts: fullGeom,
+    fullRouteStops: fullStops,
+  };
+}
+
+type KrBusRouteCity = { code: string; name: string; file?: string; bbox?: number[] };
+
+/** 두 곳 가운데 하나라도 들어 있는 도시의 시내버스 노선(수록된 것만) */
+export async function loadKrBusRoutes(points: Array<{ lat: number; lng: number }>): Promise<BusRouteEntry[]> {
+  busRoutesIdxPromise ??= fetchBusRoutesJson('countries/kr/bus/routes/index.json') as Promise<{ cities?: KrBusRouteCity[] } | null>;
+  const idx = await busRoutesIdxPromise;
+  // 받지 못했으면 다음에 다시 받는다
+  if (!idx) busRoutesIdxPromise = null;
+  const inside = (b: number[] | undefined, p: { lat: number; lng: number }) =>
+    Array.isArray(b) && b.length === 4 && p.lng >= b[0] - 0.03 && p.lng <= b[2] + 0.03 && p.lat >= b[1] - 0.03 && p.lat <= b[3] + 0.03;
+  const docs = await Promise.all(
+    (idx?.cities ?? []).filter((c) => points.some((p) => inside(c.bbox, p))).map(async (c) => {
+      const code = String(c.code);
+      if (!busCityRoutesCache.has(code)) {
+        const doc = (await fetchBusRoutesJson(`countries/kr/${c.file || `bus/routes/${code}.json`}`)) as { routes?: BusRouteEntry[] } | null;
+        if (!doc) return [];
+        busCityRoutesCache.set(code, doc.routes ?? []);
+      }
+      return busCityRoutesCache.get(code) ?? [];
+    }),
+  );
+  return docs.flat();
+}
+
 export async function findKrLocalBusRoute(
   fromPt: { lat?: number; lng?: number },
   toPt: { lat?: number; lng?: number },
@@ -1209,32 +1325,7 @@ export async function findKrLocalBusRoute(
   const directKm = distanceKm([fromPt.lat, fromPt.lng], [toPt.lat, toPt.lng]);
   if (directKm < 0.25) return null;
   try {
-    if (!busRoutesIdxPromise) {
-      busRoutesIdxPromise = fetchBusRoutesJson('countries/kr/bus/routes/index.json') as Promise<{
-        cities?: Array<{ code: string; name: string; file?: string; bbox?: number[] }>;
-      } | null>;
-    }
-    const idx = await busRoutesIdxPromise;
-    if (!idx?.cities?.length) return null;
-    const matchedCities = idx.cities.filter(
-      (c) =>
-        Array.isArray(c.bbox) &&
-        c.bbox.length === 4 &&
-        ((fromPt.lng! >= c.bbox[0] - 0.03 && fromPt.lng! <= c.bbox[2] + 0.03 && fromPt.lat! >= c.bbox[1] - 0.03 && fromPt.lat! <= c.bbox[3] + 0.03) ||
-          (toPt.lng! >= c.bbox[0] - 0.03 && toPt.lng! <= c.bbox[2] + 0.03 && toPt.lat! >= c.bbox[1] - 0.03 && toPt.lat! <= c.bbox[3] + 0.03)),
-    );
-    if (!matchedCities.length) return null;
-    const docs = await Promise.all(
-      matchedCities.map(async (c) => {
-        const code = String(c.code);
-        if (!busCityRoutesCache.has(code)) {
-          const doc = (await fetchBusRoutesJson(`countries/kr/${c.file || `bus/routes/${code}.json`}`)) as { routes?: BusRouteEntry[] } | null;
-          busCityRoutesCache.set(code, doc?.routes ?? []);
-        }
-        return busCityRoutesCache.get(code) ?? [];
-      }),
-    );
-    const routes = docs.flat();
+    const routes = await loadKrBusRoutes([{ lat: fromPt.lat, lng: fromPt.lng }, { lat: toPt.lat, lng: toPt.lng }]);
     if (!routes.length) return null;
 
     const maxWalkKm = Math.min(0.85, Math.max(0.45, directKm * 0.42));
@@ -1267,43 +1358,7 @@ export async function findKrLocalBusRoute(
     }
     if (!best) return null;
 
-    const fullStops = best.dir.stops.map((s) => ({
-      name: s[3] ? `${s[0]}(${s[3]})` : s[0],
-      lat: s[1],
-      lng: s[2],
-      ars: s[3] || undefined,
-    }));
-    const rideStops = fullStops.slice(best.iA, best.iB + 1);
-    const fromStop = fullStops[best.iA];
-    const toStop = fullStops[best.iB];
-    const fullGeom =
-      best.dir.geom && best.dir.geom.length >= 2
-        ? best.dir.geom.map(([lng, lat]) => ({ lat, lng }))
-        : fullStops.map((s) => ({ lat: s.lat, lng: s.lng }));
-    const denom = Math.max(1, fullStops.length - 1);
-    const rideGeom = sliceBusGeom(fullGeom, rideStops, best.iA / denom, best.iB / denom);
-    let rideKm = 0;
-    for (let i = 1; i < rideGeom.length; i++) {
-      rideKm += distanceKm([rideGeom[i - 1].lat, rideGeom[i - 1].lng], [rideGeom[i].lat, rideGeom[i].lng]);
-    }
-    const routeNo = /번$/.test(String(best.r.no)) ? String(best.r.no) : `${best.r.no}번`;
-    return {
-      routeId: best.r.id,
-      routeNo,
-      routeType: best.r.type || '일반버스',
-      startName: best.r.start || fullStops[0].name,
-      endName: best.r.end || fullStops[fullStops.length - 1].name,
-      fromStop: { ...fromStop, distanceKm: Number(best.dA.toFixed(2)), accessNote: formatAccessNote(best.dA) },
-      toStop: { ...toStop, distanceKm: Number(best.dB.toFixed(2)), accessNote: formatAccessNote(best.dB) },
-      walkFromKm: Number(best.dA.toFixed(2)),
-      walkToKm: Number(best.dB.toFixed(2)),
-      rideKm: Number(Math.max(0.2, rideKm).toFixed(2)),
-      stopsCount: Math.max(1, best.iB - best.iA),
-      ridePts: rideGeom,
-      rideStops,
-      fullRoutePts: fullGeom,
-      fullRouteStops: fullStops,
-    };
+    return busMatch(best);
   } catch {
     return null;
   }
@@ -1367,6 +1422,75 @@ async function findNearestKrLocalBusStop(lat: number, lng: number): Promise<Tran
 
 /* ---------- First/Last-Mile 연계 이동(지하철 · 시내버스 · 택시 · 도보) ---------- */
 
+/** 시내버스를 타는 분(기다림 · 걷기 빼고)과 기다리는 분 */
+export const busRideMin = (m: RealLocalBusMatch) => Math.max(3, Math.round((m.rideKm / 21) * 60 + Math.min(6, m.stopsCount * 0.25)));
+export const BUS_WAIT_MIN = 4;
+
+export function busAccessOption(realBus: RealLocalBusMatch, distKm: number): TransitAccessOption {
+  const wA = Math.max(1, Math.round(realBus.walkFromKm * 14));
+  const wB = Math.max(1, Math.round(realBus.walkToKm * 14));
+  const rideMin = busRideMin(realBus);
+  return {
+    mode: 'bus',
+    label: `버스 ${realBus.routeNo} (${cleanStopName(realBus.fromStop.name)} → ${cleanStopName(realBus.toStop.name)})`,
+    vehicleLabel: `버스 ${realBus.routeNo}`,
+    routeNo: realBus.routeNo,
+    routeStart: realBus.startName,
+    routeEnd: realBus.endName,
+    min: wA + BUS_WAIT_MIN + rideMin + wB,
+    rideMin,
+    stopsCount: realBus.stopsCount,
+    walkFromMin: wA,
+    walkFromKm: realBus.walkFromKm,
+    walkToMin: wB,
+    walkToKm: realBus.walkToKm,
+    fare: 1550,
+    distanceKm: Number(distKm.toFixed(2)),
+    lineColor: '#0284c7',
+    fromStop: { name: realBus.fromStop.name, lat: realBus.fromStop.lat, lng: realBus.fromStop.lng, ars: realBus.fromStop.ars },
+    toStop: { name: realBus.toStop.name, lat: realBus.toStop.lat, lng: realBus.toStop.lng, ars: realBus.toStop.ars },
+    ridePts: realBus.ridePts,
+    rideStops: realBus.rideStops,
+    fullRoutePts: realBus.fullRoutePts,
+    fullRouteStops: realBus.fullRouteStops,
+    headwayText: `${realBus.startName} ↔ ${realBus.endName} (전체 ${realBus.fullRouteStops.length}정거장)`,
+    note: `${realBus.fromStop.name}(도보 ${wA}분) ${realBus.routeNo} 승차 → ${realBus.toStop.name}(도보 ${wB}분) 하차`,
+  };
+}
+
+export function walkTaxiOptions(fromName: string, toName: string, distKm: number, cc: 'kr' | 'jp' | 'tw' | 'th' | null): TransitAccessOption[] {
+  const out: TransitAccessOption[] = [];
+  if (distKm >= 0.45) {
+    const driveKm = Math.max(0.5, distKm * 1.28);
+    const min = Math.max(4, Math.round((driveKm / (driveKm > 10 ? 36 : 26)) * 60 + 3));
+    const fare = cc === 'kr' ? Math.round((4800 + Math.max(0, driveKm - 1.6) * 1150) / 100) * 100 : undefined;
+    out.push({
+      mode: 'taxi',
+      label: '택시',
+      vehicleLabel: '택시',
+      min,
+      fare,
+      distanceKm: Number(driveKm.toFixed(2)),
+      lineColor: '#d97706',
+      note: `${fromName} → ${toName} · 약 ${formatMinutes(min)}${fare ? ` · 예상 ${fare.toLocaleString()}원` : ''}`,
+    });
+  }
+  if (distKm <= 2.2) {
+    const min = Math.max(2, Math.round(distKm * 14));
+    out.push({
+      mode: 'walk',
+      label: '도보',
+      vehicleLabel: '도보',
+      min,
+      fare: 0,
+      distanceKm: Number(distKm.toFixed(2)),
+      lineColor: '#64748b',
+      note: `도보 약 ${formatMinutes(min)} (${distKm < 1 ? `${Math.round(distKm * 1000)}m` : `${distKm.toFixed(1)}km`})`,
+    });
+  }
+  return out;
+}
+
 async function buildAccessLeg(
   role: 'access' | 'egress',
   fromPt: { name: string; lat?: number; lng?: number },
@@ -1380,8 +1504,6 @@ async function buildAccessLeg(
   const options: TransitAccessOption[] = [];
   const walkMin = Math.max(2, Math.round(distKm * 14));
   const driveKm = Math.max(0.5, distKm * 1.28);
-  const taxiMin = Math.max(4, Math.round((driveKm / (driveKm > 10 ? 36 : 26)) * 60 + 3));
-  const taxiFare = cc === 'kr' ? Math.round((4800 + Math.max(0, driveKm - 1.6) * 1150) / 100) * 100 : undefined;
 
   const [subConn, realBus, busA, busB] = await Promise.all([
     distKm >= 0.7 ? findSubwayConnection(fromPt, toPt, cc) : Promise.resolve(null),
@@ -1415,38 +1537,8 @@ async function buildAccessLeg(
   }
 
   if (realBus) {
-    const wA = Math.max(1, Math.round(realBus.walkFromKm * 14));
-    const wB = Math.max(1, Math.round(realBus.walkToKm * 14));
-    const rideMin = Math.max(3, Math.round((realBus.rideKm / 21) * 60 + Math.min(6, realBus.stopsCount * 0.25)));
-    const busMin = wA + 4 + rideMin + wB;
-    if (busMin < walkMin + 10) {
-      options.push({
-        mode: 'bus',
-        label: `버스 ${realBus.routeNo} (${cleanStopName(realBus.fromStop.name)} → ${cleanStopName(realBus.toStop.name)})`,
-        vehicleLabel: `버스 ${realBus.routeNo}`,
-        routeNo: realBus.routeNo,
-        routeStart: realBus.startName,
-        routeEnd: realBus.endName,
-        min: busMin,
-        rideMin,
-        stopsCount: realBus.stopsCount,
-        walkFromMin: wA,
-        walkFromKm: realBus.walkFromKm,
-        walkToMin: wB,
-        walkToKm: realBus.walkToKm,
-        fare: 1550,
-        distanceKm: Number(distKm.toFixed(2)),
-        lineColor: '#0284c7',
-        fromStop: { name: realBus.fromStop.name, lat: realBus.fromStop.lat, lng: realBus.fromStop.lng, ars: realBus.fromStop.ars },
-        toStop: { name: realBus.toStop.name, lat: realBus.toStop.lat, lng: realBus.toStop.lng, ars: realBus.toStop.ars },
-        ridePts: realBus.ridePts,
-        rideStops: realBus.rideStops,
-        fullRoutePts: realBus.fullRoutePts,
-        fullRouteStops: realBus.fullRouteStops,
-        headwayText: `${realBus.startName} ↔ ${realBus.endName} (전체 ${realBus.fullRouteStops.length}정거장)`,
-        note: `${realBus.fromStop.name}(도보 ${wA}분) ${realBus.routeNo} 승차 → ${realBus.toStop.name}(도보 ${wB}분) 하차`,
-      });
-    }
+    const opt = busAccessOption(realBus, distKm);
+    if (opt.min < walkMin + 10) options.push(opt);
   } else if (
     busA &&
     busB &&
@@ -1487,32 +1579,7 @@ async function buildAccessLeg(
     }
   }
 
-  if (distKm >= 0.45) {
-    options.push({
-      mode: 'taxi',
-      label: '택시',
-      vehicleLabel: '택시',
-      min: taxiMin,
-      fare: taxiFare,
-      distanceKm: Number(driveKm.toFixed(2)),
-      lineColor: '#d97706',
-      note: `${fromPt.name} → ${toPt.name} · 약 ${formatMinutes(taxiMin)}${taxiFare ? ` · 예상 ${taxiFare.toLocaleString()}원` : ''}`,
-    });
-  }
-
-  if (distKm <= 2.2) {
-    const distText = distKm < 1 ? `${Math.round(distKm * 1000)}m` : `${distKm.toFixed(1)}km`;
-    options.push({
-      mode: 'walk',
-      label: '도보',
-      vehicleLabel: '도보',
-      min: walkMin,
-      fare: 0,
-      distanceKm: Number(distKm.toFixed(2)),
-      lineColor: '#64748b',
-      note: `도보 약 ${formatMinutes(walkMin)} (${distText})`,
-    });
-  }
+  options.push(...walkTaxiOptions(fromPt.name, toPt.name, distKm, cc));
 
   if (!options.length) return null;
 
@@ -1618,7 +1685,7 @@ export function applyVehicleLabelToMove<T extends { info?: TransitInfo }>(target
   };
 }
 
-function attachAccessToRec(
+export function attachAccessToRec(
   rec: TransitRecommendation,
   accessFrom: TransitAccessLeg | null,
   accessTo: TransitAccessLeg | null,
@@ -1750,6 +1817,47 @@ async function recommendCar(
   return out;
 }
 
+export function subwayRec(directSubway: SubwayConn, cc: 'kr' | 'jp' | 'tw' | 'th' | null, dirUrl: string, refTime: string): TransitRecommendation {
+  return {
+    id: 'bus-subway',
+    mode: 'bus',
+    title: `도시철도 · ${directSubway.linePathStr} (${directSubway.fromStation.name} → ${directSubway.toStation.name})`,
+    summary: `지하철 (${directSubway.vehicleLabel})`,
+    detail: `${directSubway.stopsCount}정거장${directSubway.transferStations.length ? ` · ${directSubway.transferStations.join('·')} 환승` : ''} · ${directSubway.headwayText}${directSubway.fare ? ` · ${directSubway.fare.toLocaleString()}원` : ''}`,
+    min: directSubway.rideMin + (directSubway.waitMin ?? 3),
+    fare: directSubway.fare,
+    info: {
+      serviceKind: '도시철도 · 지하철',
+      lineName: `${directSubway.linePathStr} (${directSubway.fromStation.name} → ${directSubway.toStation.name})`,
+      vehicleLabel: directSubway.vehicleLabel,
+      lineColor: directSubway.lineColor,
+      subwayLegs: directSubway.subwayLegs,
+      board: {
+        name: directSubway.fromStation.name,
+        lat: directSubway.fromStation.lat,
+        lng: directSubway.fromStation.lng,
+        distanceKm: directSubway.fromStation.walkKm,
+        accessNote: formatAccessNote(directSubway.fromStation.walkKm),
+      },
+      alight: {
+        name: directSubway.toStation.name,
+        lat: directSubway.toStation.lat,
+        lng: directSubway.toStation.lng,
+        distanceKm: directSubway.toStation.walkKm,
+        accessNote: formatAccessNote(directSubway.toStation.walkKm),
+      },
+      headwayText: directSubway.headwayText,
+      fareText: directSubway.fare ? `교통카드 약 ${directSubway.fare.toLocaleString()}원` : undefined,
+      durationText: `열차 약 ${formatMinutes(directSubway.rideMin)} (${directSubway.stopsCount}정거장)`,
+      refTime,
+      hasTimetable: false,
+      lookupUrl: dirUrl || undefined,
+      lookupLabel: cc === 'kr' ? '카카오맵 지하철 실시간 도착' : '구글 지도 대중교통 길찾기',
+      guidance: directSubway.note,
+    },
+  };
+}
+
 async function recommendBus(
   from: RouteEndpoint,
   to: RouteEndpoint,
@@ -1771,45 +1879,7 @@ async function recommendBus(
       buildAccessLeg('access', from, directSubway.fromStation, cc),
       buildAccessLeg('egress', directSubway.toStation, to, cc),
     ]);
-    const subRec: TransitRecommendation = {
-      id: 'bus-subway',
-      mode: 'bus',
-      title: `도시철도 · ${directSubway.linePathStr} (${directSubway.fromStation.name} → ${directSubway.toStation.name})`,
-      summary: `지하철 (${directSubway.vehicleLabel})`,
-      detail: `${directSubway.stopsCount}정거장${directSubway.transferStations.length ? ` · ${directSubway.transferStations.join('·')} 환승` : ''} · ${directSubway.headwayText}${directSubway.fare ? ` · ${directSubway.fare.toLocaleString()}원` : ''}`,
-      min: directSubway.rideMin + 3,
-      fare: directSubway.fare,
-      info: {
-        serviceKind: '도시철도 · 지하철',
-        lineName: `${directSubway.linePathStr} (${directSubway.fromStation.name} → ${directSubway.toStation.name})`,
-        vehicleLabel: directSubway.vehicleLabel,
-        lineColor: directSubway.lineColor,
-        subwayLegs: directSubway.subwayLegs,
-        board: {
-          name: directSubway.fromStation.name,
-          lat: directSubway.fromStation.lat,
-          lng: directSubway.fromStation.lng,
-          distanceKm: directSubway.fromStation.walkKm,
-          accessNote: formatAccessNote(directSubway.fromStation.walkKm),
-        },
-        alight: {
-          name: directSubway.toStation.name,
-          lat: directSubway.toStation.lat,
-          lng: directSubway.toStation.lng,
-          distanceKm: directSubway.toStation.walkKm,
-          accessNote: formatAccessNote(directSubway.toStation.walkKm),
-        },
-        headwayText: directSubway.headwayText,
-        fareText: directSubway.fare ? `교통카드 약 ${directSubway.fare.toLocaleString()}원` : undefined,
-        durationText: `열차 약 ${formatMinutes(directSubway.rideMin)} (${directSubway.stopsCount}정거장)`,
-        refTime,
-        hasTimetable: false,
-        lookupUrl: dirUrl || undefined,
-        lookupLabel: cc === 'kr' ? '카카오맵 지하철 실시간 도착' : '구글 지도 대중교통 길찾기',
-        guidance: directSubway.note,
-      },
-    };
-    out.push(attachAccessToRec(subRec, subFrom, subTo));
+    out.push(attachAccessToRec(subwayRec(directSubway, cc, dirUrl, refTime), subFrom, subTo));
   }
 
   if (cc && !japan && hasCoords(from) && hasCoords(to)) {

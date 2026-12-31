@@ -22,6 +22,8 @@ import { moveFacts } from './SavedMoveList';
 import { CRITERIA, MoveLimitError, bestLabels, compareMoves, isOnlyRoute, moveScore, sameMove, type MoveCriterion } from '../services/moveOptions';
 import { movePlanLabel, rideFacts } from '../services/moveSummary';
 import { searchPlace } from '../services/geocode';
+import { TRANSIT_MEANS, recommendPublicTransit, type TransitMeans } from '../services/cityTransit';
+import { transitCountryAt } from '../services/transit';
 import styles from './TransportPopover.module.css';
 
 const stayGeoCache = new Map<string, { lat: number; lng: number } | null>();
@@ -84,6 +86,7 @@ interface Props {
  * - 2단계: 방향 미지정 시 「이전→현재」 · 「현재→다음」 방향 선택 (`initialDir` 지정 시 생략)
  * - 3단계: OSRM(도보·자차) · iseohyun/transit · geo 기반 추천 경로 목록 선택 후 저장 · 취소
  * - 고른 것은 「채택」으로, 「후보로 담기」를 켠 것은 후보로 함께 저장한다(수단을 바꿔 찾아도 담은 것은 남음)
+ * - 국내 대중교통은 지하철 · 지하철+버스 · 버스 가운데 골라 최소시간 · 최소환승 · 최소비용을 추천한다(cityTransit.ts)
  * - 일본 철도 편은 시간 · 편의 · 가격으로 순서를 바꿔 견준다
  */
 export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir, preferredMode, addOnly, savedMove, onSave, onPreviewMove, onClose }: Props) {
@@ -110,6 +113,10 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
   /** 철도 후보는 견주기 쉽게 접어 두고, 고른 편만 눌러 펼친다 */
   const [detailOpen, setDetailOpen] = useState(false);
   const [sortBy, setSortBy] = useState<MoveCriterion>('time');
+  /** 국내 대중교통에 쓸 수단 */
+  const [means, setMeans] = useState<TransitMeans>('both');
+  const meansRef = useRef(means);
+  const [note, setNote] = useState('');
 
   const placeLabel = entry.place?.trim() || entry.name.trim() || '일정';
   const currentEndpoint: RouteEndpoint = { name: placeLabel, lat: entry.lat, lng: entry.lng, time: entry.time, end: entry.end ?? entry.transport?.arriveTime, date: entry.date };
@@ -158,11 +165,14 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
       setLoading(true);
       setOptions([]);
       setSelectedId(null);
+      setNote('');
       try {
         const [resolvedFrom, resolvedTo] = await Promise.all([ensureCoords(from), ensureCoords(to)]);
         if (rid !== reqIdRef.current) return;
-        const list = await recommendTransitRoutes({ mode: nextMode, from: resolvedFrom, to: resolvedTo });
+        const city = nextMode === 'bus' ? await recommendPublicTransit(resolvedFrom, resolvedTo, meansRef.current) : null;
+        const list = city?.list ?? (await recommendTransitRoutes({ mode: nextMode, from: resolvedFrom, to: resolvedTo }));
         if (rid !== reqIdRef.current) return;
+        setNote(city?.note ?? '');
         const sorted = isRailList(list) ? sortOptions(list, sortByRef.current) : list;
         setOptions(sorted);
         // 더 넣는 중이면 아직 넣지 않은 첫 경로를 고른다
@@ -182,6 +192,12 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
     if (dir) {
       void runSearch(nextMode, dir);
     }
+  };
+
+  const pickMeans = (next: TransitMeans) => {
+    setMeans(next);
+    meansRef.current = next;
+    if (dir) void runSearch('bus', dir);
   };
 
   const pickDir = (nextDir: 'from' | 'to') => {
@@ -219,7 +235,7 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
   };
 
   const handleSelectAccess = (role: 'access' | 'egress', nextMode: TransitAccessMode) => {
-    updateSelectedOption((opt) => recalcMoveWithAccess(opt, role, nextMode));
+    updateSelectedOption((opt) => ({ ...recalcMoveWithAccess(opt, role, nextMode), badges: undefined }));
   };
 
   const handleSelectDeparture = (dep: TransitDeparture) => {
@@ -265,10 +281,13 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
         : placeLabel;
 
   const railList = isRailList(options);
+  /** 견주는 목록: 자세한 내용은 접어 둔다 */
+  const compare = railList || options.some((o) => o.id.startsWith('city-'));
   const labels = railList ? bestLabels(options.map(moveFromRecommendation)) : [];
   const only = railList && isOnlyRoute(options.map(moveFromRecommendation));
   const savedNow = dir ? savedMove?.(dir) : undefined;
   const hasSaved = !!savedNow;
+  const inKorea = typeof entry.lat !== 'number' || typeof entry.lng !== 'number' || transitCountryAt([entry.lat, entry.lng]) === 'kr';
   const adding = !!addOnly && hasSaved;
   const pickedOpt = options.find((o) => o.id === selectedId);
   const already = adding && !!pickedOpt && !basket.length && isSaved(moveFromRecommendation(pickedOpt), dir!);
@@ -357,6 +376,14 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
         {/* 3단계: 추천 경로 검색 결과 · 저장 / 취소 */}
         <div className={`${styles.expand} ${mode && dir ? styles.expandOpen : ''}`} aria-hidden={!(mode && dir)}>
           <div className={styles.expandInner}>
+            {mode === 'bus' && inKorea && (
+              <div className={styles.sorts} role="group" aria-label="탈 것">
+                {TRANSIT_MEANS.map((m) => (
+                  <button key={m.id} type="button" aria-pressed={means === m.id} title={m.hint} onClick={() => pickMeans(m.id)}>{m.label}</button>
+                ))}
+                {note && <span>{note}</span>}
+              </div>
+            )}
             {railList && options.length > 1 && (
               <div className={styles.sorts} role="group" aria-label="견주는 기준">
                 {CRITERIA.map((c) => (
@@ -365,7 +392,7 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
                 <span>{CRITERIA.find((c) => c.id === sortBy)?.hint}</span>
               </div>
             )}
-            <div className={`${styles.results} ${railList ? styles.resultsRail : ''}`} role="radiogroup" aria-label="추천 이동 경로">
+            <div className={`${styles.results} ${compare ? styles.resultsRail : ''}`} role="radiogroup" aria-label="추천 이동 경로">
               {loading ? (
                 <div className={styles.statusMsg}>경로 및 교통편을 검색하는 중…</div>
               ) : !options.length ? (
@@ -392,7 +419,12 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
                           <em className={styles.optMin}>{formatMinutes(opt.min)}</em>
                         </span>
                         <span className={styles.optDetail}>{opt.detail}</span>
-                        {!railList && rideFacts(move) && <span className={styles.optFacts}><span>{rideFacts(move)}</span></span>}
+                        {!railList && (rideFacts(move) || opt.badges) && (
+                          <span className={styles.optFacts}>
+                            <span>{rideFacts(move)}</span>
+                            {opt.badges?.map((b) => <em key={b}>{b}</em>)}
+                          </span>
+                        )}
                         {railList && (
                           <span className={styles.optFacts}>
                             <span>{railFacts(move)}</span>
@@ -406,12 +438,12 @@ export function TransportPopover({ entry, prevEndpoint, nextEndpoint, initialDir
                           후보로 담기
                         </label>
                       )}
-                      {isSel && railList && (
+                      {isSel && compare && (
                         <button type="button" className={styles.optMore} aria-expanded={detailOpen} onClick={() => setDetailOpen((v) => !v)}>
-                          요금 내역 · 타는 열차 {detailOpen ? '접기 ▴' : '보기 ▾'}
+                          {railList ? '요금 내역 · 타는 열차' : '타는 곳 · 연계 · 요금'} {detailOpen ? '접기 ▴' : '보기 ▾'}
                         </button>
                       )}
-                      {isSel && opt.info && (!railList || detailOpen) && (
+                      {isSel && opt.info && (!compare || detailOpen) && (
                         <div className={styles.optPanel}>
                           <MoveFareBox info={opt.info} date={entry.date} onChange={handleFare} />
                           <TransitDetailBlock

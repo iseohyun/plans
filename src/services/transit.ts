@@ -195,6 +195,8 @@ export async function loadKrAirSchedules(): Promise<AirSchedulesDoc | null> {
 }
 
 export interface TransitSubwayStation {
+  /** 노선 id → 역 번호 */
+  codes?: Record<string, string>;
   id: string;
   name: string;
   nameKo?: string;

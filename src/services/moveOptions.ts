@@ -120,11 +120,11 @@ export const CRITERIA: Array<{ id: MoveCriterion; label: string; hint: string; b
 
 export function moveScore(m: Move) {
   const legs = m.info?.railLegs ?? m.info?.subwayLegs;
-  const walk = [m.info?.accessFrom, m.info?.accessTo].reduce(
-    (s, a) => s + (a?.selectedMode === 'walk' ? a.options.find((o) => o.mode === 'walk')?.min ?? 0 : 0),
-    m.mode === 'walk' ? m.min ?? 0 : 0,
-  );
-  return { min: m.min ?? Infinity, transfers: legs?.length ? legs.length - 1 : 0, walk, yen: moveCost(m)?.amount ?? Infinity };
+  const access = [m.info?.accessFrom, m.info?.accessTo].flatMap((a) => a?.options.find((o) => o.mode === a.selectedMode) ?? []);
+  const walk = access.reduce((s, o) => s + (o.mode === 'walk' ? o.min : (o.walkFromMin ?? 0) + (o.walkToMin ?? 0)), m.mode === 'walk' ? m.min ?? 0 : 0);
+  // 역 · 정류장까지 타고 가는 버스 · 지하철도 갈아타는 것으로 센다
+  const rides = (legs?.length || 1) + access.reduce((s, o) => s + (o.mode === 'bus' || o.mode === 'subway' ? o.subwayLegs?.length || 1 : 0), 0);
+  return { min: m.min ?? Infinity, transfers: rides - 1, walk, yen: moveCost(m)?.amount ?? Infinity };
 }
 
 /** 정렬에 쓰는 비교. 같으면 걸리는 시간, 그래도 같으면 받은 순서 */
