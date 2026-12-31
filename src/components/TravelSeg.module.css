@@ -1,0 +1,8 @@
+.seg { display: flex; flex: none; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken); }
+.seg button {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 36px; min-height: 32px; padding: 0 8px;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: 0.875rem; white-space: nowrap; cursor: pointer;
+}
+.seg svg { flex: none; width: 18px; height: 18px; }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); font-weight: 700; }
+@media (max-width: 600px) { .seg button { min-height: 40px; } }

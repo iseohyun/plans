@@ -1,0 +1,18 @@
+.none { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.picker { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; font-size: 0.875rem; color: var(--muted); }
+.picker > * { flex: none; }
+.picker span { margin-right: 4px; }
+.picker button, .apps button {
+  min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--fg);
+  font: inherit; font-size: 0.875rem; white-space: nowrap; cursor: pointer;
+}
+.picker button:hover, .apps button:hover { background: var(--active); }
+.picker button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700; }
+/* 평점 고르기 단추와 헷갈리지 않게 네모난 강조색 */
+.apps button { padding: 0 9px; border-color: var(--accent); border-radius: var(--r-md); color: var(--accent); font-weight: 600; }
+.apps { display: flex; gap: 4px; flex: none; }
+.rating { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.track { flex: 1; min-width: 40px; height: 8px; border-radius: var(--r-pill); background: var(--active); overflow: hidden; }
+.track > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--t-fast) ease; }
+.score { flex: none; color: var(--fg); }
+.noScore { flex: none; color: var(--muted); }

@@ -1,10 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icon';
 import { GEOCODER_CREDIT, searchPlace, type GeoResult } from '../services/geocode';
 import { openKoreanAddressSearch } from '../services/addressSearch';
 import { lookupRegion } from '../services/regionLookup';
 import { distanceText, type Here } from '../services/here';
+import { reachKey, type Reach, type TravelBy } from '../services/reach';
+import { useLayer } from '../services/layers';
+import { mapTargetOf } from '../services/mapApp';
+import { ratingsOf } from '../services/ratings';
+import { MapAppButtons, RatingBar, RatingPicker, siteIn } from './Ratings';
+import { TravelSeg } from './TravelSeg';
 import { newId } from '../services/planStore';
 import { entryPhoneOf, hasPoint, planAltLabel, type EntryDetails, type PlanAlternative, type PlanEntry } from '../types/plan';
 import page from './Page.module.css';
@@ -17,8 +23,14 @@ interface Props {
   /** 현재 지도에서 검토 중인 후보(-1 = Plan A, 0 = Plan B, 1 = Plan C …, null = 없음) */
   activeAltIndex: number | null;
   readOnly?: boolean;
-  /** 현재 위치(알 때만). 후보마다 여기서의 직선 거리를 적는다 */
+  /** 현재 위치(알 때만)와 거기서 후보까지의 안내(열쇠: reachKey) */
   here?: Here | null;
+  reach?: Map<string, Reach>;
+  travelBy: TravelBy;
+  onTravelBy: (by: TravelBy) => void;
+  /** 막대로 보일 평점(전체 평균 또는 플랫폼 이름) */
+  ratingSite: string;
+  onRatingSite: (site: string) => void;
   onClose: () => void;
   /** 지도에서 [이전 → 선택한 후보 → 다음] 검토만 반영 */
   onPreview: (altIndex: number | null) => void;
@@ -96,6 +108,11 @@ export function ScenarioSheet({
   prevEntry,
   nextEntry,
   here = null,
+  reach,
+  travelBy,
+  onTravelBy,
+  ratingSite,
+  onRatingSite,
   activeAltIndex,
   readOnly = false,
   onClose,
@@ -112,6 +129,17 @@ export function ScenarioSheet({
   const [results, setResults] = useState<GeoResult[]>([]);
   const [searchErr, setSearchErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 「…」 말풍선을 연 후보 id */
+  const [moreId, setMoreId] = useState<string | null>(null);
+  useLayer(moreId !== null, () => setMoreId(null));
+  useEffect(() => {
+    if (!moreId) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.('[data-alt-more]')) setMoreId(null);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [moreId]);
 
   const openNew = () => {
     setDraft(emptyAltDraft());
@@ -240,9 +268,10 @@ export function ScenarioSheet({
   const renderDist = (pt: { lat?: number; lng?: number }) => {
     const dPrev = prevEntry && hasPoint(prevEntry) ? distanceText(prevEntry, pt) : null;
     const dNext = nextEntry && hasPoint(nextEntry) ? distanceText(pt, nextEntry) : null;
-    // 현재 위치를 알면 거기서의 거리만, 모르면 앞뒤 일정과의 거리
-    const dHere = distanceText(here, pt);
-    if (dHere) return <span className={s.dist} title="직선 거리">현재 위치에서 {dHere}</span>;
+    // 현재 위치를 알면 거기서 가는 길(자가용은 주차장까지 거리, 대중교통은 시간)만, 모르면 앞뒤 일정과의 거리
+    if (here && typeof pt.lat === 'number' && typeof pt.lng === 'number') {
+      return <span className={s.dist}>{reach?.get(reachKey({ lat: pt.lat, lng: pt.lng }))?.long ?? '가는 길 찾는 중…'}</span>;
+    }
     if (!dPrev && !dNext) return null;
     return (
       <span className={s.dist} title="직선 거리">
@@ -252,6 +281,16 @@ export function ScenarioSheet({
       </span>
     );
   };
+
+  const ratingLists = [entry, ...alts].map(ratingsOf);
+  const shownSite = siteIn(ratingSite, ratingLists);
+  /** 카드 아래 줄: 평점 막대와 지도 앱 단추 */
+  const renderFoot = (p: PlanEntry | PlanAlternative, i: number, label: string) => (
+    <div className={s.cardFoot}>
+      <RatingBar list={ratingLists[i]} site={shownSite} />
+      <MapAppButtons target={mapTargetOf(p)} label={label} />
+    </div>
+  );
 
   const titleId = `scenario-sheet-${entry.id}`;
 
@@ -371,6 +410,11 @@ export function ScenarioSheet({
         </form>
       ) : (
         <div className={s.listWrap}>
+          <div className={s.travelRow}>
+            <span>{here ? '현재 위치에서' : '이동 기준'}</span>
+            <TravelSeg by={travelBy} onChange={onTravelBy} />
+          </div>
+          <RatingPicker lists={ratingLists} site={shownSite} onChange={onRatingSite} />
           <p className={s.contextLine}>
             {prevEntry ? `이전: ${prevEntry.place || prevEntry.name}` : '이전 일정 없음'}
             {' → '}
@@ -410,6 +454,7 @@ export function ScenarioSheet({
                   <Icon name="map" />
                 </button>
               </div>
+              {renderFoot(entry, 0, 'Plan A')}
             </li>
 
             {/* Plan B, C, D ... */}
@@ -449,38 +494,62 @@ export function ScenarioSheet({
                       <Icon name="map" />
                     </button>
                     {!readOnly && (
-                      <>
+                      <div className={s.moreWrap} data-alt-more>
                         <button
                           type="button"
                           className="cg-icon-btn"
-                          title="이 후보로 확정 (Plan A와 교체)"
-                          aria-label={`${label} 확정`}
-                          disabled={busy}
-                          onClick={() => onPromoteAlt(idx)}
+                          title="더보기"
+                          aria-label={`${label} 더보기`}
+                          aria-expanded={moreId === alt.id}
+                          onClick={() => setMoreId((v) => (v === alt.id ? null : alt.id))}
                         >
-                          <Icon name="check" />
+                          <Icon name="more" />
                         </button>
-                        <button
-                          type="button"
-                          className="cg-icon-btn"
-                          title="편집"
-                          aria-label={`${label} 편집`}
-                          onClick={() => openEdit(idx)}
-                        >
-                          <Icon name="edit" />
-                        </button>
-                        <button
-                          type="button"
-                          className="cg-icon-btn"
-                          title="삭제"
-                          aria-label={`${label} 삭제`}
-                          onClick={() => void removeAlt(idx)}
-                        >
-                          <Icon name="trash" />
-                        </button>
-                      </>
+                        {moreId === alt.id && (
+                          <div className={s.moreBubble} role="group" aria-label={`${label} 동작`}>
+                            <button
+                              type="button"
+                              className="cg-icon-btn"
+                              title="이 후보로 확정 (Plan A와 교체)"
+                              aria-label={`${label} 확정`}
+                              disabled={busy}
+                              onClick={() => {
+                                setMoreId(null);
+                                void onPromoteAlt(idx);
+                              }}
+                            >
+                              <Icon name="check" />
+                            </button>
+                            <button
+                              type="button"
+                              className="cg-icon-btn"
+                              title="편집"
+                              aria-label={`${label} 편집`}
+                              onClick={() => {
+                                setMoreId(null);
+                                openEdit(idx);
+                              }}
+                            >
+                              <Icon name="edit" />
+                            </button>
+                            <button
+                              type="button"
+                              className="cg-icon-btn"
+                              title="삭제"
+                              aria-label={`${label} 삭제`}
+                              onClick={() => {
+                                setMoreId(null);
+                                void removeAlt(idx);
+                              }}
+                            >
+                              <Icon name="trash" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
+                  {renderFoot(alt, idx + 1, label)}
                 </li>
               );
             })}

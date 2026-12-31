@@ -61,9 +61,15 @@ export function mapUrl(app: MapApp, t: MapTarget, android = /Android/i.test(navi
   }
 }
 
-/** 설정에서 고른 지도 앱으로 연다(해외 위치는 구글 지도) */
-export function openInMap(t: MapTarget) {
-  const url = mapUrl(appFor(loadSettings().mapApp, t), t);
+/** 지도 앱으로 연다. app을 주지 않으면 설정에서 고른 앱(해외 위치는 구글 지도) */
+export function openInMap(t: MapTarget, app: MapApp = loadSettings().mapApp) {
+  const url = mapUrl(appFor(app, t), t);
   if (url.startsWith('intent:')) window.location.href = url;
   else window.open(url, '_blank', 'noopener');
 }
+
+/** 일정 · 후보의 자리 */
+export const mapTargetOf = (p: { name: string; place?: string; address?: string; lat?: number; lng?: number; details?: Record<string, unknown> }): MapTarget => {
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  return { name: str(p.details?.shopName) || p.place || p.name, lat: p.lat, lng: p.lng, address: p.address || str(p.details?.address) || undefined };
+};

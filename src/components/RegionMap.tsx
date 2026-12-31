@@ -218,8 +218,10 @@ interface Props {
   focusBounds?: { pts: { lat: number; lng: number }[]; seq: number } | null;
   /** 일정 선택 시 해당 위치에 펄스 강조 애니메이션 표시 */
   highlightPin?: { lat: number; lng: number; seq: number } | null;
-  /** 검토 중인 후보지: 기호(A · B …)와 이름을 늘 보인다 */
-  candidate?: CandidatePin | null;
+  /** 검토 중인 일정의 모든 후보: 기호(A · B …)와 이름표 */
+  candidates?: CandidatePin[];
+  /** 지도에서 후보를 눌렀을 때 */
+  onCandidate?: (altIndex: number) => void;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
   /** 지하철 노선을 그릴 나라(꺼져 있으면 없음) */
@@ -420,7 +422,8 @@ export function RegionMap({
   routeLines = true,
   focusBounds,
   highlightPin,
-  candidate,
+  candidates,
+  onCandidate,
   focusedMove,
   subwayCountries,
   onOpenFocusedMoveDetail,
@@ -855,6 +858,7 @@ export function RegionMap({
     return m;
   }, [routeDays]);
 
+  const routeKeyRef = useRef('');
   const routeKey = route?.map((r) => `${r.lat},${r.lng}`).join('|') ?? '';
   useEffect(() => {
     if (!shapes) return;
@@ -874,6 +878,12 @@ export function RegionMap({
       setDrawn([restored]);
       return;
     }
+    // 후보를 견주는 동안의 보기는 focusBounds만 옮긴다(이름표를 눌러 후보를 바꿔도 지도가 튀지 않게)
+    if (candidates && routeKeyRef.current !== routeKey && routeKeyRef.current) {
+      routeKeyRef.current = routeKey;
+      return;
+    }
+    routeKeyRef.current = routeKey;
     setView(fit);
     setDrawn([fit]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1392,7 +1402,10 @@ export function RegionMap({
   const cur = playId && route ? route.findIndex((r) => r.id === playId) : -1;
   // 하루만 그릴 때는 남긴 것을 흐리게 하지 않는다
   const dim = !!focused && !dayOnly;
-  const labelLines = spots.map(({ stops }) => stops.filter((r) => !dim || r.on).map((r) => (stops.length > 1 ? `${r.n} ${r.label}` : r.label)));
+  /** 고르지 않은 후보와, 고른 후보(그 일정의 점 자리) */
+  const others = candidates?.filter((c) => !c.active) ?? [];
+  const activeCand = candidates?.find((c) => c.active);
+  const labelLines = spots.map(({ stops }) => activeCand && stops.some((r) => r.id === activeCand.id) ? [`${activeCand.badge} ${activeCand.name}`] :  stops.filter((r) => !dim || r.on).map((r) => (stops.length > 1 ? `${r.n} ${r.label}` : r.label)));
   /** 단추로 켠 지하철 노선이 보이는지 · 이동을 재생하며 까는 노선도가 보이는지 */
   const regionSubway = liveOverlay?.enhanced === 'subway' ? subwayRegionMap : null;
   const subwayOn = !!shapes && subwayTracks.length > 0 && !regionSubway && shapes.scale * ppu >= SUBWAY_MIN_PX_PER_DEG;
@@ -1412,9 +1425,9 @@ export function RegionMap({
   const layoutKey = [
     lz.toFixed(4), mapFontScale.toFixed(2), stopKey, labelLines.map((l) => l.join('/')).join('|'), routeLines ? 1 : 0, cur,
     route?.map((r) => `${r.via?.length ?? 0},${r.road?.length ?? 0}`).join(';') ?? '', actualPaths?.map((p) => p.length).join(',') ?? '',
-    frameView.x, frameView.y, frameView.w, dayOnly ? onlyDay : '', subwayTracks.length, candidate?.id ?? '',
+    frameView.x, frameView.y, frameView.w, dayOnly ? onlyDay : '', subwayTracks.length, candidates?.map((c) => `${c.altIndex}${c.active ? '*' : ''}${c.name}@${c.lat},${c.lng}`).join(';') ?? '',
   ].join('#');
-  const callouts = useMemo(() => {
+  const placed = useMemo(() => {
     if (!shapes) return [];
     const segs: Seg[] = [];
     const addLine = (pts: number[][]) => {
@@ -1430,7 +1443,8 @@ export function RegionMap({
       route.slice(1).forEach((b, k) => dayOnly && !dayOnly.legs.has(k + 1) ? undefined : addLine([route[k], ...((b.via?.length ? b.via : b.road) ?? []), b].map((p) => shapes.pt([p.lng, p.lat]))));
     }
     actualPaths?.forEach((pts) => addLine(pts.map((p) => shapes.pt([p.lng, p.lat]))));
-    const keep: Box = {
+    // 후보를 견줄 때는 지금 보이는 범위에(오른쪽 지도 단추 자리는 비움)
+    const keep: Box = candidates ? { x0: vis.x0 * lz + 4, y0: vis.y0 * lz + 4, x1: vis.x1 * lz - 62, y1: vis.y1 * lz - 4 } : {
       x0: frameView.x * lz,
       y0: frameView.y * lz,
       x1: (frameView.x + frameView.w) * lz - 52,
@@ -1447,12 +1461,16 @@ export function RegionMap({
     );
     for (const { tracks } of subwayTracks) for (const t of tracks) near.add(t, lz);
     return placeCallouts(
-      spots.map(({ x, y, stops }, si) => ({
+      [...spots.map(({ x, y, stops }, si) => ({
         x: x * lz,
         y: y * lz,
         lines: labelLines[si],
-        first: stops.some((r) => route!.indexOf(r) === cur) || (!!focused && stops.some((r) => r.on)) || stops.some((r) => r.id === candidate?.id),
+        first: stops.some((r) => route!.indexOf(r) === cur) || (!!focused && stops.some((r) => r.on)) || stops.some((r) => r.id === activeCand?.id),
       })),
+      ...others.map((c) => {
+        const [x, y] = shapes.pt([c.lng, c.lat]);
+        return { x: x * lz, y: y * lz, lines: [`${c.badge} ${c.name}`] };
+      })],
       segs,
       keep,
       (t) => labelWidth(t, mapFontScale),
@@ -1460,10 +1478,22 @@ export function RegionMap({
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutKey, shapes]);
+  const callouts = placed.slice(0, spots.length);
+  const candPts = shapes
+    ? (candidates ?? []).map((c) => {
+        const [x, y] = shapes.pt([c.lng, c.lat]);
+        const co = c.active ? callouts[spots.findIndex(({ stops }) => stops.some((r) => r.id === c.id))] : placed[spots.length + others.indexOf(c)];
+        return { c, x, y, co };
+      })
+    : [];
 
   const stopBoxes: Box[] = [
-    ...callouts.flatMap((c) => (c ? [c.box] : [])),
+    ...placed.flatMap((c) => (c ? [c.box] : [])),
     ...spots.map(({ x, y }) => ({ x0: x * lz - DOT_R, y0: y * lz - DOT_R, x1: x * lz + DOT_R, y1: y * lz + DOT_R })),
+    ...candPts.map(({ c, x, y }) => {
+      const r = c.active ? 18 : 13;
+      return { x0: x * lz - r, y0: y * lz - r, x1: x * lz + r, y1: y * lz + r };
+    }),
   ];
   const leads: Seg[] = callouts.flatMap((c) => (c ? [[c.p0[0], c.p0[1], c.ax, c.ay] as Seg] : []));
   const shownStops = route?.filter((_, k) => !dayOnly || dayOnly.stops.has(k));
@@ -2325,20 +2355,22 @@ export function RegionMap({
                 </g>
               );
             })}
-            {candidate && (() => {
-              const [px, py] = shapes.pt([candidate.lng, candidate.lat]);
-              // 이름은 점 이름표(callouts)가 자리를 얻었으면 그것으로, 못 얻었으면 기호 아래에
-              const si = spots.findIndex(({ stops }) => stops.some((r) => r.id === candidate.id));
-              return (
-                <g transform={`translate(${px} ${py}) scale(${1 / ppu})`} pointerEvents="none">
-                  <circle r={16} fill="var(--accent)" stroke="var(--surface)" strokeWidth={3} />
-                  <text dy="0.35em" textAnchor="middle" fill="var(--surface)" fontWeight={700} style={{ fontSize: 14 * mapFontScale }}>{candidate.badge}</text>
-                  {!callouts[si] && (
-                    <text className="cg-map-stop-label" y={18 + 13 * mapFontScale} textAnchor="middle" style={{ fontSize: 12.5 * mapFontScale, strokeWidth: 3 }}>{candidate.name}</text>
-                  )}
-                </g>
-              );
-            })()}
+            {/* 검토 중인 일정의 후보: 고른 것을 맨 위에. 고른 후보의 이름표는 그 일정의 점 이름표 자리를 쓴다 */}
+            {[...candPts].sort((a, b) => Number(a.c.active) - Number(b.c.active)).map(({ c, x, y, co }) => (
+              <g key={`cand${c.altIndex}`} transform={`translate(${x} ${y}) scale(${1 / ppu})`} style={{ cursor: 'pointer' }} onClick={() => onCandidate?.(c.altIndex)}>
+                <circle r={c.active ? 16 : 11} fill={c.active ? 'var(--accent)' : 'var(--surface)'} stroke={c.active ? 'var(--surface)' : 'var(--accent)'} strokeWidth={c.active ? 3 : 2} />
+                <text dy="0.35em" textAnchor="middle" fill={c.active ? 'var(--surface)' : 'var(--accent)'} fontWeight={700} style={{ fontSize: (c.active ? 14 : 12) * mapFontScale }}>{c.badge}</text>
+                {co && !c.active && (
+                  <>
+                    <path className="cg-map-leader" d={`M${(co.p0[0] - x * lz).toFixed(1)},${(co.p0[1] - y * lz).toFixed(1)}L${(co.ax - x * lz).toFixed(1)},${(co.ay - y * lz).toFixed(1)}h${(co.side * co.w).toFixed(1)}`} />
+                    <text className="cg-map-stop-label" x={co.ax - x * lz + co.side * 3} y={co.ay - y * lz - 5} textAnchor={co.side > 0 ? 'start' : 'end'} style={{ fontSize: 11.5 * mapFontScale, strokeWidth: 3 }}>{`${c.badge} ${c.name}`}</text>
+                  </>
+                )}
+                {!co && c.active && (
+                  <text className="cg-map-stop-label" y={18 + 13 * mapFontScale} textAnchor="middle" style={{ fontSize: 12.5 * mapFontScale, strokeWidth: 3 }}>{c.name}</text>
+                )}
+              </g>
+            ))}
             {pulsePin && shapes && (() => {
               const [px, py] = shapes.pt([pulsePin.lng, pulsePin.lat]);
               return (

@@ -5,6 +5,8 @@ import styles from './HeaderBar.module.css';
 import type { Theme } from '../services/settings';
 import { onToast, showToast, TOAST_MS } from '../services/toast';
 import { useAxis } from '../services/axis';
+import type { TravelBy } from '../services/reach';
+import { TravelSeg } from './TravelSeg';
 import { useLayer } from '../services/layers';
 import { QuickSettings } from './QuickSettings';
 import { ShareSheet, type ShareLinkProps } from './ShareSheet';
@@ -27,6 +29,8 @@ interface Props {
   planBToggle?: { on: boolean; onToggle: () => void };
   /** 플랜 출력 시 헤더 발자취 아이콘(i-trail): 켜면 이동 수단 출력, 끄면 이동 수단 생략 (표준) */
   movesToggle?: { on: boolean; onToggle: () => void };
+  /** 후보까지 안내의 이동 기준: 자가용(주차장까지 거리) · 대중교통(시간) */
+  travelToggle?: { by: TravelBy; onChange: (by: TravelBy) => void };
   /** 플랜 지도의 지하철 노선 켜고 끄기 */
   subwayToggle?: { on: boolean; onToggle: () => void };
   /** 편집 모드 켜고 끄기. 주면(플랜 화면) 연필 아이콘이 보인다 */
@@ -88,7 +92,7 @@ interface HeaderToggle {
 }
 
 /** 모바일 헤더의 「…」: 켜고 끄는 단추를 모은 메뉴. 켜진 것은 채운 모양. 눌러도 열어 두어 바뀐 상태가 바로 보인다 */
-function ToggleMenu({ toggles }: { toggles: HeaderToggle[] }) {
+function ToggleMenu({ toggles, travel }: { toggles: HeaderToggle[]; travel: Props['travelToggle'] }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -114,6 +118,7 @@ function ToggleMenu({ toggles }: { toggles: HeaderToggle[] }) {
       </button>
       {open && (
         <div className={styles.moreMenu} role="group" aria-label="보기 켜고 끄기">
+          {travel && <TravelSeg by={travel.by} onChange={travel.onChange} />}
           {toggles.map((x) => (
             <button key={x.icon} type="button" className={styles.moreItem} aria-pressed={x.on} onClick={x.onToggle}>
               <Icon name={x.icon} />
@@ -135,7 +140,7 @@ export function HeaderBar({
   onSettingsPage,
   screenSettings,
   onResetView,
-  planBToggle, movesToggle,
+  planBToggle, travelToggle, movesToggle,
   subwayToggle,
   onEdit,
   editActive,
@@ -218,13 +223,16 @@ export function HeaderBar({
           </button>
         )}
         {toggles.length > 1 && axis === 'mobile' ? (
-          <ToggleMenu toggles={toggles} />
+          <ToggleMenu toggles={toggles} travel={travelToggle} />
         ) : (
-          toggles.map((x) => (
+          <>
+          {travelToggle && <TravelSeg by={travelToggle.by} onChange={travelToggle.onChange} iconOnly />}
+          {toggles.map((x) => (
             <button key={x.icon} className="cg-icon-btn" title={x.title} aria-label={x.label} aria-pressed={x.on} onClick={x.onToggle}>
               <Icon name={x.icon} />
             </button>
-          ))
+          ))}
+          </>
         )}
         {onEdit && (
           <button

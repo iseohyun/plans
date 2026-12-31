@@ -3,8 +3,12 @@ import { distanceKm } from '../services/nearStation';
 
 /** 지도에 기호(Plan의 글자)와 이름으로 보일 후보지 */
 export interface CandidatePin {
-  /** 그 후보가 든 일정 id(지도에서 이 일정의 번호 점을 덮는다) */
+  /** 그 후보가 든 일정 id(고른 후보는 지도에서 이 일정의 번호 점을 덮는다) */
   id: string;
+  /** -1이면 Plan A, 0부터 alternatives의 차례 */
+  altIndex: number;
+  /** 지금 검토 중인(경로에 넣은) 후보 */
+  active: boolean;
   lat: number;
   lng: number;
   /** A · B · C … */

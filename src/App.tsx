@@ -30,6 +30,7 @@ import { useLayer } from './services/layers';
 import { markByosSettingsChanged, onByosSettingsSynced } from './services/byosSettings';
 import { SettingsPage } from './components/SettingsPage';
 import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
+import { travelOf } from './services/planBasics';
 import { loadJapaneseFont } from './services/fonts';
 import { isJapanRegion } from './constants/regions';
 import { compareEntries, defaultPlan, formatPlanHeaderMeta, hasPlanB, type EntryRow } from './types/plan';
@@ -453,6 +454,14 @@ export default function App() {
                           patchSettings({ showPlanB: next });
                           showToast(next ? 'Plan B 보이기' : 'Plan B 숨기기');
                         },
+                      }
+                    : undefined
+                }
+                travelToggle={
+                  currentPlan && currentPlan.entries.some((e) => e.alternatives?.length)
+                    ? {
+                        by: settings.travelBy[currentPlan.id] ?? travelOf(currentPlan.basics?.text) ?? 'car',
+                        onChange: (by) => patchSettings({ travelBy: { ...settings.travelBy, [currentPlan.id]: by } }),
                       }
                     : undefined
                 }

@@ -8,6 +8,8 @@
 .planGridMapFirst .mapSlot { order: -1; }
 .planGridSplit { display: grid; gap: 16px; align-items: start; }
 .mapSlot { position: relative; min-width: 0; scroll-margin-top: 56px; }
+/* 휴대폰에서 후보를 견주는 동안: 지도와 아래 평점 막대가 한 화면에 들어오게 지도를 낮춘다 */
+@media (max-width: 600px) { .mapSlotReview { --map-h: max(280px, calc(100dvh - 470px)); } }
 .planGridSplit .mapSlot { position: sticky; top: 8px; }
 .cornerHandle {
   position: absolute; bottom: 0; width: 20px; height: 20px; z-index: 35; touch-action: none;
@@ -159,22 +161,24 @@
 }
 .mapBar > :first-child { flex: 1; min-width: 0; }
 /* 시나리오 지도 검토 바: 이전 → 후보(Plan A/B/C/D) → 다음 비교 전환 */
-.scenarioBar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 6px 10px; border-top: 1px solid var(--line); background: var(--sunken);
-  font-size: 0.78rem;
+.scenarioBar { display: grid; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--sunken); font-size: 0.875rem; }
+.scenarioBar > * { min-width: 0; }
+.scenarioHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scenarioBarLabel { font-weight: 700; color: var(--accent); }
+/* 후보마다 한 줄: 기호 · 이름 · 평점 막대. 네 줄쯤 보이고 나머지는 굴린다 */
+.scenarioRows { display: grid; gap: 2px; max-height: 172px; overflow-y: auto; }
+.scenarioRow {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 8px; min-height: 40px; padding: 0 8px;
+  border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
 }
-.scenarioBarLabel { font-weight: 700; color: var(--accent); flex: none; }
-.scenarioChips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 1; min-width: 0; }
-.scenarioChip {
-  padding: 3px 9px; border-radius: var(--r-pill); border: 1px solid var(--line);
-  background: var(--surface); color: var(--fg); font: inherit; font-size: 0.76rem; cursor: pointer;
-}
-.scenarioChip:hover { background: var(--active); }
-.scenarioChipOn { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 700; }
+.scenarioRow:hover { background: var(--active); }
+.scenarioRow b { display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--accent); border-radius: var(--r-pill); color: var(--accent); font-size: 0.8rem; line-height: 1; }
+.scenarioRow[aria-pressed="true"] { background: var(--surface); border-color: var(--accent); font-weight: 700; }
+.scenarioRow[aria-pressed="true"] b { background: var(--accent); color: var(--surface); }
+.scenarioName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scenarioExit {
-  flex: none; padding: 3px 9px; border-radius: var(--r-md); border: 1px solid var(--line);
-  background: transparent; color: var(--muted); font: inherit; font-size: 0.76rem; cursor: pointer;
+  flex: none; min-height: 32px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font: inherit; cursor: pointer;
 }
 .scenarioExit:hover { background: var(--active); color: var(--fg); }
 

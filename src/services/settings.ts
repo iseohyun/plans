@@ -89,6 +89,8 @@ export interface Settings {
   showMoves: boolean;
   /** 플랜 화면: 후보(일정 · 교통편의 Plan B ~ Z)를 타임라인에 펼쳐 보인다. 끄면 Plan A와 배지만 */
   showPlanB: boolean;
+  /** 플랜마다 고른 이동 기준(후보까지 안내: 자가용은 주차장까지 거리, 대중교통은 시간). 없으면 플랜 기본정보를 따른다 */
+  travelBy: Record<string, 'car' | 'transit'>;
   /** 플랜 화면: 오늘 이전 일정을 흐리게 */
   dimPast: boolean;
   /** 플랜 화면: 지금 하고 있는 일정(오늘, 시작 시각이 지난 마지막 일정)을 강조 */
@@ -218,6 +220,7 @@ export const DEFAULTS: Settings = {
   mapSplitH: null,
   showMoves: true,
   showPlanB: false,
+  travelBy: {},
   dimPast: false,
   highlightNow: true,
   planView: 'plan',
@@ -308,6 +311,7 @@ export function loadSettings(): Settings {
       mapSplitH: typeof raw.mapSplitH === 'number' && Number.isFinite(raw.mapSplitH) ? Math.round(clamp(raw.mapSplitH, 300, 900, 550)) : null,
       showMoves: typeof raw.showMoves === 'boolean' ? raw.showMoves : DEFAULTS.showMoves,
       showPlanB: typeof raw.showPlanB === 'boolean' ? raw.showPlanB : DEFAULTS.showPlanB,
+      travelBy: Object.fromEntries(Object.entries(raw.travelBy && typeof raw.travelBy === 'object' ? raw.travelBy : {}).filter(([, v]) => v === 'car' || v === 'transit')),
       dimPast: typeof raw.dimPast === 'boolean' ? raw.dimPast : DEFAULTS.dimPast,
       highlightNow: typeof raw.highlightNow === 'boolean' ? raw.highlightNow : DEFAULTS.highlightNow,
       planView: raw.planView === 'actual' ? 'actual' : 'plan',

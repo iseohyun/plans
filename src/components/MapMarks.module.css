@@ -13,18 +13,20 @@
 }
 .num.on span { opacity: 1; transform: scale(1.2); }
 
-/* 검토 중인 후보지: 번호 점을 덮는 기호(A · B …)와 그 아래 이름 */
-.candidate { background: transparent; border: 0; pointer-events: none; }
+/* 검토 중인 일정의 후보: 기호(A · B …)와 끌줄 끝의 이름표. 고른 후보는 크고 채운 모양 */
+.candidate { background: transparent; border: 0; cursor: pointer; }
 .candidate b {
-  display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-pill);
-  background: var(--accent); color: var(--surface); border: 3px solid var(--surface);
-  font-family: var(--font-body); font-size: calc(14px * var(--map-font-scale, 1)); line-height: 1; box-shadow: 0 2px 6px var(--scrim);
+  position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-pill);
+  background: var(--surface); color: var(--accent); border: 2px solid var(--accent);
+  font-family: var(--font-body); font-size: calc(12px * var(--map-font-scale, 1)); line-height: 1; box-shadow: 0 1px 4px var(--scrim);
 }
+.candidateOn b { width: 32px; height: 32px; background: var(--accent); color: var(--surface); border: 3px solid var(--surface); font-size: calc(14px * var(--map-font-scale, 1)); }
+.candidate i { position: absolute; left: 50%; top: 50%; height: 0; border-top: 1.5px solid var(--accent); transform-origin: 0 0; }
 .candidate span {
-  position: absolute; top: 36px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 200px; padding: 3px 8px;
-  border-radius: var(--r-sm); background: var(--surface); color: var(--fg); border: 1px solid var(--accent);
-  font-family: var(--font-body); font-weight: 700; font-size: calc(13px * var(--map-font-scale, 1)); line-height: 1.3; text-align: center; box-shadow: 0 1px 4px var(--scrim);
+  position: absolute; width: max-content; padding: 1px 5px; border-radius: var(--r-sm); background: var(--surface); color: var(--fg); border: 1px solid var(--accent);
+  font-family: var(--font-body); font-weight: 600; font-size: calc(12px * var(--map-font-scale, 1)); line-height: 1.3; white-space: nowrap;
 }
+.candidateOn span { background: var(--accent); color: var(--surface); font-weight: 700; }
 
 /* 지금 고르는 위치(끌어서 옮김) */
 .pick { background: transparent; border: 0; }

@@ -30,7 +30,7 @@ import { useSettings } from '../services/settings';
 import { hasPoint, type ActualTrack, type ActualVisit, type PlanEntry } from '../types/plan';
 import { trackPoints } from '../services/actual';
 import { PathIndex, placeBeside, textWidth } from './pathLabels';
-import type { Box } from './callouts';
+import { placeCallouts, type Box, type Seg } from './callouts';
 import { dayStops, inFocus, stopInFocus, stopsOf, type Focus, type Stop } from './planFocus';
 import { alongPath, easeInOut, moveDuration } from './RegionMap';
 import { dayFramePoints } from './playFrame';
@@ -79,8 +79,10 @@ interface Props {
   focusBounds?: { pts: LatLng[]; seq: number } | null;
   /** 일정 선택 시 해당 위치에 펄스 강조 애니메이션 표시 */
   highlightPin?: { lat: number; lng: number; seq: number } | null;
-  /** 검토 중인 후보지: 기호(A · B …)와 이름을 늘 보인다 */
-  candidate?: CandidatePin | null;
+  /** 검토 중인 일정의 모든 후보: 기호(A · B …)와 이름표 */
+  candidates?: CandidatePin[];
+  /** 지도에서 후보를 눌렀을 때 */
+  onCandidate?: (altIndex: number) => void;
   /** 선택 · 편집 중인 이동 구간 집중 모드 */
   focusedMove?: FocusedMoveSpec | null;
   /** 지하철 노선을 그릴 나라(꺼져 있으면 없음) */
@@ -158,7 +160,8 @@ export function PlanMap({
   routeLines = true,
   focusBounds,
   highlightPin,
-  candidate,
+  candidates,
+  onCandidate,
   focusedMove,
   subwayCountries,
   onOpenFocusedMoveDetail,
@@ -223,8 +226,8 @@ export function PlanMap({
   const prevPlayRef = useRef<string | null>(null);
   const initialViewRef = useRef<GeoViewport | null>(initialView ?? null);
   const skipFirstFitRef = useRef<boolean>(!!initialView);
-  const cb = useRef({ onPick, onHover, onSelect });
-  cb.current = { onPick, onHover, onSelect };
+  const cb = useRef({ onPick, onHover, onSelect, onCandidate });
+  cb.current = { onPick, onHover, onSelect, onCandidate };
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
 
@@ -950,6 +953,8 @@ export function PlanMap({
     }
     const toLL = (v: string) => v.split(',').map(Number) as L.LatLngTuple;
     const sameIds = !!prev && prev.size === now.size && [...now.keys()].every((id) => prev.has(id));
+    // 후보를 견주는 동안의 보기는 focusBounds만 옮긴다(이름표를 눌러 후보를 바꿔도 지도가 튀지 않게)
+    if (candidates) return;
     if (sameIds) {
       const moved = [...now].filter(([id, v]) => prev!.get(id) !== v);
       if (moved.length === 1) map.flyTo(toLL(moved[0][1]), Math.max(map.getZoom(), 14), { duration: 0.5 });
@@ -999,25 +1004,73 @@ export function PlanMap({
     };
   }, [highlightPin]);
 
+  // 지도 상자 크기가 바뀌면(후보 검토를 시작 · 끝냄) 빈 자리 없이 다시 채운다
+  useEffect(() => {
+    const el = mapRef.current?.getContainer();
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => mapRef.current?.invalidateSize());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // 검토 중인 일정의 모든 후보: 기호와 이름표. 이름표 자리는 배율이 바뀔 때마다 서로 겹치지 않게 다시 고른다
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !candidate) return;
-    const el = document.createElement('div');
-    const mark = document.createElement('b');
-    mark.textContent = candidate.badge;
-    const name = document.createElement('span');
-    name.textContent = candidate.name;
-    el.append(mark, name);
-    const m = L.marker([candidate.lat, candidate.lng], {
-      icon: L.divIcon({ className: styles.candidate, html: el, iconSize: [32, 32], iconAnchor: [16, 16] }),
-      interactive: false,
-      keyboard: false,
-      zIndexOffset: 1100,
-    }).addTo(map);
-    return () => {
-      m.remove();
+    if (!map || !candidates?.length) return;
+    const layer = L.layerGroup().addTo(map);
+    const draw = () => {
+      layer.clearLayers();
+      const { x: w, y: h } = map.getSize();
+      if (!w || !h) return;
+      const pts = candidates.map((c) => map.latLngToContainerPoint([c.lat, c.lng]));
+      const segs: Seg[] = linesRef.current.route.flatMap((line) => {
+        const px = line.map((ll) => map.latLngToContainerPoint(ll));
+        return px.slice(1).map((q, i): Seg => [px[i].x, px[i].y, q.x, q.y]);
+      });
+      const fs = 12.5 * mapFontScale;
+      const texts = candidates.map((c) => `${c.badge} ${c.name}`);
+      const spots = placeCallouts(
+        candidates.map((c, i) => ({ x: pts[i].x, y: pts[i].y, lines: [texts[i]], first: c.active })),
+        segs.filter(([x1, y1, x2, y2]) => Math.max(x1, x2) > 0 && Math.max(y1, y2) > 0 && Math.min(x1, x2) < w && Math.min(y1, y2) < h),
+        { x0: 4, y0: 4, x1: w - 56, y1: h - 4 },
+        (t) => textWidth(t, fs) * 1.08,
+      );
+      candidates.forEach((c, i) => {
+        const el = document.createElement('div');
+        const mark = document.createElement('b');
+        mark.textContent = c.badge;
+        el.append(mark);
+        const at = spots[i];
+        if (at || c.active) {
+          const name = document.createElement('span');
+          name.textContent = texts[i];
+          if (at) {
+            const [dx, dy] = [at.ax - pts[i].x, at.ay - pts[i].y];
+            const lead = document.createElement('i');
+            lead.style.cssText = `width:${Math.hypot(dx, dy)}px;transform:rotate(${Math.atan2(dy, dx)}rad)`;
+            el.prepend(lead);
+            name.style.cssText = at.side > 0 ? `left:calc(50% + ${dx}px)` : `right:calc(50% - ${dx}px)`;
+            name.style.bottom = `calc(50% - ${dy}px)`;
+          } else name.style.cssText = 'left:50%;top:calc(100% + 4px);transform:translateX(-50%)';
+          el.append(name);
+        }
+        const size = c.active ? 32 : 24;
+        L.marker([c.lat, c.lng], {
+          icon: L.divIcon({ className: `${styles.candidate} ${c.active ? styles.candidateOn : ''}`, html: el, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
+          keyboard: false,
+          zIndexOffset: c.active ? 1100 : 900,
+        })
+          .on('click', () => cb.current.onCandidate?.(c.altIndex))
+          .addTo(layer);
+      });
     };
-  }, [candidate]);
+    draw();
+    map.on('zoomend resize', draw);
+    return () => {
+      map.off('zoomend resize', draw);
+      layer.remove();
+    };
+  }, [candidates, mapFontScale, legs, roads]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1050,6 +1103,8 @@ export function PlanMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !focusBounds?.pts?.length) return;
+    // 검토를 시작하며 지도 높이가 바뀌었을 수 있다
+    map.invalidateSize({ pan: false });
     const pts = focusBounds.pts.map((p) => [p.lat, p.lng] as L.LatLngTuple);
     if (pts.length === 1) {
       map.flyTo(pts[0], Math.max(map.getZoom(), 14), { duration: 0.6 });
