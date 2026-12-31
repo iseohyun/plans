@@ -25,6 +25,19 @@
 /* 공유 · 설정 서랍이 열려 있는 동안 그 단추를 채운 모양으로(켜고 끄는 단추는 aria-pressed로 shell.css가 그림) */
 .iconOn, .iconOn:hover { background: var(--fg); color: var(--bg); }
 
+/* 모바일 헤더의 「…」: 켜고 끄는 단추 모음. 켜진 줄은 채운 모양(헤더 단추의 aria-pressed와 같은 색) */
+.moreWrap { position: relative; }
+.moreMenu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--z-drawer); display: grid; gap: 4px; min-width: 168px; padding: 6px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); box-shadow: 0 6px 20px var(--scrim);
+}
+.moreItem {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--fg); font: inherit; font-size: 0.95rem; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.moreItem svg { flex: none; width: 20px; height: 20px; }
+.moreItem[aria-pressed="true"] { background: var(--fg); color: var(--bg); font-weight: 700; }
+
 /* 설정 화면 되돌아가기 버튼: 설정 아이콘 자리 대신 유턴 아이콘(i-undo)만 표시 + 은근한 깜빡임(Common GUI settings-back-undo-icon) */
 @keyframes headerBackPulse {
   0%, 100% { opacity: 1; }

@@ -4,6 +4,8 @@ import { Icon } from './Icon';
 import styles from './HeaderBar.module.css';
 import type { Theme } from '../services/settings';
 import { onToast, showToast, TOAST_MS } from '../services/toast';
+import { useAxis } from '../services/axis';
+import { useLayer } from '../services/layers';
 import { QuickSettings } from './QuickSettings';
 import { ShareSheet, type ShareLinkProps } from './ShareSheet';
 
@@ -75,6 +77,55 @@ function Toast({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
   );
 }
 
+interface HeaderToggle {
+  icon: 'planb' | 'trail' | 'train';
+  /** 모바일 「…」 메뉴의 글 */
+  text: string;
+  title: string;
+  label: string;
+  on: boolean;
+  onToggle: () => void;
+}
+
+/** 모바일 헤더의 「…」: 켜고 끄는 단추를 모은 메뉴. 켜진 것은 채운 모양. 눌러도 열어 두어 바뀐 상태가 바로 보인다 */
+function ToggleMenu({ toggles }: { toggles: HeaderToggle[] }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useLayer(open, close);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+  return (
+    <div ref={wrapRef} className={styles.moreWrap}>
+      <button
+        className={`cg-icon-btn ${open ? styles.iconOn : ''}`}
+        title="보기 켜고 끄기"
+        aria-label="보기 켜고 끄기"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon name="more" />
+      </button>
+      {open && (
+        <div className={styles.moreMenu} role="group" aria-label="보기 켜고 끄기">
+          {toggles.map((x) => (
+            <button key={x.icon} type="button" className={styles.moreItem} aria-pressed={x.on} onClick={x.onToggle}>
+              <Icon name={x.icon} />
+              {x.text}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function HeaderBar({
   title,
   titleMeta,
@@ -96,6 +147,13 @@ export function HeaderBar({
   onSettingsBack,
 }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const axis = useAxis();
+  const toggles: HeaderToggle[] = [
+    ...(planBToggle ? [{ icon: 'planb' as const, text: 'Plan B', title: planBToggle.on ? 'Plan B 숨기기' : 'Plan B 보이기', label: 'Plan B 표시 전환', ...planBToggle }] : []),
+    ...(movesToggle ? [{ icon: 'trail' as const, text: '이동 수단', title: movesToggle.on ? '이동 수단 표시 중 (누르면 생략)' : '이동 수단 생략 중 (누르면 표시)', label: '이동 수단 표시 전환', ...movesToggle }] : []),
+    ...(subwayToggle ? [{ icon: 'train' as const, text: '지하철 노선', title: subwayToggle.on ? '지하철 노선 끄기' : '지하철 노선 켜기', label: '지하철 노선 표시 전환', ...subwayToggle }] : []),
+  ];
 
   const headerRef = useRef<HTMLElement | null>(null);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
@@ -159,38 +217,14 @@ export function HeaderBar({
             <Icon name="reset" />
           </button>
         )}
-        {planBToggle && (
-          <button
-            className="cg-icon-btn"
-            title={planBToggle.on ? 'Plan B 숨기기' : 'Plan B 보이기'}
-            aria-label="Plan B 표시 전환"
-            aria-pressed={planBToggle.on}
-            onClick={planBToggle.onToggle}
-          >
-            <Icon name="planb" />
-          </button>
-        )}
-        {movesToggle && (
-          <button
-            className="cg-icon-btn"
-            title={movesToggle.on ? '이동 수단 표시 중 (누르면 생략)' : '이동 수단 생략 중 (누르면 표시)'}
-            aria-label="이동 수단 표시 전환"
-            aria-pressed={movesToggle.on}
-            onClick={movesToggle.onToggle}
-          >
-            <Icon name="trail" />
-          </button>
-        )}
-        {subwayToggle && (
-          <button
-            className="cg-icon-btn"
-            title={subwayToggle.on ? '지하철 노선 끄기' : '지하철 노선 켜기'}
-            aria-label="지하철 노선 표시 전환"
-            aria-pressed={subwayToggle.on}
-            onClick={subwayToggle.onToggle}
-          >
-            <Icon name="train" />
-          </button>
+        {toggles.length > 1 && axis === 'mobile' ? (
+          <ToggleMenu toggles={toggles} />
+        ) : (
+          toggles.map((x) => (
+            <button key={x.icon} className="cg-icon-btn" title={x.title} aria-label={x.label} aria-pressed={x.on} onClick={x.onToggle}>
+              <Icon name={x.icon} />
+            </button>
+          ))
         )}
         {onEdit && (
           <button
