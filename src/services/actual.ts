@@ -188,7 +188,9 @@ export function matchActual(entries: PlanEntry[], stays: Stay[], actual: ActualT
     else if (cur?.kind === 'seen') byEntry.set(id, { ...cur, accepted: true });
   }
   const sleptInStay = (v: ActualVisit) =>
-    !!v.endDate && v.endDate > v.date && v.min >= 240 && stays.some((s) => s.checkIn <= v.date && v.date < s.checkOut);
+    !!v.endDate && v.endDate > v.date && v.min >= 240 && stays.some((s) => s.checkIn <= v.date && v.date < s.checkOut
+      // 예약하고 다른 곳에서 잤을 수 있으므로, 위치를 알면 그 숙소 곁일 때만
+      && (s.lat === undefined || s.lng === undefined || v.lat === undefined || v.lng === undefined || distanceKm([s.lat, s.lng], [v.lat, v.lng]) <= MATCH_KM));
   const extras = actual.visits.filter((v) => !used.has(v) && v.name !== '집' && !sleptInStay(v));
   return { byEntry, extras };
 }

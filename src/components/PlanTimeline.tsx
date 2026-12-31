@@ -261,8 +261,8 @@ export function PlanTimeline({
   const today = todayStr(now);
   /**
    * 지금 강조할 것. 일정은 끝나는 시각이 없으므로:
-   *  - 오늘 시작 시각이 지난 마지막 일정. 단 그 일정이 22시 전에 시작했고 지금이 22시를 넘었으면 숙소(오늘 밤 숙박).
-   *  - 오늘 아직 시작한 일정이 없으면(아침) 지난밤 숙소.
+   *  - 오늘 시작 시각이 지난 마지막 일정. 단 그 일정이 22시 전에 시작했고 지금이 22시를 넘었으면, 시각을 정하지 않고 그날의 마지막에 둔 숙소.
+   *  - 오늘 아직 시작한 일정이 없으면(아침) 어제의 마지막 줄이 숙소일 때 그 숙소.
    *  - 22시 이후에 시작하는 일정은 적어 둔 대로 그 일정(사용자 결정, 2026-12-11).
    */
   const NIGHT_FROM = '22:00';
@@ -271,15 +271,16 @@ export function PlanTimeline({
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     let last: PlanEntry | null = null;
     for (const x of entries) if (!x.cancelled && x.date === today && x.time && x.time <= hm) last = x;
-    const stayOn = (night: string) => {
-      const st = (stays ?? []).find((s) => s.checkIn <= night && night < s.checkOut);
-      return st ? stayEntryId(st) : null;
+    // 숙소는 실제로 들르는 줄이 그날의 마지막일 때만(예약한 밤이라고 거기서 잔다고 보지 않는다)
+    const tail = (day: string) => {
+      const row = entries.filter((x) => x.date === day && !x.cancelled).pop();
+      return row && isStayId(row.id) ? row : undefined;
     };
     if (hm >= NIGHT_FROM && (!last || (last.time ?? '') < NIGHT_FROM)) {
-      const st = stayOn(today);
-      if (st) return st;
+      const st = tail(today);
+      if (st && !st.time) return st.id;
     }
-    return last ? last.id : stayOn(todayStr(new Date(now.getTime() - 864e5)));
+    return last ? last.id : tail(todayStr(new Date(now.getTime() - 864e5)))?.id ?? null;
   })();
   /** 오른쪽 …(더보기) 액션 팝오버가 열린 일정 id */
   const [moreId, setMoreId] = useState<string | null>(null);
@@ -325,7 +326,7 @@ export function PlanTimeline({
   const isOn = (e: PlanEntry) => {
     if (focus?.kind !== 'entry') return inFocus(e, focus);
     const st = isStayId(focus.id) ? stayOfId(stays ?? [], focus.id) : undefined;
-    const target = entries.find((x) => x.id === (st ? stayEntryId(st) : focus.id));
+    const target = entries.find((x) => x.id === focus.id) ?? (st && entries.find((x) => x.id === stayEntryId(st)));
     return !!target && rootOf(target).id === rootOf(e).id;
   };
   const gutter = PAD_L + PAD_R + (laneCount - 1) * LANE_GAP;
@@ -408,7 +409,7 @@ export function PlanTimeline({
     if (!dragged || !hold.drag || !canDrag(dragged)) return null;
     const slot = slotAt(hold.drag.y, dragged.id);
     const to = dropTime(planned, stays ?? [], dragged.id, slot);
-    return to && { top: slot.top, label: `${dayLabel(to.date)} ${to.time || '종일'}` };
+    return to && { top: slot.top, label: `${dayLabel(to.date)} ${to.time || (isStayId(dragged.id) ? '시각 미정' : '종일')}` };
   })();
   const laneX = (i: number) => PAD_L + i * LANE_GAP;
 

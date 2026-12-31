@@ -100,7 +100,11 @@
 
 ## 5. 숙소
 
-`data.stays[]`에 넣습니다. 타임라인에서는 `checkIn` 날짜의 `checkInFrom` 시각 자리에 한 번 보이고, 시각이 없으면 그날 마지막에 보입니다.
+`data.stays[]`에 넣습니다. `checkIn` ~ `checkOut`은 **예약**이고, 실제로 들르는 때는 따로 적습니다. 예약한 밤이라고 그날의 마지막에 숙소로 돌아간다고 보지 않습니다.
+
+- 들르는 때: `"public": { "visits": [{ "date": "2027-03-01", "time": "15:00" }, { "date": "2027-03-01", "time": "23:30" }] }`. 하나가 타임라인 한 줄이고, 하루에 여러 번도 됩니다. 연박이면 돌아가는 날마다 적습니다.
+- `visits`를 안 적으면 `checkIn` 날짜의 `checkInFrom` 시각에 한 번 들르는 것으로 봅니다. 시각이 없으면 우선 그날의 끝에 보입니다.
+- 예약만 하고 들르지 않으면 `"visits": []`. 대실처럼 그날 나오면 `checkOut`을 `checkIn`과 같은 날로 적습니다.
 
 - 칸: `id`, `name`, `checkIn`, `checkInFrom`, `checkOut`, `checkOutBy`, `address`, `lat`, `lng`
 - 예약번호 · 가격 · 전화 · 메모는 `private` 안에 둡니다: `site`, `bookingNo`, `price`, `currency`, `phone`, `memo`

@@ -55,6 +55,14 @@ function compactObj<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return out;
 }
 
+/** 들르는 때 가운데 날짜 꼴이 맞는 것만 */
+const visitsIn = (v: unknown[]) =>
+  v.flatMap((x) => {
+    const { date, time } = (x ?? {}) as { date?: unknown; time?: unknown };
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+    return [{ date, ...(typeof time === 'string' && /^\d{2}:\d{2}$/.test(time) ? { time } : {}) }];
+  });
+
 /**
  * 현재 plans 앱의 Plan을 SH BYOS 표준(plan.v1) 봉투 JSON으로 변환한다.
  * - Stay · Transport의 민감/예약 필드는 public / private 블록으로 구조화한다.
@@ -180,6 +188,8 @@ export function planToByos(
       parking: st.parking,
       rating: st.rating,
     }) as ByosStayPublic;
+    // 빈 목록(예약만 하고 들르지 않음)도 뜻이 있어 그대로 적는다
+    if (st.visits) pub.visits = st.visits;
     const priv = compactObj({
       site: st.site,
       bookingUrl: st.bookingUrl,
@@ -417,6 +427,7 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           memo: typeof priv.memo === 'string' ? priv.memo.trim() || undefined : undefined,
           capture: priv.captureAsset,
         }) as Partial<Stay>),
+        ...(Array.isArray(pub.visits) ? { visits: visitsIn(pub.visits) } : {}),
       };
     })
     .sort(compareStays);

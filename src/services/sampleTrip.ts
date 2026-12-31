@@ -42,6 +42,6 @@ export function sampleTrip(today = todayStr()) {
     { id: 's9', date: d3, time: '11:00', end: '13:00', name: 'Hongdae shopping street', place: 'Hongdae', category: 'activity', ...at(MAPO, 37.556264, 126.923772) },
     { id: 's10', date: d3, time: '15:00', end: '16:30', name: 'Myeongdong', place: 'Myeongdong', category: 'activity', ...at(JUNG, 37.563576, 126.985022), move: metro(30, 'Subway Line 2 → Line 4', 6), memo: 'Last-minute gifts' },
   ];
-  const stays: Stay[] = [{ id: 'st1', name: 'My guesthouse (sample)', address: 'Jongno-gu, Seoul', lat: 37.5716, lng: 126.9918, checkIn: d1, checkInFrom: '21:00', checkOut: d3, checkOutBy: '10:30', memo: 'A made-up place to stay' }];
+  const stays: Stay[] = [{ id: 'st1', name: 'My guesthouse (sample)', address: 'Jongno-gu, Seoul', lat: 37.5716, lng: 126.9918, checkIn: d1, checkInFrom: '21:00', checkOut: d3, visits: [{ date: d1, time: '21:00' }, { date: d2 }], checkOutBy: '10:30', memo: 'A made-up place to stay' }];
   return { id: SAMPLE_ID, title: 'Sample: 3 days in Seoul', entries, stays, basics: { text: 'Public transit, 2 adults, relaxed pace' } };
 }

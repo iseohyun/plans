@@ -125,3 +125,4 @@
 .extraBody { margin-top: 8px; }
 .moveDetailNote { margin: 4px 0 0; font-size: 0.84rem; color: var(--muted); line-height: 1.5; }
 .moveFooter { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.todo { margin: 12px 0 0; color: var(--muted); }

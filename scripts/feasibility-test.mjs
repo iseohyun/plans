@@ -64,7 +64,7 @@ eq([level({ meal: 'dinner' }, 'wait', { wait }), level({ meal: 'dinner' }, 'wait
 // 공지 · 앞 일정
 eq(level({ details: { check: { notices: [{ text: '우천 취소' }] } } }, 'notice'), 'warn', '특별 공지');
 const es = [prev(), e({})];
-eq([m.prevOf(es, [], es[1])?.id, m.prevOf(es, [{ checkIn: '2027-03-05', checkInFrom: '17:00' }], es[1])?.id], ['p', undefined], '숙소에 들르면 앞 일정이 아님');
+eq([m.prevOf(es, [], es[1])?.id, m.prevOf(es, [{ id: 's', name: '숙소', checkIn: '2027-03-05', checkOut: '2027-03-06', checkInFrom: '17:00' }], es[1])?.id], ['p', undefined], '숙소에 들르면 앞 일정이 아님');
 eq(m.checkPlan({ entries: [e({ meal: 'dinner' })] }, false, '2027-03-06').length, 0, '지난 일정은 보지 않음');
 eq(m.checkEntry(e({ transport: {} }), { car: true }), [], '교통편은 보지 않음');
 

@@ -74,3 +74,7 @@
 }
 .addrResultBtn:hover { background: var(--active); }
 .addrCredit { padding: 4px 8px; font-size: 0.7rem; color: var(--muted); }
+/* 들르는 때: 줄마다 날짜 · 시각 · 빼기 */
+.visits { display: grid; gap: 8px; }
+.visitRow { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.visitRow input { width: 100%; min-width: 0; }

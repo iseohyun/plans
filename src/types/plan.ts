@@ -598,6 +598,12 @@ export type StayPayment = 'prepaid' | 'onsite';
 export const CURRENCIES = ['KRW', 'USD', 'JPY', 'EUR', 'CNY', 'TWD', 'VND', 'THB', 'HKD', 'SGD', 'GBP'] as const;
 
 /** 숙박 예약 하나. 체크인 날 밤부터 체크아웃 전날 밤까지 묵는다 */
+/** 숙소에 들르는 때. 시각이 없으면 아직 정하지 않은 것 */
+export interface StayVisit {
+  date: string;
+  time?: string;
+}
+
 export interface Stay {
   id: string;
   /** 상호명 */
@@ -644,6 +650,8 @@ export interface Stay {
   parking?: ParkingInfo;
   /** 평점(AI가 모은 글). 예: 「구글 4.3 (1,204)」 */
   rating?: string;
+  /** 실제로 들르는 때들(예약 날짜와 따로). 없으면 체크인할 때 한 번, 빈 목록이면 예약만 하고 들르지 않음 */
+  visits?: StayVisit[];
   /** 다른 곳(출처)에서 가져온 숙박이면 그 표시 */
   src?: ItemSrc;
 }

@@ -179,7 +179,9 @@ function sameBase(stays: Stay[], d1: string, d2: string) {
  * - 위치가 없는 일정(교통편 등)은 앞 구간, 맨 앞이면 뒤 구간을 따른다.
  * 돌려주는 것: 일정마다 구간 번호와 그 구간의 이름.
  */
-export function areaGroups(entries: PlanEntry[], stays: Stay[] = []): { group: number; area: string; areaFull: string }[] {
+export function areaGroups(entries: PlanEntry[], booked: Stay[] = []): { group: number; area: string; areaFull: string }[] {
+  // 예약만 하고 들르지 않는 숙소는 거점이 아니다
+  const stays = booked.filter((s) => s.visits?.length !== 0);
   const pts = entries.filter(hasPoint);
   let extent = 0;
   for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) extent = Math.max(extent, km(pts[i], pts[j]));

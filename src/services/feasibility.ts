@@ -1,3 +1,4 @@
+import { visitsOf } from './stayOrder';
 import { KR_HOLIDAYS } from '../constants/holidays';
 import { parkingOf, type EntryDetails, type PlanAlternative, type PlanEntry, type Stay } from '../types/plan';
 import type { WaitLimit } from './planSurvey';
@@ -275,7 +276,7 @@ export function checkEntry(e: Target, { prev, car, wait }: CheckContext): CheckI
 export const altTarget = (e: PlanEntry, alt: PlanAlternative): PlanEntry => ({ ...e, ...alt, id: e.id, move: e.move && { ...e.move, min: Number.NaN } });
 
 /** 이 일정으로 오기 바로 앞 일정. 사이에 숙소에 들르면 거기서 출발하므로 없음 */
-export function prevOf(entries: PlanEntry[], stays: Pick<Stay, 'checkIn' | 'checkInFrom'>[], e: PlanEntry): PlanEntry | undefined {
+export function prevOf(entries: PlanEntry[], stays: Stay[], e: PlanEntry): PlanEntry | undefined {
   const t = at(e.date, e.time);
   if (t === undefined) return undefined;
   let best: { e: PlanEntry; t: number } | undefined;
@@ -286,9 +287,9 @@ export function prevOf(entries: PlanEntry[], stays: Pick<Stay, 'checkIn' | 'chec
   }
   if (!best || t - best.t > 12 * 60) return undefined;
   const from = best;
-  const slept = stays.some((s) => {
-    const st = at(s.checkIn, s.checkInFrom);
-    return st === undefined ? s.checkIn === from.e.date && e.date > from.e.date : st > from.t && st <= t;
+  const slept = visitsOf(entries, stays).flat().some((v) => {
+    const st = at(v.date, v.time);
+    return st === undefined ? v.date === from.e.date && e.date > from.e.date : st > from.t && st <= t;
   });
   return slept ? undefined : best.e;
 }

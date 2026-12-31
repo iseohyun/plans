@@ -4,8 +4,9 @@ import type { PlanSurvey } from './planSurvey';
 import type { Feed } from './feed';
 import { addFollowUp } from './planCandidates';
 import { cancelEntry, restoreEntry } from './entryCancel';
-import { dragEntry, type DropSlot } from './entryDrag';
-import { entryToStay } from './entryToStay';
+import { dragRow, moveVisits, type DropSlot } from './entryDrag';
+import { addVisit, entryToStay } from './entryToStay';
+import { keepVisits, refitMoves } from './stayOrder';
 import { hashOf, stableJson, type MappedFeed } from './feedMap';
 import {
   CHOICE_LABEL,
@@ -33,6 +34,7 @@ import {
   type SourceLog,
   type Stay,
   type StayInput,
+  type StayVisit,
 } from '../types/plan';
 import {
   ShByos,
@@ -402,7 +404,7 @@ async function mutateEntries(_uid: string, planId: string, change: (entries: Pla
   const { row, plan } = await readPlanRow(planId);
   const next = change(plan.entries.slice(), plan.stays).sort(compareEntries);
   checkLimits(next, plan.stays);
-  await writePlanRow({ ...plan, entries: next }, row);
+  await writePlanRow({ ...plan, entries: next, stays: keepVisits(plan.entries, next, plan.stays) }, row);
 }
 
 const KEEP_KEYS = ['move', 'moveAfter', 'cancelled', 'cancelledMoves', 'meal', 'category', 'end', 'memo', 'branch', 'src', 'details', 'alternatives', 'links'] as const;
@@ -468,58 +470,79 @@ export function setEntryCancelled(uid: string, planId: string, entryId: string, 
   return mutateEntries(uid, planId, (entries, stays) => (on ? cancelEntry : restoreEntry)(entries, stays, entryId));
 }
 
-/** 끌어서 옮기기. 바뀐 일정들의 옮기기 전 모습과 옮긴 일정을 돌려준다(제자리면 null) */
-export async function dropEntry(uid: string, planId: string, entryId: string, slot: DropSlot): Promise<{ before: PlanEntry[]; moved: PlanEntry } | null> {
-  let done: { before: PlanEntry[]; moved: PlanEntry } | null = null;
-  await mutateEntries(uid, planId, (entries, stays) => {
-    const next = dragEntry(entries, stays, entryId, slot);
-    const moved = next.find((e) => e.id === entryId);
-    if (next !== entries && moved) done = { moved, before: entries.filter((e) => !next.includes(e)) };
+/** 일정과 숙소를 한 번에 고친다 */
+async function mutateRows(planId: string, change: (entries: PlanEntry[], stays: Stay[]) => { entries: PlanEntry[]; stays: Stay[] }) {
+  const { row, plan } = await readPlanRow(planId);
+  const next = change(plan.entries, plan.stays);
+  if (next.entries === plan.entries && next.stays === plan.stays) return;
+  const [entries, stays] = [next.entries.slice().sort(compareEntries), next.stays.slice().sort(compareStays)];
+  checkLimits(entries, stays);
+  await writePlanRow({ ...plan, entries, stays }, row);
+}
+
+export interface RowsBefore {
+  entries: PlanEntry[];
+  stays: Stay[];
+}
+/** 일정 · 숙소를 끌어서 옮기기. 바뀐 것들의 옮기기 전 모습과 옮긴 날짜 · 시각을 돌려준다(제자리면 null) */
+export async function dropRow(planId: string, rowId: string, slot: DropSlot): Promise<{ before: RowsBefore; to: { date: string; time: string } } | null> {
+  let done: { before: RowsBefore; to: { date: string; time: string } } | null = null;
+  await mutateRows(planId, (entries, stays) => {
+    const next = dragRow(entries, stays, rowId, slot);
+    if (next.to) done = { to: next.to, before: { entries: entries.filter((e) => !next.entries.includes(e)), stays: stays.filter((s) => !next.stays.includes(s)) } };
     return next;
   });
   return done;
 }
 
-/** 옮기기 되돌리기: 일정들을 받은 모습으로 */
-export function putBackEntries(uid: string, planId: string, before: PlanEntry[]) {
-  return mutateEntries(uid, planId, (entries) => entries.map((e) => before.find((b) => b.id === e.id) ?? e));
+/** 옮기기 되돌리기: 일정 · 숙소들을 받은 모습으로 */
+export function putBackRows(planId: string, before: RowsBefore) {
+  const back = <T extends { id: string }>(l: T[], old: T[]) => l.map((e) => old.find((b) => b.id === e.id) ?? e);
+  return mutateRows(planId, (entries, stays) => ({ entries: back(entries, before.entries), stays: back(stays, before.stays) }));
+}
+
+/** 이미 있는 숙소에 들르기를 더한다. replaces를 주면 그 일정 대신 */
+export function visitStay(planId: string, stayId: string, visit: StayVisit, replaces?: string) {
+  return mutateRows(planId, (entries, stays) => {
+    const st = stays.find((s) => s.id === stayId);
+    if (!st) throw new Error('고칠 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
+    if (replaces) return entryToStay(entries, stays, replaces, st);
+    const next = addVisit(entries, stays, stayId, visit);
+    return { entries: refitMoves(entries, stays, entries, next), stays: next };
+  });
+}
+
+/** 시각을 정하지 않은 숙소 줄들에 시각을 정한다 */
+export function pinVisits(planId: string, pins: { id: string; time: string }[]) {
+  return mutateRows(planId, (entries, stays) => ({ entries, stays: moveVisits(entries, stays, pins) }));
 }
 
 export function removeEntry(uid: string, planId: string, entryId: string) {
   return mutateEntries(uid, planId, (entries) => entries.filter((e) => e.id !== entryId));
 }
 
-async function mutateStays(_uid: string, planId: string, change: (stays: Stay[]) => Stay[]) {
-  const { row, plan } = await readPlanRow(planId);
-  const next = change(plan.stays.slice()).sort(compareStays);
-  checkLimits(plan.entries, next);
-  await writePlanRow({ ...plan, stays: next }, row);
-}
-
-export function saveStay(uid: string, planId: string, input: StayInput, stayId?: string) {
-  return mutateStays(uid, planId, (stays) => {
-    if (!stayId) return [...stays, { ...input, id: newId() }];
-    const i = stays.findIndex((s) => s.id === stayId);
-    if (i < 0) throw new Error('고칠 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
-    const old = stays[i];
+export function saveStay(_uid: string, planId: string, input: StayInput, stayId?: string) {
+  return mutateRows(planId, (entries, stays) => {
+    if (!stayId) return { entries, stays: [...stays, { ...input, id: newId() }] };
+    const old = stays.find((s) => s.id === stayId);
+    if (!old) throw new Error('고칠 숙박을 찾지 못했습니다. 다른 곳에서 지웠을 수 있습니다.');
     // 상자에 없는 좌표는 주소가 그대로일 때만 지킨다
     const point = old.address === input.address && input.lat === undefined && old.lat !== undefined && old.lng !== undefined ? { lat: old.lat, lng: old.lng } : {};
-    stays[i] = { ...input, ...point, id: stayId, ...(old.src ? { src: old.src } : {}) };
-    return stays;
+    const next = stays.map((s) => (s === old ? { ...input, ...point, id: stayId, ...(old.src ? { src: old.src } : {}) } : s));
+    return { entries: refitMoves(entries, stays, entries, next), stays: next };
   });
 }
 
 /** 일정을 숙박으로 바꾼다(한 번에 저장) */
-export async function changeEntryToStay(_uid: string, planId: string, entryId: string, input: StayInput) {
-  const { row, plan } = await readPlanRow(planId);
-  const next = entryToStay(plan.entries, plan.stays, entryId, { ...input, id: newId() });
-  const stays = next.stays.sort(compareStays);
-  checkLimits(next.entries, stays);
-  await writePlanRow({ ...plan, entries: next.entries, stays }, row);
+export function changeEntryToStay(planId: string, entryId: string, input: StayInput) {
+  return mutateRows(planId, (entries, stays) => entryToStay(entries, stays, entryId, { ...input, id: newId() }));
 }
 
-export function removeStay(uid: string, planId: string, stayId: string) {
-  return mutateStays(uid, planId, (stays) => stays.filter((s) => s.id !== stayId));
+export function removeStay(_uid: string, planId: string, stayId: string) {
+  return mutateRows(planId, (entries, stays) => {
+    const next = stays.filter((s) => s.id !== stayId);
+    return { entries: refitMoves(entries, stays, entries, next), stays: next };
+  });
 }
 
 /** 플랜 기본정보 글을 저장한다. 빈 글이면 글만 지우고 문진표는 둔다 */

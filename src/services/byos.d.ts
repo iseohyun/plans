@@ -110,6 +110,8 @@ export interface ByosStayPublic {
   /** 주차공간 · 추천 주차장(types/plan.ts ParkingInfo) */
   parking?: unknown;
   rating?: string;
+  /** 실제로 들르는 때(types/plan.ts StayVisit) */
+  visits?: Array<{ date: string; time?: string }>;
 }
 
 export interface ByosStayPrivate {

@@ -70,16 +70,35 @@ eq(ids(m.withStays(plan, [S('x', D1, D3, '18:00')], none)), 'a b stay:x c d', '�
 eq(ids(m.withStays([E('n', D1), ...plan], [S('x', D1, D3, '09:00')], none)), 'n stay:x a b c d', '종일 일정 뒤');
 eq(ids(m.withStays(plan, [S('x', D4, '2025-03-05', '15:00')], none)), 'a b c d stay:x', '일정이 없는 날');
 eq(ids(m.withStays([], [S('y', D2, D3), S('x', D1, D2)], none)), 'stay:x stay:y', '일정 없이 숙소만');
-eq(m.stayOfId([S('1', D1, D2), S('11', D1, D2)], `stay:11:${D1}`)?.id, '11', '밤 거점 id에서 숙소 찾기');
+eq(m.stayOfId([S('1', D1, D2), S('11', D1, D2)], 'stay:11#2')?.id, '11', '두 번째 들르는 줄에서 숙소 찾기');
 eq(m.withStays(plan, [{ ...S('x', D1, D2), lat: undefined, lng: undefined }], new Map([['x', { lat: 1, lng: 2 }]])).find((e) => e.id === 'stay:x').lat, 1, '찾은 좌표를 씀');
 
 /* ---------- 이동의 앞뒤 ---------- */
 const st = [S('x', D1, D3, '15:00')];
 const nb = (id, stays = st) => { const n = m.neighborsOf(plan, stays, none, id); return [n.prev?.id ?? null, n.next?.id ?? null, n.nextIsEntry]; };
 eq(nb('a'), [null, 'stay:x', false], '첫 일정 → 숙소');
-eq(nb('b'), ['stay:x', 'stay:x', false], '숙소에서 나와 숙소로');
-eq(nb('c'), ['stay:x', 'stay:x', false], '둘째 날은 숙소에서 숙소로');
-eq(nb('d'), ['stay:x', null, false], '체크아웃 날 아침');
+eq(nb('b'), ['stay:x', 'c', false], '예약한 밤이어도 숙소로 돌아간다고 보지 않음');
+eq(nb('c'), ['b', 'd', false], '연박해도 들르지 않으면 숙소를 거치지 않음');
+eq(nb('d'), ['c', null, false], '체크아웃 날 아침도');
+{
+  const twice = [S('x', D1, D3, '15:00', { visits: [{ date: D1, time: '15:00' }, { date: D1 }, { date: D2, time: '13:00' }] })];
+  eq(ids(m.withStays(plan, twice, none)), 'a stay:x b stay:x#1 c stay:x#2 d', '하루에 여러 번, 날마다 들르는 때');
+  eq([nb('b', twice), nb('c', twice)], [['stay:x', 'stay:x#1', false], ['stay:x#1', 'stay:x#2', false]], '들르는 줄이 앞뒤가 됨');
+  const mid = [S('x', D1, D2, '15:00', { visits: [{ date: D1, time: '12:00' }] }), S('y', D1, D2, '15:00', { visits: [{ date: D1, time: '23:00' }] })];
+  eq(ids(m.withStays(plan, mid, none)), 'a stay:x b stay:y c d', '대실한 곳과 자는 곳이 다른 날');
+  const off = [S('x', D1, D3, '15:00', { visits: [] })];
+  eq([m.withStays(plan, off, none).find((e) => e.id === 'stay:x').cancelled, nb('a', off), ids(m.withStayStops(plan, off, none)), m.moveSlots(plan, off, 'stay:x')], [true, [null, 'b', true], 'a b c d', {}], '예약만 하고 들르지 않음');
+  const old = plan.map((e) => (e.id === 'c' ? { ...e, moveAfter: { min: 5, by: '택시' } } : e));
+  eq(ids(m.withStays(old, st, none)), 'a stay:x b c stay:x#1 d', '예전 플랜: 숙소로 가는 이동을 적어 둔 밤은 들른 것');
+  eq(m.keepVisits(plan, old, st)[0].visits, [{ date: D1, time: '15:00' }], '새로 적은 이동으로는 들른 것이 되지 않음');
+  const h = { ...S('h', D1, D2), name: '우리집' };
+  eq([m.withVisits(h, [{ date: D2, time: '01:30' }]), m.withVisits(h, [{ date: D1 }, { date: D1, time: '09:00' }]).visits.length].map((v) => (v.checkIn ? [v.checkIn, v.checkOut, v.checkInFrom] : v)), [[D2, D3, '01:30'], 2], '집은 한 번이면 귀가 날짜 · 시각에');
+  eq(['visits' in m.withVisits(twice[0], [{ date: D1, time: '15:00' }]), m.withVisits(st[0], []).visits], [false, []], '체크인할 때 한 번이면 따로 적지 않음');
+  const back = (v) => m.byosToPlan(m.planToByos({ id: 'p', title: 't', entries: [], stays: v }).doc).stays[0].visits;
+  eq([back(twice), back(off), back(st) ?? null], [twice[0].visits, [], null], '들르는 때가 저장을 오감');
+  eq([m.stayTodo({ name: '호텔', checkIn: D1, checkOut: D2, checkInFrom: '15:00' }), m.stayTodo({ name: '우리집', checkIn: D1, checkOut: D2, address: 'x' }), m.stayTodo({ name: '우리집', checkIn: D1, checkOut: D1, address: 'x', visits: [{ date: D2 }] })],
+    [['주소', '체크아웃 시각', '예약한 곳', '예약번호', '전화번호'], [], ['예약 날짜 밖에 들름']], '빠진 것 확인 목록');
+}
 eq(nb('a', []), [null, 'b', true], '숙소가 없으면 다음 일정');
 eq(nb('b', []), ['a', 'c', false], '날이 바뀌면 moveAfter');
 eq(nb('b', [S('x', D1, D3)]), ['a', 'stay:x', false], '마지막에 놓인 숙소');
@@ -94,12 +113,12 @@ eq(sl([E('t', D1, '08:00', { transport: { kind: 'train' } }), ...plan], [], 'a')
 eq(sl(plan, [S('x', D3, D4)], 'stay:x'), [['d', 'from', false], null], '마지막 숙소는 아래가 없음');
 
 /* ---------- 지도 거점 ---------- */
-eq(ids(m.withStayStops(plan, st, none)), `a stay:x b stay:x:${D1} c stay:x:${D2} d`, '체크인 자리와 밤마다 거점');
+eq(ids(m.withStayStops(plan, st, none)), 'a stay:x b c d', '들르는 때만 거점');
 eq(ids(m.withStayStops(plan, [{ ...st[0], lat: undefined }], none)), 'a b c d', '위치를 모르는 숙소는 지도에 없음');
 {
   const es = [{ ...plan[0], moveAfter: mv }, { ...plan[1], moveAfter: { min: 5, by: '택시' } }, ...plan.slice(2)];
   const r = m.withStayStops(es, st, none);
-  eq(r.slice(0, 4).map((e) => [e.move?.by ?? null, e.moveAfter?.by ?? null]), [[null, null], ['도보', null], [null, null], ['택시', null]], '숙소로 가는 이동은 숙소 거점의 move로');
+  eq([ids(r), r.slice(0, 4).map((e) => [e.move?.by ?? null, e.moveAfter?.by ?? null])], ['a stay:x b stay:x#1 c d', [[null, null], ['도보', null], [null, null], ['택시', null]]], '숙소로 가는 이동은 숙소 거점의 move로');
 }
 
 /* ---------- 주차 ---------- */

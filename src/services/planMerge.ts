@@ -83,7 +83,7 @@ export function mergePlanDocs(base: PlanDoc | null, local: PlanDoc, remote: Plan
       return (
         (!!o.time && !!o.end && str(o.end) < str(o.time)) ||
         (!!o.time && !!t.arriveTime && arrive < from) ||
-        (!!o.checkIn && !!o.checkOut && str(o.checkOut) <= str(o.checkIn))
+        (!!o.checkIn && !!o.checkOut && str(o.checkOut) < str(o.checkIn))
       );
     };
     if (!reversed(out) || reversed(l) || reversed(r) || reversed(b)) return out;

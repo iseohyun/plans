@@ -3,7 +3,7 @@ import { nightsOf, type Stay } from '../types/plan';
 import { platformUrl, safeUrl } from '../constants/platforms';
 import { BottomSheet } from './BottomSheet';
 import { AssetImg } from './AssetImg';
-import { checkInAt, isHomeName } from '../services/stayOrder';
+import { checkInAt, isHomeName, stayTodo } from '../services/stayOrder';
 import { dayLabel } from './planFocus';
 import styles from './StayView.module.css';
 
@@ -19,6 +19,7 @@ export function StayView({ stay, onClose, onEdit, onMap }: { stay: Stay; onClose
   const s = stay;
   // 집은 체크인 · 체크아웃이 아니라 귀가
   const home = isHomeName(s.name);
+  const todo = stayTodo(s);
 
   useEffect(() => {
     setShowPin(false);
@@ -65,7 +66,8 @@ export function StayView({ stay, onClose, onEdit, onMap }: { stay: Stay; onClose
     ],
     ...(home ? [] : [memo, ['체크인', `${dayLabel(s.checkIn)}${s.checkInFrom || s.checkInTo ? ` ${range(s.checkInFrom, s.checkInTo)}` : ''}`],
     ['체크아웃', `${dayLabel(s.checkOut)}${s.checkOutBy ? ` ${s.checkOutBy}까지` : ''}`]] as [string, React.ReactNode][]),
-    ['박 수', `${nightsOf(s)}박`],
+    ['박 수', nightsOf(s) > 0 ? `${nightsOf(s)}박` : home ? '당일' : '대실'],
+    ['들르는 때', s.visits && (s.visits.length ? s.visits.map((v) => `${dayLabel(v.date)}${v.time ? ` ${v.time}` : ''}`).join(' · ') : '예약만 하고 들르지 않음')],
     ['주소', s.address && (
       <button type="button" className={styles.link} onClick={onMap} title="지도와 주차장 보기">
         {s.address}
@@ -114,6 +116,7 @@ export function StayView({ stay, onClose, onEdit, onMap }: { stay: Stay; onClose
     >
       {/* 먼저 볼 네 칸은 비어 있어도 자리를 둔다 */}
       <dl className={styles.kv}>{main.map(row)}</dl>
+      {onEdit && todo.length > 0 && <p className={styles.todo}>아직 없는 것: {todo.map((x, i) => <span key={x}>{i > 0 && ' · '}<span>{x}</span></span>)}</p>}
       {showCapture && s.capture && <AssetImg className={styles.capture} src={s.capture} alt="예약 화면 캡처" />}
     </BottomSheet>
   );

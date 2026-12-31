@@ -3,7 +3,7 @@ import { usePatchSettings, useSettings, type PlanView } from '../services/settin
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
-import { changeEntryToStay, changeMove, createPlan, describeError, dropEntry, insertFollowUp, patchEntry, putBackEntries, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
+import { changeEntryToStay, changeMove, createPlan, describeError, dropRow, pinVisits, visitStay, type RowsBefore, insertFollowUp, patchEntry, putBackRows, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
 import { rememberBack, stopTrack } from './rideTrack';
@@ -17,7 +17,7 @@ import { MapAppButton, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ra
 import { reachKey, useReach, type ReachTarget, type TravelBy } from '../services/reach';
 import { showToast } from '../services/toast';
 import { actualOrder, legBetween, matchActual, matchedVisit, parseActualFile, trackPoints, type ActualMatch } from '../services/actual';
-import { isStayId, neighborsOf, moveSlots, stayEntry, stayOfId, withStayStops } from '../services/stayOrder';
+import { isStayId, neighborsOf, moveSlots, stayEntry, stayOfId, visitsOf, withStays, withStayStops } from '../services/stayOrder';
 import { BottomSheet } from './BottomSheet';
 import { PlaceSheet, type PlaceTarget } from './PlaceSheet';
 import { travelOf } from '../services/planBasics';
@@ -45,7 +45,7 @@ import { PlanMap, type ActualStop, type LatLng } from './PlanMap';
 import { PrismText } from './PrismText';
 import { StayView } from './StayView';
 import { EntryHoldSheet, type AddKind } from './EntryHoldSheet';
-import { canDrag, type DropSlot } from '../services/entryDrag';
+import { canDrag, pinStays, type DropSlot } from '../services/entryDrag';
 import { pickKnownStay, stayOnNight } from '../services/entryToStay';
 import { collectStayPresets, loadFavoriteStays } from '../services/stayHistory';
 import { PlanManageSheet } from './PlanManageSheet';
@@ -489,23 +489,28 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
 
   /** 숙소(Stay) 주소 지오코딩 캐시 (좌표가 없는 기존 숙소도 지도 거점에 포함하기 위해 1회 조회) */
   const [stayCoords, setStayCoords] = useState<Map<string, LatLng>>(() => new Map());
+  /** 숙소를 오간 이동에 적힌 숙소 위치 */
+  const stayPtInMoves = useMemo(() => {
+    const out = new Map<string, LatLng>();
+    const put = (x: PlanEntry | undefined, p: { lat?: number; lng?: number } | undefined) => {
+      const st = x && isStayId(x.id) ? stayOfId(plan.stays, x.id) : undefined;
+      if (st && !out.has(st.id) && typeof p?.lat === 'number' && typeof p.lng === 'number') out.set(st.id, { lat: p.lat, lng: p.lng });
+    };
+    for (const e of plan.entries) {
+      const [board, alight] = [e.move?.info?.board, e.moveAfter?.info?.alight];
+      if (!board && !alight) continue;
+      const { prev, next } = neighborsOf(plan.entries, plan.stays, new Map(), e.id);
+      put(next, alight);
+      put(prev, board);
+    }
+    return out;
+  }, [plan.stays, plan.entries]);
   useEffect(() => {
     const missing = plan.stays.filter((st) => {
       if (typeof st.lat === 'number' && typeof st.lng === 'number') return false;
       if (stayCoords.has(st.id)) return false;
       // 이미 이동 정보(board/alight)에 좌표가 들어있으면 지오코딩 불필요
-      const hasInMove = plan.entries.some((e, i) => {
-        const next = plan.entries[i + 1];
-        if (st.checkIn <= e.date && e.date < st.checkOut && (!next || next.date !== e.date)) {
-          const al = e.moveAfter?.info?.alight;
-          if (al && typeof al.lat === 'number' && typeof al.lng === 'number') return true;
-        }
-        if (st.checkIn < e.date && e.date <= st.checkOut && (i === 0 || plan.entries[i - 1].date !== e.date)) {
-          const bd = e.move?.info?.board;
-          if (bd && typeof bd.lat === 'number' && typeof bd.lng === 'number') return true;
-        }
-        return false;
-      });
+      const hasInMove = !!stayPtInMoves.get(st.id);
       return !hasInMove && !!(st.address?.trim() || st.name.trim());
     });
     if (!missing.length) return;
@@ -530,34 +535,19 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
       }
     })();
     return () => { alive = false; };
-  }, [plan.stays, plan.entries, stayCoords]);
+  }, [plan.stays, stayPtInMoves, stayCoords]);
 
   /** 주소로 찾았거나 이동에 적힌 숙소 위치(숙소에 좌표가 없을 때) */
-  const stayPoints = useMemo(() => {
-    const out = new Map<string, LatLng>(stayCoords);
-    const at = (p: { lat?: number; lng?: number } | undefined) => (typeof p?.lat === 'number' && typeof p.lng === 'number' ? { lat: p.lat, lng: p.lng } : null);
-    for (const st of plan.stays) {
-      plan.entries.forEach((e, i) => {
-        if (out.has(st.id)) return;
-        const lastOfDay = plan.entries[i + 1]?.date !== e.date;
-        const firstOfDay = plan.entries[i - 1]?.date !== e.date;
-        const pt =
-          (lastOfDay && st.checkIn <= e.date && e.date < st.checkOut ? at(e.moveAfter?.info?.alight) : null) ??
-          (firstOfDay && st.checkIn < e.date && e.date <= st.checkOut ? at(e.move?.info?.board) : null);
-        if (pt) out.set(st.id, pt);
-      });
-    }
-    return out;
-  }, [plan.stays, plan.entries, stayCoords]);
+  const stayPoints = useMemo(() => new Map<string, LatLng>([...stayPtInMoves, ...stayCoords]), [stayPtInMoves, stayCoords]);
 
   /** 지도(거리 · 행정구역) · 재생 · 다음 거점에 쓸 일정:
    *  - 시나리오 검토 중이면 [이전 위치 일정 → 선택한 후보지(Plan A/B/C/D) → 다음 위치 일정]만 한눈에 보이게 구성
    *  - 일반 보기에서는 해외 여행이면 국내 공항(출발 · 도착)은 빼고 그리며,
-   *    숙소(Stay)도 체크인 자리와 밤마다 다음 거점으로 경로 · ◀▶ · 재생에 포함한다(표준) */
+   *    숙소(Stay)도 들르는 때마다 거점으로 경로 · ◀▶ · 재생에 포함한다(표준) */
   const mapEntries = useMemo(() => {
     const base = mapEntriesOf(plan.entries);
     if (!scenarioPreview) {
-      return withStayStops(base, plan.stays, stayPoints);
+      return withStayStops(base, plan.stays, stayPoints, plan.entries);
     }
     const idx = plan.entries.findIndex((x) => x.id === scenarioPreview.entryId);
     if (idx < 0) return base;
@@ -862,7 +852,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     if (!selected || scenarioPreview) return null;
     if (selected.kind === 'date') return selected.date;
     const e = mapEntries.find((x) => x.id === selected.id) ?? plan.entries.find((x) => x.id === selected.id);
-    return e?.date ?? stayOfId(plan.stays, selected.id)?.checkIn ?? null;
+    return e?.date ?? mapEntries.find((x) => x.id === selected.id)?.date ?? stayOfId(plan.stays, selected.id)?.checkIn ?? null;
   }, [selected, scenarioPreview, mapEntries, plan.entries, plan.stays]);
   const shownActual = useMemo(
     () => (plan.actual && onlyDay ? { ...plan.actual, days: plan.actual.days.filter((d) => d.date === onlyDay) } : plan.actual ?? null),
@@ -897,6 +887,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     setStayForm(null);
     setTrForm(null);
     setFormReveal((n) => n + 1);
+    pinsRef.current = [];
     setEditingId(null);
     setDraft({ ...emptyDraft(date), time });
     setError(null);
@@ -905,10 +896,28 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   };
   /** 새로 넣기. after를 주면 그 일정 바로 다음 시각으로 */
   const addNew = (kind: AddKind, after?: PlanEntry) => {
-    const at = after ? timeAfter(after, near(after.id).next) : { date: '', time: '' };
+    const [at, pins] = after ? afterRow(after) : [{ date: '', time: '' }, []];
     if (kind === 'entry') openNew(at.date, at.time);
     else if (kind === 'transport') openTransport(null, { ...emptyTransport(at.date), time: at.time });
-    else openStay(null, emptyStay(after?.date ?? '', after ? nextDay(after.date) : ''));
+    else {
+      const st = emptyStay(at.date, after ? nextDay(at.date) : '');
+      // 차례를 정해 넣는 것이므로 체크인 시각과 따로 들르는 때를 적어 둔다
+      openStay(null, at.time ? { ...st, visits: [{ date: at.date, time: at.time }] } : st);
+    }
+    pinsRef.current = pins;
+  };
+  /** 이 줄 다음의 날짜 · 시각. 시각을 정하지 않은 숙소 다음이면 그 숙소들의 시각도 함께(저장할 때 적는다) */
+  const afterRow = (after: PlanEntry): [{ date: string; time: string }, { id: string; time: string }[]] => {
+    if (!isStayId(after.id) || after.time) return [timeAfter(after, near(after.id).next), []];
+    const day = withStays(plan.entries, plan.stays, stayPoints).filter((x) => x.date === after.date);
+    const pins = pinStays(day.slice(0, day.findIndex((x) => x.id === after.id) + 1));
+    return [timeAfter({ ...after, time: pins[pins.length - 1]?.time }), pins];
+  };
+  const pinsRef = useRef<{ id: string; time: string }[]>([]);
+  const settlePins = async () => {
+    const pins = pinsRef.current;
+    pinsRef.current = [];
+    if (pins.length) await pinVisits(plan.id, pins);
   };
 
   // 고치던 일정 · 교통편 · 숙박이 다른 기기에서 지워지면 그 상자를 닫는다(숨은 상자에 저장하지 않게)
@@ -991,6 +1000,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
       if (det) input.details = det;
       // 나뉜 구간 밖으로 옮겼거나 분리 · 합체 표시 일정이면 갈래는 지운다
       if (!draftSplit || input.name.includes(SPLIT_MARK) || input.name.includes(MERGE_MARK)) input.branch = undefined;
+      if (!editingId) await settlePins();
       await saveEntry(uid, plan.id, input, editingId ?? undefined);
       closeForm();
       showToast('일정을 저장했습니다');
@@ -1036,19 +1046,19 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   };
 
   /** 끌어서 옮긴 것: 잠시 「되돌리기」를 보인다 */
-  const [dropped, setDropped] = useState<{ text: string; before: PlanEntry[] } | null>(null);
+  const [dropped, setDropped] = useState<{ text: string; before: RowsBefore } | null>(null);
   useEffect(() => {
     if (!dropped) return;
     const t = window.setTimeout(() => setDropped(null), 8000);
     return () => window.clearTimeout(t);
   }, [dropped]);
   const dropAt = async (e: PlanEntry, slot: DropSlot) => {
-    if (!canDrag(e)) return showToast(isStayId(e.id) || e.transport ? '숙소와 교통편은 끌어서 옮기지 않습니다' : '분리 · 합체 일정은 끌어서 옮기지 않습니다');
+    if (!canDrag(e)) return showToast(e.transport ? '교통편은 끌어서 옮기지 않습니다' : '분리 · 합체 일정은 끌어서 옮기지 않습니다');
     try {
-      const r = await dropEntry(uid, plan.id, e.id, slot);
+      const r = await dropRow(plan.id, e.id, slot);
       if (!r) return;
       setFocusedMoveRef(null);
-      setDropped({ text: `${dayLabel(r.moved.date)} ${r.moved.time || '종일'}`, before: r.before });
+      setDropped({ text: `${dayLabel(r.to.date)} ${r.to.time || (isStayId(e.id) ? '시각 미정' : '종일')}`, before: r.before });
     } catch (err) {
       console.error('[plans] 일정 옮기기 실패', err);
       showToast(describeError(err));
@@ -1058,7 +1068,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     if (!dropped) return;
     setDropped(null);
     try {
-      await putBackEntries(uid, plan.id, dropped.before);
+      await putBackRows(plan.id, dropped.before);
       showToast('옮기기 전으로 되돌렸습니다');
     } catch (err) {
       showToast(describeError(err));
@@ -1077,7 +1087,27 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     if (formOpen) closeForm();
     setTrForm(null);
     setStayError(null);
+    pinsRef.current = [];
     setStayForm({ id, draft, ...(from ? { from } : {}) });
+  };
+
+  /** 저장한 숙박을 상자로. 들르는 때는 지금 보이는 대로 */
+  const openSavedStay = (st: Stay) => {
+    const visits = visitsOf(plan.entries, plan.stays)[plan.stays.indexOf(st)];
+    openStay(st.id, { ...stayDraftFrom(st), ...(st.visits || (visits?.length ?? 0) > 1 ? { visits } : {}) });
+  };
+
+  /** 이미 있는 숙소에 들르기만 더한다(예약은 그대로) */
+  const revisit = async (st: Stay, visit: { date: string; time: string }, pins: { id: string; time: string }[], replaces?: string) => {
+    try {
+      if (pins.length) await pinVisits(plan.id, pins);
+      await visitStay(plan.id, st.id, { date: visit.date, ...(visit.time ? { time: visit.time } : {}) }, replaces);
+      setStayForm(null);
+      showToast(`「${st.name}」 들르기를 넣었습니다`);
+    } catch (err) {
+      console.error('[plans] 숙소 들르기 저장 실패', err);
+      showToast(describeError(err));
+    }
   };
 
   /** 일정 상자의 분류에서 「숙박」을 고르면: 전에 쓴 숙소의 위치를 채워 숙박 상자로 바꾼다 */
@@ -1269,6 +1299,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     setTrBusy(true);
     try {
       // 교통편 상자에 없는 칸(이동 메모 · 끼니)은 saveEntry가 트랜잭션 안에서 지킨다
+      if (!trForm.id) await settlePins();
       await saveEntry(uid, plan.id, input, trForm.id ?? undefined);
       setTrForm(null);
     } catch (err) {
@@ -1290,8 +1321,11 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     }
     setStayBusy(true);
     try {
-      if (stayForm.from?.entryId) await changeEntryToStay(uid, plan.id, stayForm.from.entryId, input);
-      else await saveStay(uid, plan.id, input, stayForm.id ?? undefined);
+      if (stayForm.from?.entryId) await changeEntryToStay(plan.id, stayForm.from.entryId, input);
+      else if (!stayForm.id) {
+        await settlePins();
+        await saveStay(uid, plan.id, input);
+      } else await saveStay(uid, plan.id, input, stayForm.id);
       setStayForm(null);
     } catch (err) {
       console.error('[plans] 숙박 저장 실패', err);
@@ -1895,7 +1929,8 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
               replaces={stayForm.from?.entryId ? plan.entries.find((x) => x.id === stayForm.from?.entryId)?.name : undefined}
               sameNight={(() => {
                 const st = stayForm.id ? undefined : stayOnNight(plan.stays, stayForm.draft.checkIn);
-                return st && { name: st.name, onOpen: () => openStay(st.id, stayDraftFrom(st)) };
+                return st && { name: st.name, onOpen: () => openSavedStay(st),
+                  onVisit: stayForm.from ? () => void revisit(st, { date: stayForm.draft.checkIn, time: stayForm.from?.draft.time ?? '' }, [], stayForm.from?.entryId ?? undefined) : undefined };
               })()}
             />
           </BottomSheet>
@@ -1911,12 +1946,17 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
       {held && (
         <EntryHoldSheet
           name={entryTitle(held)}
-          canStay={!(plan.stays ?? []).some((s) => s.checkIn <= held.date && held.date < s.checkOut)}
+          stays={plan.stays.filter((s) => s.checkIn <= held.date && held.date <= s.checkOut)}
+          onVisit={(st) => {
+            const [at, pins] = afterRow(held);
+            setHeld(null);
+            void revisit(st, at, pins);
+          }}
           onClose={() => setHeld(null)}
           onEdit={() => {
             const st = isStayId(held.id) ? stayOfId(plan.stays, held.id) : undefined;
             setHeld(null);
-            if (st) openStay(st.id, stayDraftFrom(st));
+            if (st) openSavedStay(st);
             else startEdit(held);
           }}
           onAdd={(kind) => {
@@ -1939,7 +1979,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
           }}
           onEdit={readOnly ? undefined : () => {
             setStayViewId(null);
-            openStay(stayView.id, stayDraftFrom(stayView));
+            openSavedStay(stayView);
           }}
         />
       )}

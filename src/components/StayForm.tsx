@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { shrinkImage } from '../services/image';
 import { safeUrl } from '../constants/platforms';
 import { Icon } from './Icon';
-import { CURRENCIES, nightsOf, parkingOf, type ParkingInfo, type Plan, type Stay, type StayInput, type StayPayment } from '../types/plan';
+import { CURRENCIES, nightsOf, parkingOf, type ParkingInfo, type Plan, type Stay, type StayInput, type StayPayment, type StayVisit } from '../types/plan';
 import { onByosFavoritesSynced } from '../services/byosSettings';
 import { collectStayPresets, loadFavoriteStays, matchesStayQuery, toggleFavoriteStay } from '../services/stayHistory';
 import { openKoreanAddressSearch, searchGlobalAddress, type GlobalAddressResult, type KoreanAddressPick } from '../services/addressSearch';
 import { GEOCODER_CREDIT } from '../services/geocode';
-import { checkInAt, isHomeName } from '../services/stayOrder';
+import { checkInAt, isHomeName, stayTodo, withVisits } from '../services/stayOrder';
 import { isStayCategory } from '../services/categories';
 import { useSettings } from '../services/settings';
 import { dayLabel } from './planFocus';
@@ -47,6 +47,8 @@ export interface StayDraft {
   rating?: string;
   /** 숙소 좌표. 주소를 그대로 둔 동안만 저장한다 */
   point?: { lat: number; lng: number; address: string };
+  /** 들르는 때를 따로 정했으면. 없으면 체크인(귀가)할 때 한 번 */
+  visits?: StayVisit[];
 }
 
 /** 날짜 사이 줄의 「+ 숙박」에서 열 때: 그 밤의 체크인 · 체크아웃 날짜를 채워 둔다 */
@@ -106,18 +108,20 @@ export function stayInputFrom(d: StayDraft): StayInput {
   if (!d.name.trim()) throw new Error('상호명(별명)을 적어 주세요.');
   // 집은 귀가 시각만 있다. 체크인 마감 · 체크아웃 시각은 저장하지 않는다
   const home = isHomeName(d.name.trim());
-  if (!d.checkIn || !d.checkOut) throw new Error(home ? '귀가 · 나서는 날짜를 골라 주세요.' : '체크인 · 체크아웃 날짜를 골라 주세요.');
-  if (d.checkOut <= d.checkIn) throw new Error(home ? '나서는 날은 귀가 다음 날 이후여야 합니다.' : '체크아웃은 체크인 다음 날 이후여야 합니다.');
+  if (!d.checkIn) throw new Error(home ? '귀가 날짜를 골라 주세요.' : '체크인 날짜를 골라 주세요.');
+  // 같은 날이면 대실. 체크아웃을 비우면 대실로 적는다
+  const checkOut = d.checkOut || d.checkIn;
+  if (checkOut < d.checkIn) throw new Error(home ? '나서는 날이 귀가 날짜보다 빠릅니다.' : '체크아웃이 체크인보다 빠릅니다.');
   const price = d.price.trim() ? Number(d.price.replace(/,/g, '')) : undefined;
   if (price !== undefined && !(price >= 0)) throw new Error('가격은 숫자로 적어 주세요.');
-  return {
+  const out: StayInput = {
     name: d.name.trim(),
     address: t(d.address),
     addressEn: t(d.addressEn),
     checkIn: d.checkIn,
     checkInFrom: home ? checkInAt({ ...d, name: d.name.trim() }) : t(d.checkInFrom),
     checkInTo: home ? undefined : t(d.checkInTo),
-    checkOut: d.checkOut,
+    checkOut,
     checkOutBy: home ? undefined : t(d.checkOutBy),
     price,
     currency: price === undefined ? undefined : d.currency,
@@ -140,6 +144,7 @@ export function stayInputFrom(d: StayDraft): StayInput {
     rating: d.rating,
     ...(d.point && d.point.address.trim() === d.address.trim() ? { lat: d.point.lat, lng: d.point.lng } : {}),
   };
+  return d.visits ? withVisits(out, d.visits.filter((v) => v.date).map((v) => ({ date: v.date, ...(v.time ? { time: v.time } : {}) }))) : out;
 }
 
 interface Props {
@@ -159,7 +164,7 @@ interface Props {
   /** 숙박으로 바꾸는 일정의 이름. 저장하면 그 일정은 없어진다 */
   replaces?: string;
   /** 그 밤에 이미 있는 숙박과 그것을 고치러 가기 */
-  sameNight?: { name: string; onOpen: () => void };
+  sameNight?: { name: string; onOpen: () => void; /** 예약은 그대로 두고 들르기만 더하기 */ onVisit?: () => void };
 }
 
 /** 날짜 칸 옆에 붙이는 요일: 2026-12-11 → (금) */
@@ -304,6 +309,14 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
       setImgBusy(false);
     }
   };
+  const visits = draft.visits ?? (draft.checkIn ? [{ date: draft.checkIn, ...(checkInAt(draft) ? { time: checkInAt(draft) } : {}) }] : []);
+  const setVisits = (v: StayVisit[]) => onChange({ ...draft, visits: v });
+  /** 예약 날짜를 옮기면 따로 정한 들르는 때도 같은 날 수만큼 옮긴다 */
+  const setCheckIn = (date: string) => {
+    const by = date && draft.checkIn ? Date.parse(date) - Date.parse(draft.checkIn) : 0;
+    onChange({ ...draft, checkIn: date, ...(draft.visits && by ? { visits: draft.visits.map((v) => ({ ...v, date: new Date(Date.parse(v.date) + by).toISOString().slice(0, 10) })) } : {}) });
+  };
+  const todo = stayTodo({ ...draft, visits });
   const set = <K extends keyof StayDraft>(k: K, v: StayDraft[K]) => onChange({ ...draft, [k]: v });
   const home = isHomeName(draft.name.trim());
   const nights = draft.checkIn && draft.checkOut ? nightsOf(draft) : 0;
@@ -329,6 +342,7 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
           <p className={`${styles.wide} ${styles.note}`} role="status">
             이 밤에는 이미 숙박이 있습니다: <b translate="no">{sameNight.name}</b>{' '}
             <button type="button" className={styles.linkBtn} onClick={sameNight.onOpen}>그 숙박 고치기</button>
+            {sameNight.onVisit && <>{' · '}<button type="button" className={styles.linkBtn} onClick={sameNight.onVisit}>그 숙소에 들르기로 넣기</button></>}
           </p>
         )}
         <div ref={nameBoxRef} className={`${styles.wide} ${s.nameField}`}>
@@ -540,20 +554,30 @@ export function StayForm({ draft, onChange, editing, busy, error, onSubmit, onRe
           <input value={draft.addressEn} onChange={(e) => set('addressEn', e.target.value)} maxLength={240} lang="en" />
         </label>
 
-        <h4 className={styles.group}>{home ? '귀가' : '예약일'} {nights > 0 && <span className={styles.req}>· {nights}박</span>}</h4>
+        <h4 className={styles.group}>{home ? '귀가' : '예약일'} {draft.checkIn && draft.checkOut && <span className={styles.req}>· {nights > 0 ? `${nights}박` : home ? '당일' : '대실'}</span>}</h4>
         <label>
           <span>{home ? '귀가 날짜' : '체크인'} <span className={styles.req}>{weekday(draft.checkIn)}</span></span>
-          <input type="date" value={draft.checkIn} onChange={(e) => set('checkIn', e.target.value)} required />
+          <input type="date" value={draft.checkIn} onChange={(e) => setCheckIn(e.target.value)} required />
         </label>
         <label>
           <span>{home ? '나서는 날짜' : '체크아웃'} <span className={styles.req}>{weekday(draft.checkOut)}</span></span>
-          <input type="date" value={draft.checkOut} min={draft.checkIn || undefined} onChange={(e) => set('checkOut', e.target.value)} required />
+          <input type="date" value={draft.checkOut} min={draft.checkIn || undefined} onChange={(e) => set('checkOut', e.target.value)} />
         </label>
-        {home && (
-          <label className={styles.wide}>
-            <span>귀가 시각 <span className={styles.req}>(선택 · 비우면 그날 마지막 줄)</span></span>
-            <input type="time" value={checkInAt(draft) ?? ''} onChange={(e) => onChange({ ...draft, checkInFrom: e.target.value, checkInTo: '', checkOutBy: '' })} />
-          </label>
+        <div className={`${styles.wide} ${s.visits}`} role="group" aria-label="들르는 때">
+          <span>들르는 때 <span className={styles.req}>(일정처럼 놓이는 자리 · 여러 번 가능 · 시각은 비워도 됨)</span></span>
+          {visits.map((v, i) => (
+            <div key={i} className={s.visitRow}>
+              <input type="date" aria-label="들르는 날짜" value={v.date} onChange={(e) => e.target.value && setVisits(visits.map((x, k) => (k === i ? { ...x, date: e.target.value } : x)))} />
+              <input type="time" aria-label="들르는 시각" value={v.time ?? ''} onChange={(e) => setVisits(visits.map((x, k) => (k === i ? { date: x.date, ...(e.target.value ? { time: e.target.value } : {}) } : x)))} />
+              <button type="button" className={page.btn} onClick={() => setVisits(visits.filter((_, k) => k !== i))} aria-label="이 들르기 빼기" title="이 들르기 빼기">✕</button>
+            </div>
+          ))}
+          {!visits.length && <span className={styles.note}>예약만 하고 들르지 않음</span>}
+          <button type="button" className={page.btn} style={{ justifySelf: 'start' }} disabled={!draft.checkIn}
+            onClick={() => setVisits([...visits, { date: visits[visits.length - 1]?.date ?? draft.checkIn }])}>+ 들르기 추가</button>
+        </div>
+        {todo.length > 0 && (
+          <p className={`${styles.wide} ${styles.note}`}>아직 없는 것: {todo.map((x, i) => <span key={x}>{i > 0 && ' · '}<span>{x}</span></span>)}</p>
         )}
         <label className={styles.wide}>
           <span>메모 <span className={styles.req}>(타임라인 둘째 줄에 보임)</span></span>
