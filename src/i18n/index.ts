@@ -80,9 +80,13 @@ export async function startLang(): Promise<void> {
   const lang = currentLang();
   if (lang === 'ko') return;
   try {
-    const words = (await import('./en.json')).default as Record<string, string>;
-    document.documentElement.lang = lang;
-    watch(compile(words));
+    const loading = import('./en.json').then((m) => {
+      document.documentElement.lang = lang;
+      watch(compile(m.default as Record<string, string>));
+    });
+    loading.catch(() => {});
+    // 통신이 느려도 빈 화면으로 붙잡지 않는다. 늦게 오면 그때 바뀐다
+    await Promise.race([loading, new Promise((r) => setTimeout(r, 3000))]);
   } catch (err) {
     console.warn('[plans] 언어 파일을 받지 못해 한국어로 엽니다', err);
   }

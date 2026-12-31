@@ -23,6 +23,7 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sync = useByosSyncState();
 
   if (!onSave && !text && !survey) return null;
   const picked = [{ id: 'who' as const, label: '동행' }, ...SURVEY_PARTS].filter((p) => survey?.[p.id]?.length);
@@ -32,7 +33,6 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey }: {
   const travel = travelOf(value);
 
   /** 로그인했는데 Drive 연결이 끊겨 올리지 못한 채로 있는가 */
-  const sync = useByosSyncState();
   const unsent = (sync.status === 'need-auth' || sync.status === 'error') && sync.pendingCount > 0;
   const send = async () => {
     setBusy(true);
