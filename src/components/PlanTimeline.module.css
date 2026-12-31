@@ -94,6 +94,15 @@
   font-size: 0.72rem; font-weight: 700; line-height: 1.3; cursor: pointer; white-space: nowrap;
 }
 .planBBadge:hover { background: var(--accent); color: var(--bg); }
+/* 헤더에서 Plan B를 켰을 때 일정 아래에 펼치는 후보 줄 */
+.altRow { pointer-events: auto; display: flex; align-items: center; }
+.altBtn {
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 74px;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer;
+}
+.altBtn:hover { background: var(--active); color: var(--fg); }
+.altLabel { flex: none; padding: 0 7px; border: 1px dashed var(--accent); border-radius: var(--r-pill); color: var(--accent); font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+.altName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 오른쪽 …(더보기) 액션 팝오버 */
 .moreWrap { position: relative; display: inline-flex; align-items: center; }
 .moreMenu {

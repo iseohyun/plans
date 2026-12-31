@@ -1,7 +1,7 @@
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { TRANSPORT_LABEL, entryPhoneOf, hasPoint, parkingOf, transportRoute, transportVehicle, type Move, type MoveOption, type PlanEntry, type Stay } from '../types/plan';
+import { TRANSPORT_LABEL, entryPhoneOf, hasPoint, parkingOf, planAltLabel, transportRoute, transportVehicle, type Move, type MoveOption, type PlanEntry, type Stay } from '../types/plan';
 import { entryMisuse } from '../services/entryRules';
 import { memoLine } from '../services/entryTitle';
 import { categoryIcon, findCategory } from '../services/categories';
@@ -21,6 +21,8 @@ import styles from './PlanTimeline.module.css';
 const HEAD_H = 6;
 const DATE_H = 34;
 const ENTRY_H = 40;
+/** 일정의 후보(Plan B ~) 한 줄 */
+const ALT_H = 28;
 /** 일정 사이 이동 요약 줄(「21분 3호선」) */
 const MOVE_H = 22;
 /** 정거장 · 비용을 아는 이동은 이름 아래 둘째 줄에 적는다(폰에서 이름이 잘리지 않게) */
@@ -119,6 +121,7 @@ type Row =
   | { type: 'actEdit'; e: PlanEntry; top: number }
   /** 앞 일정에서 e까지(after면 e에서 다음까지)의 이동 요약 */
   | { type: 'move'; e: PlanEntry; top: number; after?: boolean; option?: MoveOption }
+  | { type: 'alt'; e: PlanEntry; top: number; idx: number }
   /** 숙소가 없는 밤들의 「+ 숙박」(편집 모드) */
   | { type: 'stay'; from: string; to: string; top: number }
   /** 계획에 없던 실제 머문 곳 */
@@ -205,7 +208,7 @@ export function PlanTimeline({
       live = false;
     };
   }, []);
-  const { showMoves, dimPast, highlightNow, categories } = useSettings();
+  const { showMoves, showPlanB, dimPast, highlightNow, categories } = useSettings();
   // 「지금」은 1분마다 다시 본다(현재 일정 강조 · 지난 일정)
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -293,10 +296,10 @@ export function PlanTimeline({
   };
   // 계획에 없던 머문 곳: 그날 일정들 사이에 시각 차례로 끼운다(일정이 없는 날의 것은 싣지 않는다)
   const extras = [...(actual?.extras ?? [])];
-  /** 「타임라인에 보이기」를 켠 다른 이동을 채택한 이동 바로 아래에 */
+  /** 다른 이동(Plan B ~)을 채택한 이동 바로 아래에: 헤더의 Plan B를 켰으면 모두, 껐으면 「타임라인에 보이기」를 켠 것만 */
   const pushOptions = (e: PlanEntry, after: boolean) => {
     for (const option of (after ? e.moveAfter : e.move)?.others ?? []) {
-      if (!option.shown) continue;
+      if (!option.shown && !showPlanB) continue;
       rows.push({ type: 'move', e, top, after, option });
       top += moveHeight(option);
     }
@@ -334,6 +337,12 @@ export function PlanTimeline({
     }
     rows.push({ type: 'entry', e, top, lane: laneIdx[i], idx: i });
     top += ENTRY_H;
+    if (showPlanB && onOpenScenarios) {
+      e.alternatives?.forEach((_, idx) => {
+        rows.push({ type: 'alt', e, top, idx });
+        top += ALT_H;
+      });
+    }
     if (actual && decideId === e.id && needsCheck(e, actual.byEntry.get(e.id))) {
       rows.push({ type: 'decide', e, top });
       top += DECIDE_H;
@@ -568,6 +577,19 @@ export function PlanTimeline({
                 )}
                 <button className={styles.menuBtn} onClick={close}>닫기</button>
               </div>
+            </div>
+          );
+        }
+        if (r.type === 'alt') {
+          const alt = r.e.alternatives![r.idx];
+          const label = planAltLabel(r.idx, alt.label);
+          return (
+            <div key={`alt${r.e.id}:${alt.id}`} className={`${styles.row} ${styles.altRow} ${dimPast && r.e.date < today ? styles.past : ''}`} style={{ top: r.top, height: ALT_H, paddingLeft: gutter }}>
+              <button type="button" className={styles.altBtn} onClick={() => onOpenScenarios?.(r.e)}
+                title={[entryTitle(alt), alt.memo].filter(Boolean).join(' · ')} aria-label={`${r.e.name}의 후보 ${label}: ${entryTitle(alt)}`}>
+                <span className={styles.altLabel}>{label}</span>
+                <span className={styles.altName}>{entryTitle(alt)}</span>
+              </button>
             </div>
           );
         }
@@ -809,7 +831,7 @@ export function PlanTimeline({
               })()}
             </button>
             {/* 대안 시나리오(Plan B/C/D…)가 있으면 제목 오른쪽에 Plan B 배지 표시 */}
-            {!e.transport && !st && (e.alternatives?.length ?? 0) > 0 && onOpenScenarios && (
+            {!e.transport && !st && !showPlanB && (e.alternatives?.length ?? 0) > 0 && onOpenScenarios && (
               <button
                 type="button"
                 className={styles.planBBadge}

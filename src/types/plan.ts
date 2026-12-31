@@ -175,6 +175,10 @@ export function planAltLabel(index: number, custom?: string): string {
   return code <= 90 ? `Plan ${String.fromCharCode(code)}` : `Plan B${index + 1}`;
 }
 
+/** 후보(일정의 대안이나 교통편의 Plan B)가 하나라도 있는가 */
+export const hasPlanB = (p: Pick<Plan, 'entries'>) =>
+  p.entries.some((e) => !!(e.alternatives?.length || e.move?.others?.length || e.moveAfter?.others?.length));
+
 /** 일정 또는 후보지의 details에서 전화번호 추출(phone · 전화번호 · tel 키 지원) */
 export function entryPhoneOf(details?: EntryDetails): string | undefined {
   if (!details) return undefined;

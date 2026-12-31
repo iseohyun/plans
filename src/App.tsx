@@ -32,7 +32,7 @@ import { SettingsPage } from './components/SettingsPage';
 import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
 import { loadJapaneseFont } from './services/fonts';
 import { isJapanRegion } from './constants/regions';
-import { compareEntries, defaultPlan, formatPlanHeaderMeta, type EntryRow } from './types/plan';
+import { compareEntries, defaultPlan, formatPlanHeaderMeta, hasPlanB, type EntryRow } from './types/plan';
 import { useAxis } from './services/axis';
 import { useDrawerSwipe } from './services/drawerSwipe';
 import { showToast } from './services/toast';
@@ -441,6 +441,18 @@ export default function App() {
                     ? () => {
                         setViewReset((n) => n + 1);
                         mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    : undefined
+                }
+                planBToggle={
+                  currentPlan && hasPlanB(currentPlan)
+                    ? {
+                        on: settings.showPlanB,
+                        onToggle: () => {
+                          const next = !settings.showPlanB;
+                          patchSettings({ showPlanB: next });
+                          showToast(next ? 'Plan B 보이기' : 'Plan B 숨기기');
+                        },
                       }
                     : undefined
                 }

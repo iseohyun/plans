@@ -87,6 +87,8 @@ export interface Settings {
   mapSplitH: number | null;
   /** 플랜 화면: 일정 사이 이동 메모(21분 · 3호선) 줄을 보인다 */
   showMoves: boolean;
+  /** 플랜 화면: 후보(일정 · 교통편의 Plan B ~ Z)를 타임라인에 펼쳐 보인다. 끄면 Plan A와 배지만 */
+  showPlanB: boolean;
   /** 플랜 화면: 오늘 이전 일정을 흐리게 */
   dimPast: boolean;
   /** 플랜 화면: 지금 하고 있는 일정(오늘, 시작 시각이 지난 마지막 일정)을 강조 */
@@ -215,6 +217,7 @@ export const DEFAULTS: Settings = {
   mapSplitW: null,
   mapSplitH: null,
   showMoves: true,
+  showPlanB: false,
   dimPast: false,
   highlightNow: true,
   planView: 'plan',
@@ -304,6 +307,7 @@ export function loadSettings(): Settings {
       mapSplitW: typeof raw.mapSplitW === 'number' && Number.isFinite(raw.mapSplitW) ? Math.round(clamp(raw.mapSplitW, 30, 75, 52)) : null,
       mapSplitH: typeof raw.mapSplitH === 'number' && Number.isFinite(raw.mapSplitH) ? Math.round(clamp(raw.mapSplitH, 300, 900, 550)) : null,
       showMoves: typeof raw.showMoves === 'boolean' ? raw.showMoves : DEFAULTS.showMoves,
+      showPlanB: typeof raw.showPlanB === 'boolean' ? raw.showPlanB : DEFAULTS.showPlanB,
       dimPast: typeof raw.dimPast === 'boolean' ? raw.dimPast : DEFAULTS.dimPast,
       highlightNow: typeof raw.highlightNow === 'boolean' ? raw.highlightNow : DEFAULTS.highlightNow,
       planView: raw.planView === 'actual' ? 'actual' : 'plan',

@@ -21,6 +21,8 @@ interface Props {
   screenSettings?: ReactNode;
   /** 주면(플랜 화면) 초기화 아이콘: 고른 일정을 풀고 지도에 전체 일정을 다시 보인다 */
   onResetView?: () => void;
+  /** 이동 수단 왼쪽: 후보(Plan B ~ Z)를 타임라인에 펼치기. 후보가 있는 플랜에서만 준다 */
+  planBToggle?: { on: boolean; onToggle: () => void };
   /** 플랜 출력 시 헤더 발자취 아이콘(i-trail): 켜면 이동 수단 출력, 끄면 이동 수단 생략 (표준) */
   movesToggle?: { on: boolean; onToggle: () => void };
   /** 플랜 지도의 지하철 노선 켜고 끄기 */
@@ -82,7 +84,7 @@ export function HeaderBar({
   onSettingsPage,
   screenSettings,
   onResetView,
-  movesToggle,
+  planBToggle, movesToggle,
   subwayToggle,
   onEdit,
   editActive,
@@ -155,6 +157,17 @@ export function HeaderBar({
         {onResetView && (
           <button className="cg-icon-btn" title="초기화 (전체 일정 보기)" aria-label="초기화, 전체 일정 보기" onClick={onResetView}>
             <Icon name="reset" />
+          </button>
+        )}
+        {planBToggle && (
+          <button
+            className="cg-icon-btn"
+            title={planBToggle.on ? 'Plan B 숨기기' : 'Plan B 보이기'}
+            aria-label="Plan B 표시 전환"
+            aria-pressed={planBToggle.on}
+            onClick={planBToggle.onToggle}
+          >
+            <Icon name="planb" />
           </button>
         )}
         {movesToggle && (

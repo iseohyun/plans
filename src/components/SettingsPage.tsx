@@ -329,6 +329,7 @@ export function SettingsPage({
             <span className={styles.itemLabel}>타임라인 표시</span>
             <div className={styles.itemControls}>
               <Toggle label="이동 메모 보이기" checked={settings.showMoves} onChange={(showMoves) => onChange({ showMoves })} />
+              <Toggle label="Plan B 보이기" checked={settings.showPlanB} onChange={(showPlanB) => onChange({ showPlanB })} />
               <Toggle label="현재 일정 강조" checked={settings.highlightNow} onChange={(highlightNow) => onChange({ highlightNow })} />
               <Toggle label="지난 일정 흐리게" checked={settings.dimPast} onChange={(dimPast) => onChange({ dimPast })} />
             </div>
