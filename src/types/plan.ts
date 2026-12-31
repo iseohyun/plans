@@ -43,6 +43,10 @@ export interface PlanEntry {
   move?: Move;
   /** 이 일정에서 다음(같은 날 일정이 아닌 것: 숙소 · 다음 날)으로 가는 이동 요약. 이 일정 아래에 한 줄 */
   moveAfter?: Move;
+  /** 참여 취소. 타임라인에 취소선으로 남고, 이동 · 지도 · 일정 검증에서는 없는 일정으로 본다(services/entryCancel.ts) */
+  cancelled?: boolean;
+  /** 취소하면서 지운 이동. 다시 참여하면 되돌린다 */
+  cancelledMoves?: CancelledMoves;
   /** 식사면 그 끼니. 타임라인에 수저 그림이 붙는다 */
   meal?: MealKind;
   /** 일정 카테고리 id 또는 이름(기본: 관광 · 식사 · 업무 · 활동, 개인 설정에서 확장 가능) */
@@ -157,6 +161,16 @@ export interface EntryDetails {
 }
 
 /** 일정의 대안 시나리오 후보지(Plan B, C, D …) */
+/** 참여를 취소한 일정에 맞닿아 있던 이동. from · to는 그때의 앞뒤 자리(일정 · 숙소) id */
+export interface CancelledMoves {
+  move?: Move;
+  from?: string;
+  moveAfter?: Move;
+  to?: string;
+  /** 앞뒤 일정에 적혀 있던 이동 */
+  others?: { id: string; field: 'move' | 'moveAfter'; move: Move }[];
+}
+
 export interface PlanAlternative {
   id: string;
   /** 표시 라벨(미지정 시 순서대로 Plan B, Plan C, Plan D…) */
@@ -243,7 +257,8 @@ export function isHomeAirport(e: Pick<PlanEntry, 'scope' | 'transport' | 'name' 
 
 /** 지도(거리 · 행정구역)와 재생에 쓸 일정: 해외 여행 플랜이면 국내 공항 일정을 뺀다 */
 export function mapEntriesOf<T extends PlanEntry>(entries: T[]): T[] {
-  return abroadOf(entries) ? entries.filter((e) => !isHomeAirport(e)) : entries;
+  const abroad = abroadOf(entries);
+  return entries.filter((e) => !e.cancelled && !(abroad && isHomeAirport(e)));
 }
 
 /** 교통편 승차 · 하차 정류장/터미널/역/공항 위치 정보 */

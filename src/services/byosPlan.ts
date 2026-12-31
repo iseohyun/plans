@@ -86,6 +86,8 @@ export function planToByos(
         meal: e.meal,
         category: e.category,
         branch: e.branch,
+        cancelled: e.cancelled || undefined,
+        cancelledMoves: e.cancelled ? e.cancelledMoves : undefined,
         memo: e.memo,
       }) as Partial<ByosEntry>),
     };
@@ -290,6 +292,8 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
           meal: e.meal,
           category: e.category,
           branch: e.branch,
+          cancelled: e.cancelled === true ? true : undefined,
+          cancelledMoves: e.cancelled === true && e.cancelledMoves && typeof e.cancelledMoves === 'object' ? e.cancelledMoves : undefined,
           memo: e.memo,
         }) as Partial<PlanEntry>),
       };

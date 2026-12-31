@@ -2,6 +2,7 @@ import { basicsOf } from './planBasics';
 import type { PlanSurvey } from './planSurvey';
 import type { Feed } from './feed';
 import { addFollowUp } from './planCandidates';
+import { cancelEntry, restoreEntry } from './entryCancel';
 import { hashOf, stableJson, type MappedFeed } from './feedMap';
 import {
   CHOICE_LABEL,
@@ -394,14 +395,14 @@ export async function deletePlan(_uid: string, planId: string, hasSource = false
   scheduleDriveSync();
 }
 
-async function mutateEntries(_uid: string, planId: string, change: (entries: PlanEntry[]) => PlanEntry[]) {
+async function mutateEntries(_uid: string, planId: string, change: (entries: PlanEntry[], stays: Stay[]) => PlanEntry[]) {
   const { row, plan } = await readPlanRow(planId);
-  const next = change(plan.entries.slice()).sort(compareEntries);
+  const next = change(plan.entries.slice(), plan.stays).sort(compareEntries);
   checkLimits(next, plan.stays);
   await writePlanRow({ ...plan, entries: next }, row);
 }
 
-const KEEP_KEYS = ['move', 'moveAfter', 'meal', 'category', 'end', 'memo', 'branch', 'src', 'details', 'alternatives', 'links'] as const;
+const KEEP_KEYS = ['move', 'moveAfter', 'cancelled', 'cancelledMoves', 'meal', 'category', 'end', 'memo', 'branch', 'src', 'details', 'alternatives', 'links'] as const;
 
 export function saveEntry(uid: string, planId: string, input: EntryInput, entryId?: string) {
   return mutateEntries(uid, planId, (entries) => {
@@ -457,6 +458,11 @@ export async function insertFollowUp(uid: string, planId: string, entryId: strin
     return next;
   });
   return added!;
+}
+
+/** 참여 취소(on) · 다시 참여. 맞닿은 이동도 함께 고친다 */
+export function setEntryCancelled(uid: string, planId: string, entryId: string, on: boolean) {
+  return mutateEntries(uid, planId, (entries, stays) => (on ? cancelEntry : restoreEntry)(entries, stays, entryId));
 }
 
 export function removeEntry(uid: string, planId: string, entryId: string) {

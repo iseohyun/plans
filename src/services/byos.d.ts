@@ -93,6 +93,8 @@ export interface ByosEntry {
   meal?: 'breakfast' | 'lunch' | 'dinner' | 'snack';
   category?: string;
   branch?: 'L' | 'R';
+  cancelled?: boolean;
+  cancelledMoves?: Record<string, unknown>;
   memo?: string;
   move?: { min?: number; by?: string };
   moveAfter?: { min?: number; by?: string };

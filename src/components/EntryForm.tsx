@@ -209,6 +209,9 @@ interface Props {
   onClose: () => void;
   /** 고칠 때만: 이 일정 지우기(한 번 더 묻는다) */
   onRemove?: () => void;
+  /** 고칠 때만: 참여 취소 · 다시 참여 */
+  onToggleCancelled?: () => void;
+  cancelled?: boolean;
   /** 다른 곳(출처)에서 가져온 일정을 고칠 때 */
   sourced?: boolean;
   /** 해외 여행 플랜이면 그 쪽('jp' 일본 · 'world' 그 밖): 위치 찾기에 현지어 · 영어 이름 안내를 붙인다 */
@@ -228,7 +231,7 @@ const ABROAD_EXAMPLE = {
 } as const;
 
 /** 일정 한 개의 양식: 날짜 · 시간 · 이름 · 위치. 위치는 주소로 찾거나 지도를 눌러 정한다. */
-export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, sourced, abroad, split, embedded, titleId }: Props) {
+export function EntryForm({ draft, onChange, onChooseResult, editing, busy, error, onSubmit, onClose, onRemove, onToggleCancelled, cancelled, sourced, abroad, split, embedded, titleId }: Props) {
   const { categories } = useSettings();
   const patchSettings = usePatchSettings();
   const [customMode, setCustomMode] = useState(false);
@@ -382,6 +385,17 @@ export function EntryForm({ draft, onChange, onChooseResult, editing, busy, erro
           <button type="button" className={`${page.btn} ${styles.headBtn}`} onClick={onClose} disabled={busy}>
             취소
           </button>
+          {editing && onToggleCancelled && (
+            <button
+              type="button"
+              className={`${page.btn} ${styles.headBtn}`}
+              disabled={busy}
+              title={cancelled ? '취소를 되돌립니다' : '취소선으로 남기고, 이동은 앞 일정에서 다음 일정으로 바로 잇습니다'}
+              onClick={onToggleCancelled}
+            >
+              {cancelled ? '다시 참여' : '참여 취소'}
+            </button>
+          )}
           {editing && onRemove && (
             <button
               type="button"

@@ -254,7 +254,7 @@ export function PlanTimeline({
     if (!highlightNow) return null;
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     let last: PlanEntry | null = null;
-    for (const x of entries) if (x.date === today && x.time && x.time <= hm) last = x;
+    for (const x of entries) if (!x.cancelled && x.date === today && x.time && x.time <= hm) last = x;
     const stayOn = (night: string) => {
       const st = (stays ?? []).find((s) => s.checkIn <= night && night < s.checkOut);
       return st ? stayEntryId(st) : null;
@@ -303,7 +303,7 @@ export function PlanTimeline({
 
   const { areas, areasFull, groups, roles, laneIdx, laneCount } = layoutAreas(entries, stays ?? []);
   // 이어진 일정(앞 일정과 장소 · 위치가 같음)은 같은 약속: 하나를 강조하면 그 약속 전체가 진해진다.
-  const cont = continuations(planned);
+  const cont = continuations(planned.filter((e) => !e.cancelled));
   const rootOf = (e: PlanEntry) => cont.get(e.id) ?? e;
   const isOn = (e: PlanEntry) => {
     if (focus?.kind !== 'entry') return inFocus(e, focus);
@@ -343,7 +343,7 @@ export function PlanTimeline({
   };
   entries.forEach((e, i) => {
     if (i === 0 || entries[i - 1].date !== e.date) {
-      rows.push({ type: 'date', date: e.date, top, count: entries.filter((x) => x.date === e.date).length });
+      rows.push({ type: 'date', date: e.date, top, count: entries.filter((x) => x.date === e.date && !x.cancelled).length });
       top += DATE_H;
     }
     const shut = collapsed.has(e.date);
@@ -410,6 +410,8 @@ export function PlanTimeline({
   const edges: [Pt, Pt][] = [];
   let heads: [Pt | null, Pt | null] = [null, null];
   for (const p of points) {
+    // 참여를 취소한 일정은 건너뛰고 앞뒤를 바로 잇는다
+    if (p.e.cancelled) continue;
     const role = roles[p.idx];
     if (role === 'L' || role === 'R' || role === 'both') {
       const h = heads[p.lane];
@@ -480,8 +482,8 @@ export function PlanTimeline({
         {points.map((p) => {
           const on = isOn(p.e);
           // 이어진 일정은 작은 속빈 점
-          const r = cont.has(p.e.id) ? DOT_R - 2 : on ? DOT_R + 1.5 : DOT_R;
-          const dotCls = [styles.dot, on ? styles.dotOn : '', cont.has(p.e.id) ? styles.dotCont : ''];
+          const r = cont.has(p.e.id) || p.e.cancelled ? DOT_R - 2 : on ? DOT_R + 1.5 : DOT_R;
+          const dotCls = [styles.dot, on ? styles.dotOn : '', cont.has(p.e.id) || p.e.cancelled ? styles.dotCont : ''];
           // 두 갈래가 같이 하는 일정은 오른쪽 점에서만 글까지 잇는다(왼쪽 점은 오른쪽 점까지)
           const both = roles[p.idx] === 'both';
           return (
@@ -825,6 +827,8 @@ export function PlanTimeline({
                     {transportRoute(e.transport) && <span className={styles.trVehicle}>{transportVehicle(e.transport)}</span>}
                   </span>
                 </span>
+              ) : e.cancelled ? (
+                <span className={styles.title}><del className={styles.planDel}><TitleText text={entryTitle(e)} /></del></span>
               ) : root ? (
                 <span className={styles.title}>
                   <span className={styles.cont}>〃 계속</span>
@@ -845,7 +849,8 @@ export function PlanTimeline({
               ) : (
                 <span className={styles.title}><TitleText text={st ? st.name : entryTitle(e)} /></span>
               )}
-              {!hasPoint(e) && !e.transport && !st && <span className={styles.noPoint}>위치 없음</span>}
+              {e.cancelled && <span className={`${styles.actualTag} ${styles.actualMiss} ${styles.cancelTag}`}>참여 취소</span>}
+              {!hasPoint(e) && !e.transport && !st && !e.cancelled && <span className={styles.noPoint}>위치 없음</span>}
               {/* 다른 곳에서 가져온 일정: 원본도 바뀌고 내가 고친 것 · 원본에서 빠진 것(출처 줄의 「고르기」에서 정한다) */}
               {e.src?.gone ? (
                 <span className={`${styles.actualTag} ${styles.actualMiss}`} title="원본 일정에서 빠졌습니다. 위 출처 줄의 「고르기」에서 지우거나 남겨 둡니다">원본에서 빠짐</span>

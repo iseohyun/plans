@@ -66,9 +66,10 @@ export interface Neighbors {
 /**
  * 이동의 출발 · 도착이 되는 앞뒤 자리. 같은 날 바로 옆의 일정 · 숙소이고,
  * 그날의 처음이면 어젯밤 숙소에서, 마지막이면 오늘 밤 숙소로. 숙소도 없으면 날짜가 다른 옆 일정.
+ * 참여를 취소한 일정은 건너뛴다.
  */
 export function neighborsOf(entries: PlanEntry[], stays: Stay[], points: StayPoints, id: string): Neighbors {
-  const list = withStays(entries, stays, points);
+  const list = withStays(entries.filter((x) => !x.cancelled || x.id === id), stays, points);
   const i = list.findIndex((x) => x.id === id);
   const e = list[i];
   if (!e) return { nextIsEntry: false };
@@ -99,14 +100,14 @@ export function moveSlots(entries: PlanEntry[], stays: Stay[], id: string): { up
   const none: StayPoints = new Map();
   if (!isStayId(id)) {
     const e = entries.find((x) => x.id === id);
-    if (!e) return {};
+    if (!e || e.cancelled) return {};
     const { prev, next, nextIsEntry } = neighborsOf(entries, stays, none, id);
     return {
       up: prev && !prev.transport ? { entryId: id, dir: 'to', move: saved(e.move) } : undefined,
       down: next && !next.transport ? { entryId: id, dir: 'from', move: saved(nextIsEntry ? next.move : e.moveAfter) } : undefined,
     };
   }
-  const list = withStays(entries, stays, none);
+  const list = withStays(entries.filter((x) => !x.cancelled), stays, none);
   const i = list.findIndex((x) => x.id === id);
   if (i < 0) return {};
   const st = stayOfId(stays, id)!;

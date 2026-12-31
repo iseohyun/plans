@@ -175,7 +175,7 @@ export default function App() {
   const rows = useMemo<EntryRow[]>(
     () =>
       activePlans
-        .flatMap((p) => p.entries.map((e) => ({ ...e, planId: p.id, planTitle: p.title })))
+        .flatMap((p) => p.entries.filter((e) => !e.cancelled).map((e) => ({ ...e, planId: p.id, planTitle: p.title })))
         .sort(compareEntries),
     [activePlans],
   );

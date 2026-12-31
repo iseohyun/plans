@@ -3,7 +3,7 @@ import { usePatchSettings, useSettings, type PlanView } from '../services/settin
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
-import { changeMove, createPlan, deletePlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setSurvey, setPlanHidden, patchActual } from '../services/planStore';
+import { changeMove, createPlan, deletePlan, describeError, insertFollowUp, patchEntry, refreshPlansFromDrive, removeEntry, removeStay, renamePlan, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, setPlanHidden, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
 import { rememberBack, stopTrack } from './rideTrack';
@@ -375,7 +375,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   const [importOpen, setImportOpen] = useState(false);
   /** 실제 동선(위치 기록)과 계획을 맞춰 본 결과. 계획은 바꾸지 않고 화면에만 겹친다 */
   const actualMatch = useMemo(
-    () => (plan.actual ? matchActual(plan.entries, plan.stays, plan.actual) : null),
+    () => (plan.actual ? matchActual(plan.entries.filter((e) => !e.cancelled), plan.stays, plan.actual) : null),
     [plan.entries, plan.stays, plan.actual],
   );
   const [actualBusy, setActualBusy] = useState(false);
@@ -575,14 +575,14 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
       : target;
     let prev: PlanEntry | undefined;
     for (let i = idx - 1; i >= 0; i--) {
-      if (hasPoint(plan.entries[i])) {
+      if (hasPoint(plan.entries[i]) && !plan.entries[i].cancelled) {
         prev = plan.entries[i];
         break;
       }
     }
     let next: PlanEntry | undefined;
     for (let i = idx + 1; i < plan.entries.length; i++) {
-      if (hasPoint(plan.entries[i])) {
+      if (hasPoint(plan.entries[i]) && !plan.entries[i].cancelled) {
         next = plan.entries[i];
         break;
       }
@@ -1080,6 +1080,27 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
     }
   };
 
+  /** 참여 취소 · 다시 참여. 취소하면서 다음 일정으로 가던 이동을 지웠으면, 앞 일정에서 출발하는 이동을 바로 고르게 한다 */
+  const toggleCancelled = async (e: PlanEntry) => {
+    const on = !e.cancelled;
+    const { prev, next, nextIsEntry } = near(e.id);
+    const hadNext = nextIsEntry ? !!next?.move : !!e.moveAfter;
+    try {
+      await setEntryCancelled(uid, plan.id, e.id, on);
+    } catch (err) {
+      console.error('[plans] 참여 취소 저장 실패', err);
+      showToast(describeError(err));
+      return;
+    }
+    setDetailTarget(null);
+    setFocusedMoveRef(null);
+    const pick = !on || !hadNext || !prev || !next || prev.transport || next.transport ? null
+      : nextIsEntry ? { entryId: next.id, dir: 'to' as const }
+      : !isStayId(prev.id) && prev.date === e.date ? { entryId: prev.id, dir: 'from' as const } : null;
+    if (pick) setTrPop(pick);
+    showToast(!on ? `「${e.name}」 다시 참여합니다` : pick ? `「${e.name}」 참여를 취소했습니다. 앞 일정에서 출발하는 이동을 골라 주세요` : `「${e.name}」 참여를 취소했습니다`);
+  };
+
   const remove = async (e: PlanEntry) => {
     if (!confirm(`「${e.name}」 일정을 지울까요?`)) return;
     await removeEntryDirect(e);
@@ -1556,9 +1577,9 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
   const drawerOpen = !!reviewParts && !isSplit;
   const mapCard = (large: boolean) => {
     const counts: Record<string, number> = {};
-    for (const e of plan.entries) if (e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
+    for (const e of plan.entries) if (!e.cancelled && e.scope === 'domestic' && e.regionCode) counts[e.regionCode] = (counts[e.regionCode] ?? 0) + 1;
     const marked = mapEntries.filter((e) => inFocus(e, focus) && e.regionCode).map((e) => e.regionCode!);
-    const overseas = plan.entries.filter((e) => e.scope === 'overseas' && !onRegionMap(e)).length;
+    const overseas = plan.entries.filter((e) => !e.cancelled && e.scope === 'overseas' && !onRegionMap(e)).length;
     const route = routeOf(mapEntries, focus, legs, roads);
     const jpPrefs = [...new Set(route.flatMap((r) => (isJapanRegion(r.regionCode) ? [r.regionCode!] : [])))].sort();
     const homeStops = route.some((r) => !isJapanRegion(r.regionCode));
@@ -2027,7 +2048,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             entry={de}
             altIndex={altIdx}
             badgeLabel={badgeLabel}
-            checks={checkEntry(alt ? altTarget(de, alt) : de, { prev: prevOf(plan.entries, plan.stays ?? [], de), car: travelBy === 'car', wait: plan.basics?.survey?.wait })}
+            checks={de.cancelled ? undefined : checkEntry(alt ? altTarget(de, alt) : de, { prev: prevOf(plan.entries, plan.stays ?? [], de), car: travelBy === 'car', wait: plan.basics?.survey?.wait })}
             reach={typeof alt?.lat === 'number' && typeof alt.lng === 'number' ? reach.get(reachKey({ lat: alt.lat, lng: alt.lng })) : undefined}
             overseas={de.scope ? de.scope === 'overseas' : !!abroad}
             abroad={abroad}
@@ -2043,6 +2064,7 @@ function PlanEditor({ uid, plan, allPlans = [], editMode, view, onBack, readOnly
             }}
             onSaveEntry={readOnly || altIdx !== undefined ? undefined : (d, det) => saveEntryFromSheet(de.id, d, det)}
             onDeleteEntry={readOnly || altIdx !== undefined ? undefined : () => removeEntryDirect(de)}
+            onToggleCancelled={readOnly || altIdx !== undefined || de.transport || de.name.includes(SPLIT_MARK) || de.name.includes(MERGE_MARK) ? undefined : () => toggleCancelled(de)}
             onQuickTransit={
               readOnly || altIdx !== undefined
                 ? undefined

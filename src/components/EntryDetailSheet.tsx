@@ -41,6 +41,8 @@ interface Props {
   onSaveEntry?: (draft: Draft, details?: EntryDetails) => Promise<void> | void;
   /** Plan A 일정 삭제 (확인은 EntryForm 내부에서 수행) */
   onDeleteEntry?: () => Promise<void> | void;
+  /** Plan A: 참여 취소 · 다시 참여 */
+  onToggleCancelled?: () => Promise<void> | void;
   /** Plan A: 헤더의 ↑ 교통편('to') · ↓ 교통편('from') 버튼 클릭 시 */
   onQuickTransit?: (dir: 'to' | 'from') => void;
   /** 위쪽 / 아래쪽에 이미 교통편이 등록되어 있으면 해당 방향 버튼을 숨긴다 */
@@ -120,6 +122,7 @@ export function EntryDetailSheet({
   onMap,
   onSaveEntry,
   onDeleteEntry,
+  onToggleCancelled,
   onQuickTransit,
   hasUpperTransit = false,
   hasLowerTransit = false,
@@ -328,7 +331,7 @@ export function EntryDetailSheet({
                 </button>
               )}
               {badgeLabel && <span className={s.badge}>{badgeLabel}</span>}
-              <h3 id={titleId} className={s.title}>{targetName}</h3>
+              <h3 id={titleId} className={s.title}>{!alt && entry.cancelled ? <del>{targetName}</del> : targetName}</h3>
             </div>
             <div className={s.headActions}>
               {!alt && !readOnly && !entry.transport && onQuickTransit && (
@@ -421,6 +424,19 @@ export function EntryDetailSheet({
                 }
               : undefined
           }
+          onToggleCancelled={
+            onToggleCancelled
+              ? async () => {
+                  setBusy(true);
+                  try {
+                    await onToggleCancelled();
+                  } finally {
+                    setBusy(false);
+                  }
+                }
+              : undefined
+          }
+          cancelled={entry.cancelled}
           sourced={!!entry.src}
           abroad={abroad}
           split={split}

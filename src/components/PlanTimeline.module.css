@@ -213,6 +213,7 @@
 .actualTag { flex: 0 1 auto; min-width: 3.5em; overflow: hidden; text-overflow: ellipsis; margin-left: auto; padding-left: 8px; font-size: 0.72rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .actualOff { color: var(--accent); font-weight: 700; }
 .actualMiss { color: var(--danger); font-weight: 700; }
+.cancelTag { flex: none; }
 .actualRow { opacity: 0.85; }
 .actualBtn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0 0 0 calc(3.4em + 6px); border: 0; background: none; font: inherit; font-size: 0.76rem; color: var(--muted); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 span.actualBtn { cursor: default; }

@@ -280,7 +280,7 @@ export function prevOf(entries: PlanEntry[], stays: Pick<Stay, 'checkIn' | 'chec
   if (t === undefined) return undefined;
   let best: { e: PlanEntry; t: number } | undefined;
   for (const x of entries) {
-    if (x.id === e.id || (x.branch && e.branch && x.branch !== e.branch)) continue;
+    if (x.id === e.id || x.cancelled || (x.branch && e.branch && x.branch !== e.branch)) continue;
     const xt = at(x.date, x.time);
     if (xt !== undefined && xt < t && (!best || xt > best.t)) best = { e: x, t: xt };
   }
@@ -300,7 +300,7 @@ export interface EntryReport {
 /** 오늘부터의 일정 가운데 살펴볼 것이 있는 것 */
 export function checkPlan(plan: { entries: PlanEntry[]; stays?: Stay[]; basics?: { survey?: { wait?: WaitLimit } } }, car: boolean, today: string): EntryReport[] {
   return plan.entries
-    .filter((e) => e.date >= today && !e.transport)
+    .filter((e) => e.date >= today && !e.transport && !e.cancelled)
     .map((entry) => ({ entry, items: checkEntry(entry, { prev: prevOf(plan.entries, plan.stays ?? [], entry), car, wait: plan.basics?.survey?.wait }) }))
     .filter((r) => r.items.some((i) => i.level !== 'ok'));
 }
