@@ -63,7 +63,7 @@ export function MorePage({ user, onPage, onTour }: { user: User | null; onPage: 
       </button>
 
       <ul className={styles.group}>
-        {row('sliders', '내 성향', () => onPage('taste'), <><small>{taste ? `${taste}개` : '아직 없음'}</small><Icon name="chevr" /></>)}
+        {row('user', '내 성향', () => onPage('taste'), <><small>{taste ? `${taste}개` : '아직 없음'}</small><Icon name="chevr" /></>)}
         {row('map', '다녀온 곳 지도 · 기록', () => onPage('record'))}
         {row('copy', 'AI 입력 가이드', () => onPage('guides'))}
       </ul>
