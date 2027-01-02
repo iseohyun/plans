@@ -23,3 +23,19 @@
 .notes li { overflow-wrap: anywhere; }
 .notes a, .notes small { display: flex; align-items: center; gap: 4px; font-size: 0.875rem; color: var(--accent); }
 .notes small { color: var(--muted); }
+
+/* 폰: 흰 묶음의 한 줄. 고칠 것이 있으면 빨간 느낌표 배지 */
+.gist { flex: 1; text-align: right; font-size: 16px; color: var(--muted); }
+.badge { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px 0 8px; border-radius: 13px; background: var(--danger); color: var(--on-danger); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.badge b { font-size: 17px; font-weight: 900; }
+@media (max-width: 600px) {
+  .bar { position: relative; border-bottom: 0; }
+  .bar::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 0.5px; background: var(--line); }
+  .bar summary { flex-wrap: nowrap; gap: 10px; min-height: 50px; padding: 0 12px 0 16px; -webkit-tap-highlight-color: transparent; }
+  .bar summary:active { background: var(--active); }
+  .bar summary > svg { flex: none; width: 17px; height: 17px; color: var(--muted); opacity: 0.6; transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
+  .bar[open] summary > :first-child { transform: none; }
+  .bar[open] summary > svg { transform: rotate(90deg); }
+  .barTitle { flex: none; margin: 0; font-size: 17px; font-weight: 400; }
+  .bar .list { margin: 4px 16px 16px; }
+}

@@ -1,0 +1,19 @@
+/* 아이폰의 아래 선택 판: 할 일 묶음과 따로 떨어진 취소 */
+.back { position: fixed; inset: 0; z-index: var(--z-backdrop); background: var(--scrim); animation: fade 0.25s ease; }
+.sheet {
+  position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: var(--z-drawer); display: grid; gap: 8px;
+  max-width: 440px; margin: 0 auto; outline: 0; animation: up 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.group { overflow: hidden; border-radius: 14px; background: var(--surface); }
+.title { margin: 0; padding: 14px 16px; font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.sheet button {
+  width: 100%; min-height: 56px; display: block; padding: 0 16px; border: 0; border-radius: 0; background: transparent; color: var(--accent);
+  font: inherit; font-size: 19px; text-align: center; -webkit-tap-highlight-color: transparent;
+}
+.group button { border-top: 0.5px solid var(--line); }
+.sheet button:active { background: var(--active); }
+.sheet .danger { color: var(--danger, #c0392b); }
+.sheet .cancel { border-radius: 14px; background: var(--surface); font-weight: 600; }
+@keyframes up { from { transform: translateY(110%); } }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .back, .sheet { animation: none; } }

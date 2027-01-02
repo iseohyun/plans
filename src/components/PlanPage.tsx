@@ -3,14 +3,15 @@ import { usePatchSettings, useSettings, type PlanView } from '../services/settin
 import { useAxis } from '../services/axis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ADOPTED, MoveLimitError, addMoves, adoptNew, removeSaved, updateSaved } from '../services/moveOptions';
-import { changeEntryToStay, changeMove, createPlan, describeError, dropRow, pinVisits, visitStay, type RowsBefore, insertFollowUp, patchEntry, putBackRows, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
+import { changeEntryToStay, changeMove, createPlan, describeError, dropRow, pinVisits, visitStay, type RowsBefore, insertFollowUp, patchEntry, swapAlternative, putBackRows, refreshPlansFromDrive, removeEntry, removeStay, saveEntry, saveStay, setActual, setBasics, setEntryCancelled, setSurvey, patchActual } from '../services/planStore';
 import { useByosSyncState } from '../services/hooks';
 import { useHere } from '../services/here';
 import { rememberBack, stopTrack } from './rideTrack';
 import { trackKeyOf, useTrack } from './RideTrackParts';
 import { AVERAGE, ratingsOf, refusedOn } from '../services/ratings';
 import { appFor, isOverseasTarget, mapTargetOf, openInMap } from '../services/mapApp';
-import { blurbOf, moveAlternative, parkingLine } from '../services/planCandidates';
+import { blurbOf, hasMovesAround, moveAlternative, parkingLine } from '../services/planCandidates';
+import { PhoneMapBar, usePhoneMap } from './PhoneMapBar';
 import { useHoldDrag } from './useHoldDrag';
 import { Icon } from './Icon';
 import { MapAppButton, ParkingNote, RatingBar, RatingPicker, siteIn } from './Ratings';
@@ -63,6 +64,7 @@ import { useRoadLegs } from './roadLegs';
 import { touchFirst } from './mapLock';
 import { collectMoveFocusPoints, type CandidatePin, type FocusedMoveSpec, type GeoViewport } from './mapViewport';
 import { dayLabel, entryTitle, inFocus, sameFocus, stopInFocus, stopLegs, stopsOf, type Focus, type Stop } from './planFocus';
+import { loadTaste, tasteCount } from '../services/taste';
 import page from './Page.module.css';
 import styles from './PlanPage.module.css';
 
@@ -237,6 +239,7 @@ function NewPlan({ uid, onCreated }: { uid: string; onCreated: (id: string) => v
   const [error, setError] = useState<string | null>(null);
   /** 다른 곳(회사 관리 앱 등)의 읽기 주소로 일정을 복사해 만들기 */
   const [importing, setImporting] = useState(false);
+  const taste = tasteCount(loadTaste());
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -266,6 +269,7 @@ function NewPlan({ uid, onCreated }: { uid: string; onCreated: (id: string) => v
           />
         </label>
         <p className={page.muted}>만든 뒤 그 플랜에 일정(날짜 · 시간 · 위치 · 이름)을 넣습니다.</p>
+        <p className={page.muted}>{taste ? <>내 성향 {taste}개가 함께 들어갑니다. <a href="#taste">보기</a></> : <>못 먹는 음식, 숙소 취향 같은 것은 <a href="#taste">내 성향</a>에 한 번만 적어 두세요.</>}</p>
         <div className={page.row}>
           <button className={page.btnPrimary} disabled={busy}>{busy ? '만드는 중…' : '만들기'}</button>
           {!importing && (
@@ -316,6 +320,8 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   const patchSettings = usePatchSettings();
   const axis = useAxis();
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const phone = axis === 'mobile';
+  const phoneMap = usePhoneMap();
   const [splitDrag, setSplitDrag] = useState<{ w: number; h: number } | null>(null);
   const isSplit = axis !== 'mobile' && (settings.mapLayout === 'split' || (settings.mapLayout === 'auto' && axis === 'full'));
   const splitW = splitDrag?.w ?? settings.mapSplitW ?? 52;
@@ -664,44 +670,24 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     }
   };
 
-  /** Plan B/C/D 후보를 Plan A(대표 일정)와 교체 */
+  /** 후보를 Plan A(대표 일정)와 맞바꾼다. Plan A였던 곳은 그 후보의 자리로 간다 */
+  const swapping = useRef(false);
   const promoteAlternative = async (entryId: string, altIndex: number) => {
-    const target = plan.entries.find((x) => x.id === entryId);
-    const alts = (target?.alternatives ?? []).slice();
-    const chosen = alts[altIndex];
-    if (!target || !chosen) return;
-    const demoted: PlanAlternative = {
-      id: target.id + '-prev-' + Date.now().toString(36),
-      name: target.name,
-      ...(target.place ? { place: target.place } : {}),
-      ...(target.address ? { address: target.address } : {}),
-      ...(target.lat !== undefined ? { lat: target.lat } : {}),
-      ...(target.lng !== undefined ? { lng: target.lng } : {}),
-      ...(target.scope ? { scope: target.scope } : {}),
-      ...(target.regionCode ? { regionCode: target.regionCode } : {}),
-      ...(target.sigunguCode ? { sigunguCode: target.sigunguCode } : {}),
-      ...(target.country ? { country: target.country } : {}),
-      ...(target.memo ? { memo: target.memo } : {}),
-      ...(target.details ? { details: target.details } : {}),
-    };
-    alts[altIndex] = demoted;
-    await patchEntry(uid, plan.id, entryId, {
-      name: chosen.name,
-      place: chosen.place,
-      address: chosen.address,
-      lat: chosen.lat,
-      lng: chosen.lng,
-      scope: chosen.scope,
-      regionCode: chosen.regionCode,
-      sigunguCode: chosen.sigunguCode,
-      country: chosen.country,
-      memo: chosen.memo,
-      details: chosen.details,
-      alternatives: alts,
-    });
+    const chosen = plan.entries.find((x) => x.id === entryId)?.alternatives?.[altIndex];
+    if (!chosen || swapping.current) return;
+    swapping.current = true;
+    try {
+      await swapAlternative(uid, plan.id, entryId, chosen.id);
+    } catch (err) {
+      showToast(describeError(err));
+      return;
+    } finally {
+      swapping.current = false;
+    }
     setScenarioPreview({ entryId, altIndex: -1 });
+    if (typeof chosen.lat === 'number' && typeof chosen.lng === 'number') setHighlightPin({ lat: chosen.lat, lng: chosen.lng, seq: Date.now() });
     setDetailTarget(null);
-    showToast(`「${chosen.name}」을(를) 대표 일정(Plan A)으로 확정했습니다`);
+    showToast(hasMovesAround(plan.entries, entryId) ? 'Plan A와 바꿨습니다 · 앞뒤 이동을 확인해 주세요' : 'Plan A와 바꿨습니다');
   };
   /** 약속 사이 구간 중 실제로 지나간 길로 맞춘 것. 계획 보기는 선으로 그리고, 실제 보기는 재생 점만 이 길로 간다 */
   const legs = useMemo(() => legsOf(mapEntries, party, actualMatch, plan.actual), [mapEntries, party, actualMatch, plan.actual]);
@@ -1462,8 +1448,28 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
     () => (settings.mapSubway ? [...new Set(plan.entries.flatMap((e) => (hasPoint(e) ? transitCountryAt([e.lat, e.lng]) ?? [] : [])))] : undefined),
     [settings.mapSubway, plan.entries],
   );
-  const candidatePoints = (e: PlanEntry): LatLng[] =>
-    [e, ...(e.alternatives ?? [])].flatMap((p) => (typeof p.lat === 'number' && typeof p.lng === 'number' ? [{ lat: p.lat, lng: p.lng }] : []));
+  /** 후보를 견줄 때 지도에 찍는 내 위치(리모컨의 위치 추적을 켜지 않아도) */
+  const herePin = useMemo(() => (here ? { ...here, accuracy: 0 } : null), [here]);
+  /** 후보들의 자리. 내가 가까이 있으면 나도 함께 넣는다. 멀면 후보들이 한 점으로 뭉치므로 뺀다(거리는 후보 목록에 나온다) */
+  const candidatePoints = (e: PlanEntry): LatLng[] => {
+    const pts = [e, ...(e.alternatives ?? [])].flatMap((p) => (typeof p.lat === 'number' && typeof p.lng === 'number' ? [{ lat: p.lat, lng: p.lng }] : []));
+    if (!here || !pts.length) return pts;
+    const km = (a: LatLng, b: LatLng) => Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 111 * Math.cos((a.lat * Math.PI) / 180));
+    const spread = Math.max(...pts.flatMap((a) => pts.map((b) => km(a, b))));
+    return Math.min(...pts.map((p) => km(here, p))) <= Math.max(2, spread * 3) ? [...pts, { lat: here.lat, lng: here.lng }] : pts;
+  };
+  // 위치는 후보를 연 뒤에 들어온다. 처음 들어왔을 때 한 번만 나까지 보이게 다시 맞춘다
+  const hereFitted = useRef<string | null>(null);
+  useEffect(() => {
+    const id = scenarioPreview?.entryId ?? null;
+    if (!id) hereFitted.current = null;
+    if (!id || !here || hereFitted.current === id) return;
+    hereFitted.current = id;
+    const e = plan.entries.find((x) => x.id === id);
+    const pts = e ? candidatePoints(e) : [];
+    if (pts.some((p) => p.lat === here.lat && p.lng === here.lng)) setFocusBounds({ pts, seq: Date.now() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenarioPreview?.entryId, here]);
   const scrollToMap = () => window.setTimeout(() => mapSlotRef.current?.scrollIntoView({ behavior: 'smooth', block: isSplit ? 'nearest' : 'start' }), 60);
   const closeReview = () => {
     setScenarioPreview(null);
@@ -1587,6 +1593,11 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
                     {on && way && <span className={styles.scenarioFacts}>{way.long}</span>}
                   </span>
                 </button>
+                {i > 0 && !readOnly && (
+                  <button type="button" className={styles.scenarioSwap} data-no-hold title="Plan A와 교체" aria-label={`${p.name} Plan A와 교체`} onClick={() => void promoteAlternative(se.id, i - 1)}>
+                    A와 교체
+                  </button>
+                )}
                 {i > 0 && !readOnly && (
                   <button type="button" className="cg-icon-btn" title="다음 일정으로 넣기 (남은 후보도 그 일정으로 옮김)" aria-label={`${p.name} 다음 일정으로 넣기`} onClick={() => void followAlternative(se.id, i - 1)}>
                     <Icon name="plus" />
@@ -1736,6 +1747,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
               focusBounds={focusBounds}
               highlightPin={highlightPin}
               candidates={candidates}
+              here={candidates ? herePin : null}
               onCandidate={pickCandidate}
               review={review}
               focusedMove={activeFocusedMove}
@@ -1774,6 +1786,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
               focusBounds={focusBounds}
               highlightPin={highlightPin}
               candidates={candidates}
+              here={candidates ? herePin : null}
               onCandidate={pickCandidate}
               review={review}
               focusedMove={activeFocusedMove}
@@ -1859,10 +1872,12 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
   return (
     <div className={styles.plan}>
       {error && !formOpen && <p className={page.error}>{error}</p>}
+      <div className={styles.facts}>
       <PlanBasicsBar key={plan.id} text={plan.basics?.text} survey={plan.basics?.survey} onSave={readOnly ? undefined : (text) => setBasics(uid, plan.id, text)}
         onSaveSurvey={readOnly ? undefined : (s) => setSurvey(uid, plan.id, s)} openSurvey={openSurvey} onSurveyClosed={onSurveyClosed}
         companions={readOnly ? undefined : <CompanionBar uid={uid} planId={plan.id} companions={plan.basics?.companions} />} />
       <PlanCheckBar plan={plan} car={travelBy === 'car'} onOpen={(entryId) => setDetailTarget({ entryId })} />
+      </div>
       {/* 다른 곳에서 복사해 온 플랜: 출처 · 확인 · 고르기 · 기록. 열 때 저절로 한 번 확인한다 */}
       {plan.source && !readOnly && <SourceBar uid={uid} plan={plan} />}
       {/* BYOS 실시간 공유 링크에서 받아 연동된 플랜: 버전 비교 · 업데이트 반영 · 끊김 피드백 */}
@@ -1873,7 +1888,7 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
         className={
           isSplit
             ? styles.planGridSplit
-            : `${styles.planGrid} ${settings.mapVerticalOrder === 'map-first' ? styles.planGridMapFirst : ''}`
+            : `${styles.planGrid} ${settings.mapVerticalOrder === 'map-first' || (phone && phoneMap.pin) ? styles.planGridMapFirst : ''} ${phone && phoneMap.pin && !drawerOpen ? styles.planGridPin : ''}`
         }
         style={
           isSplit
@@ -2278,10 +2293,13 @@ function PlanEditor({ uid, plan, allPlans = [], manageOpen = false, onManageClos
               } as CSSProperties)
             : drawerOpen
               ? ({ '--drawer-h': `${drawerH}dvh` } as CSSProperties)
-              : undefined
+              : phone
+                ? ({ '--map-h': `${phoneMap.h}px` } as CSSProperties)
+                : undefined
         }
       >
         <MapFullscreenHost full={mapFull.full}>{mapCard(mapFull.full)}</MapFullscreenHost>
+        {phone && !drawerOpen && !mapFull.full && <PhoneMapBar slot={mapSlotRef} map={phoneMap} />}
         {drawerOpen && reviewParts && reviewEntry && (
           <ReviewDrawer
             label={reviewLabel}

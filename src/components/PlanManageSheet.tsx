@@ -10,18 +10,21 @@ import sheet from './StayView.module.css';
 import styles from './PlanManageSheet.module.css';
 
 /** 헤더 「…」의 「플랜 관리」: 제목 고치기 · 다른 곳 일정 가져오기 · 실제 동선 · 숨기기 · 삭제 */
-export function PlanManageSheet({ uid, plan, onActualFile, onDropActual, onGone, onClose }: {
+export function PlanManageSheet({ uid, plan, onActualFile, onDropActual, onGone, onClose, startDeleting = false }: {
   uid: string;
   plan: Plan;
-  onActualFile: (file: File | undefined) => void;
-  onDropActual: () => void;
+  /** 안 주면(목록에서 길게 눌러 열 때) 실제 동선 · 가져오기 줄을 뺀다 */
+  onActualFile?: (file: File | undefined) => void;
+  onDropActual?: () => void;
   /** 숨기거나 지운 뒤: 목록으로 */
   onGone: () => void;
   onClose: () => void;
+  /** 삭제 확인 칸을 펼친 채로 연다 */
+  startDeleting?: boolean;
 }) {
   const [title, setTitle] = useState(plan.title);
   const [importing, setImporting] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState(startDeleting);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +55,7 @@ export function PlanManageSheet({ uid, plan, onActualFile, onDropActual, onGone,
     run((why) => `숨기기 상태를 바꾸지 못했습니다: ${why}`, async () => {
       const hide = !plan.hidden;
       await setPlanHidden(uid, plan.id, hide);
-      showToast(hide ? '일정을 목록에서 숨겼습니다 (사이드바 「숨긴 일정」에서 복원 가능)' : '숨긴 일정을 다시 표시합니다');
+      showToast(hide ? '일정을 목록에서 숨겼습니다 (목록의 「숨긴 일정」에서 복원 가능)' : '숨긴 일정을 다시 표시합니다');
       if (hide) onGone();
     });
   const removePlan = () => {
@@ -87,7 +90,7 @@ export function PlanManageSheet({ uid, plan, onActualFile, onDropActual, onGone,
           <button className={page.btn} disabled={busy || !newTitle || newTitle === plan.title}>제목 저장</button>
         </form>
 
-        <div className={styles.row}>
+        {onActualFile && <div className={styles.row}>
           {/* 실제 동선: myLore 위치 기록으로 만든 파일(scripts/actual-from-mylore.mjs). 계획은 바꾸지 않는다 */}
           <label className={`${page.btn} ${styles.file}`}
             title={plan.actual ? `실제 동선 바꾸기(지금: ${plan.actual.from} ~ ${plan.actual.to})` : '실제 동선 넣기(위치 기록 파일)'}>
@@ -101,7 +104,7 @@ export function PlanManageSheet({ uid, plan, onActualFile, onDropActual, onGone,
           ) : (
             <button type="button" className={page.btn} onClick={() => setImporting((v) => !v)} aria-expanded={importing} title="다른 곳 일정 가져오기(읽기 주소)">+ 가져오기</button>
           )}
-        </div>
+        </div>}
         {importing && !plan.source && <FeedImport uid={uid} target={{ planId: plan.id }} onDone={onClose} onClose={() => setImporting(false)} />}
 
         <div className={`${styles.row} ${styles.danger}`}>

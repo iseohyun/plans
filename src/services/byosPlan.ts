@@ -18,6 +18,7 @@ import {
   parkingOf,
   type ActualTrack,
   type EntryDetails,
+  type EntryLink,
   type Plan,
   type PlanAlternative,
   type PlanEntry,
@@ -163,8 +164,10 @@ export function planToByos(
           regionCode: alt.regionCode,
           sigunguCode: alt.sigunguCode,
           country: alt.country,
+          area: alt.area,
           memo: alt.memo,
         })),
+        ...(alt.links?.length ? { links: alt.links.map((l) => ({ ...l })) } : {}),
         ...(alt.details && Object.keys(alt.details).length > 0 ? { details: { ...alt.details } } : {}),
       }));
     }
@@ -374,11 +377,18 @@ export function byosToPlan(doc: unknown, idFallback = 'byos'): Plan {
               regionCode: typeof a.regionCode === 'string' ? a.regionCode : undefined,
               sigunguCode: typeof a.sigunguCode === 'string' ? a.sigunguCode : undefined,
               country: typeof a.country === 'string' ? a.country : undefined,
+              area: typeof a.area === 'string' ? a.area : undefined,
               memo: typeof a.memo === 'string' ? a.memo : undefined,
             }) as Partial<PlanAlternative>),
           };
           if (a.details && typeof a.details === 'object' && !Array.isArray(a.details) && Object.keys(a.details as object).length > 0) {
             alt.details = { ...(a.details as EntryDetails) };
+          }
+          if (Array.isArray(a.links)) {
+            const links = (a.links as EntryLink[])
+              .filter((l) => l && typeof l.url === 'string' && l.url.trim())
+              .map((l) => ({ url: l.url.trim(), ...(typeof l.label === 'string' && l.label.trim() ? { label: l.label.trim() } : {}), ...(l.poster ? { poster: true } : {}) }));
+            if (links.length) alt.links = links;
           }
           alts.push(alt);
         });

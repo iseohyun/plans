@@ -1,0 +1,61 @@
+/* 따라 해 보기(시제품): 화면 전체를 덮는 연습 자리 */
+.tour {
+  position: fixed; inset: 0; z-index: calc(var(--z-drawer) + 2); display: flex; flex-direction: column; outline: 0;
+  padding: env(safe-area-inset-top, 0px) 20px env(safe-area-inset-bottom, 0px); background: var(--bg); color: var(--fg);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; animation: in 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes in { from { transform: translateY(24px); opacity: 0; } }
+.top { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+.top button { min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 17px; }
+.dots { display: flex; gap: 6px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); transition: background 0.3s; }
+.dots i[data-on] { background: var(--accent); }
+.ask { display: flex; align-items: center; gap: 8px; min-height: 80px; margin: 9vh 0 20px; font-size: 26px; font-weight: 700; line-height: 1.3; letter-spacing: -0.02em; word-break: keep-all; }
+.ask svg { flex: none; stroke-width: 2.6; }
+.ask[data-done] { color: var(--accent); font-size: 22px; }
+.stage { flex: 1; min-height: 0; animation: in 0.35s cubic-bezier(0.32, 0.72, 0, 1); }
+.card { overflow: hidden; border-radius: 14px; background: var(--surface); }
+.card[data-open] { overflow: visible; }
+.row {
+  position: relative; width: 100%; height: 54px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border: 0;
+  background: transparent; color: var(--fg); font: inherit; font-size: 17px; text-align: left; -webkit-tap-highlight-color: transparent;
+}
+button.row { touch-action: manipulation; }
+button.row:active { background: var(--active); border-radius: 14px; }
+.row > span:first-child { flex: 1; }
+.row small { font-size: 16px; color: var(--muted); }
+div.row + .row::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 0.5px; background: var(--line); }
+.result { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0 16px 16px; font-size: 16px; line-height: 1.5; color: var(--muted); animation: in 0.3s ease; }
+.field { flex: 1; padding: 8px 12px; border-radius: 10px; background: var(--sunken); color: var(--fg); }
+.menu { margin-top: 12px; display: grid; text-align: center; animation: in 0.3s ease; }
+.menu span { padding: 13px; font-size: 17px; color: var(--accent); }
+.menu span + span { border-top: 0.5px solid var(--line); }
+.menu [data-danger] { color: var(--danger, #c0392b); }
+.hint { margin: 14px 16px; font-size: 16px; color: var(--muted); }
+.pull { touch-action: none; cursor: grab; padding-bottom: 120px; }
+.gap { display: grid; place-items: center; overflow: hidden; color: var(--muted); }
+.gap:not([data-drag]) { transition: height 0.25s ease; }
+.gap span { display: inline-flex; }
+.gap [data-busy] { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(-360deg); } }
+.grab { z-index: 1; touch-action: none; border-radius: 14px; }
+.card[data-open] .row { transition: transform 0.25s ease; }
+.grab[data-held] { transition: none !important; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.22); }
+.nav { display: flex; padding: 14px 0; border-radius: 18px; background: var(--surface); }
+.nav button { position: relative; flex: 1; display: grid; justify-items: center; gap: 6px; padding: 8px 0; border: 0; background: transparent; color: var(--muted); -webkit-tap-highlight-color: transparent; }
+.nav button[data-hit] { color: var(--accent); }
+.nav b { height: 22px; font-size: 16px; font-weight: 600; }
+.finger {
+  position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px; border-radius: 50%; pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 32%, transparent); border: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+}
+.nav .finger { top: 22px; }
+.finger[data-move='tap'] { animation: tap 1.4s ease-in-out infinite; }
+.finger[data-move='hold'] { animation: hold 2.2s ease-in-out infinite; }
+.finger[data-move='pull'] { animation: pull 2s ease-in-out infinite; }
+.finger[data-move='drag'] { animation: drag 2.6s ease-in-out infinite; }
+@keyframes tap { 0%, 100% { transform: scale(1.3); opacity: 0; } 35%, 55% { transform: scale(0.85); opacity: 1; } }
+@keyframes hold { 0%, 100% { transform: scale(1.3); opacity: 0; } 20%, 75% { transform: scale(0.85); opacity: 1; } 50% { transform: scale(0.95); opacity: 1; } }
+@keyframes pull { 0% { transform: scale(1.2); opacity: 0; } 20% { transform: scale(0.9); opacity: 1; } 75% { transform: translateY(110px) scale(0.9); opacity: 1; } 100% { transform: translateY(110px) scale(1.2); opacity: 0; } }
+@keyframes drag { 0% { transform: scale(1.3); opacity: 0; } 15%, 45% { transform: scale(0.85); opacity: 1; } 80% { transform: translateY(54px) scale(0.85); opacity: 1; } 100% { transform: translateY(54px) scale(1.3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tour, .stage, .finger, .result, .menu { animation: none; } }

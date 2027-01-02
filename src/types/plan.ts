@@ -191,6 +191,9 @@ export interface PlanAlternative {
   regionCode?: string;
   sigunguCode?: string;
   country?: string;
+  /** Plan A였을 때 사람이 정한 지역 이름과 링크. 다시 Plan A가 되면 돌려준다 */
+  area?: string;
+  links?: EntryLink[];
   memo?: string;
   details?: EntryDetails;
 }

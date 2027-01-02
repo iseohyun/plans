@@ -77,3 +77,24 @@
   background: var(--fg); color: var(--bg); padding: 4px 10px; border-radius: var(--r-md);
   font-size: 12px; font-weight: 700; line-height: 1.5;
 }
+
+/* 모바일 시제품(아이폰 느낌): 칸의 첫 화면은 큰 제목, 딸린 화면은 「‹」와 가운데 제목, 새로 만들기는 검은 테두리 + */
+.big { font-size: 28px; letter-spacing: -0.02em; }
+.back { flex: none; width: 40px; height: 44px; margin-left: -12px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--accent); }
+.back:active { opacity: 0.4; }
+.center { position: absolute; left: 56px; right: 56px; text-align: center; font-size: 17px; font-weight: 600; pointer-events: none; }
+.add {
+  position: relative; flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center;
+  border: 1.5px solid var(--fg); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); -webkit-tap-highlight-color: transparent;
+}
+/* 누르는 자리는 44px */
+.add::after { content: ''; position: absolute; inset: -6px; }
+.add:active { background: var(--fg); color: var(--surface); }
+@media (max-width: 600px) {
+  .title:not(.big) { font-size: 17px; font-weight: 600; }
+  .moreMenu { min-width: 232px; gap: 0; padding: 0; overflow: hidden; border: 0; border-radius: 14px; box-shadow: 0 8px 32px rgb(0 0 0 / 0.24); }
+  .moreItem { flex-direction: row-reverse; justify-content: space-between; min-height: 48px; padding: 0 16px; border-radius: 0; font-size: 17px; }
+  .moreItem + .moreItem { border-top: 0.5px solid var(--line); }
+  .moreItem:active { background: var(--active); }
+  .moreItem[aria-pressed="true"] { background: transparent; color: var(--accent); font-weight: 600; }
+}

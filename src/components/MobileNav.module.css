@@ -1,0 +1,21 @@
+/* 하단 메뉴(시제품). 본문 위에 비쳐 떠 있고, 본문은 ios.css가 이 높이만큼 아래를 비운다 */
+.nav {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; box-sizing: content-box; height: 50px;
+  padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 0.5px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 78%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.8); backdrop-filter: blur(20px) saturate(1.8);
+}
+.slot {
+  flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted);
+  display: grid; place-items: center; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.slot svg { transition: transform 0.15s ease; }
+.slot:active svg { transform: scale(0.88); }
+.slot[aria-current] { color: var(--accent); }
+.slot[aria-current] .fill { fill: currentColor; }
+.slot[aria-current] svg { animation: pop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes pop { from { transform: scale(0.8); } }
+/* 글을 쓰는 동안(키보드가 올라온 동안)에는 감춘다 */
+:global(.cg-shell):has(:is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='button']), textarea):focus) .nav { display: none; }
+/* 화면 아래에 고정되는 다른 조각(검토 서랍 · 되돌리기 줄)이 하단 메뉴 위로 오게 */
+:global(:root):has(.nav) { --bottom-nav-h: calc(51px + env(safe-area-inset-bottom, 0px)); }
+@media (prefers-reduced-motion: reduce) { .slot svg { transition: none; animation: none !important; } }

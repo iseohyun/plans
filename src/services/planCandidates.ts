@@ -2,7 +2,7 @@ import { parkingOf, type PlanAlternative, type PlanEntry } from '../types/plan';
 import { sharesWho } from './party';
 
 /**
- * 일정의 후보(Plan B ~) 다루기: 순서 바꾸기 · 다음 일정으로 넣기 · 지도의 짧은 설명 · 주차 한 줄.
+ * 일정의 후보(Plan B ~) 다루기: 순서 바꾸기 · Plan A와 교체 · 다음 일정으로 넣기 · 지도의 짧은 설명 · 주차 한 줄.
  * 사용자 결정, 2026-12-31. 시험: scripts/candidate-test.mjs
  */
 
@@ -54,6 +54,36 @@ export function addFollowUp(entries: PlanEntry[], entryId: string, altId: string
   };
   const { alternatives: _moved, ...kept } = from;
   return [...entries.slice(0, i), kept, added, ...entries.slice(i + 1)];
+}
+
+/** 장소를 따라다니는 칸. 날짜 · 시각 · 분류 · 누구 · 이동은 일정에 남는다 */
+const PLACE_KEYS = ['name', 'place', 'address', 'lat', 'lng', 'scope', 'regionCode', 'sigunguCode', 'country', 'area', 'memo', 'details', 'links'] as const;
+
+const placeOf = (p: PlanEntry | PlanAlternative) =>
+  Object.fromEntries(PLACE_KEYS.flatMap((k) => (p[k] === undefined ? [] : [[k, p[k]]]))) as Pick<PlanEntry, (typeof PLACE_KEYS)[number]>;
+
+/** 후보와 Plan A의 장소를 맞바꾼다. Plan A였던 곳은 그 후보의 자리로 가므로, 같은 자리를 다시 바꾸면 처음으로 돌아온다 */
+export function swapWithMain(entries: PlanEntry[], entryId: string, altId: string, demotedId: string): PlanEntry[] {
+  const from = entries.find((e) => e.id === entryId);
+  const alt = from?.alternatives?.find((a) => a.id === altId);
+  if (!from || !alt) throw new Error('바꿀 후보를 찾지 못했습니다. 다른 곳에서 바꿨을 수 있습니다.');
+  const kept = { ...from } as Partial<PlanEntry>;
+  for (const k of PLACE_KEYS) delete kept[k];
+  const next = {
+    ...kept,
+    ...placeOf(alt),
+    alternatives: from.alternatives!.map((a) => (a === alt ? { id: demotedId, ...placeOf(from) } : a)),
+  } as PlanEntry;
+  return entries.map((e) => (e === from ? next : e));
+}
+
+/** 이 일정에 닿거나 여기서 떠나는 이동을 적어 두었는지(장소를 바꾸면 다시 봐야 한다) */
+export function hasMovesAround(entries: PlanEntry[], entryId: string): boolean {
+  const i = entries.findIndex((e) => e.id === entryId);
+  const e = entries[i];
+  if (!e) return false;
+  const next = entries.slice(i + 1).find((x) => !x.cancelled && sharesWho(e, x));
+  return !!(e.move || e.moveAfter || e.partyMoves?.length || (next?.date === e.date && (next.move || next.partyMoves?.length)));
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');

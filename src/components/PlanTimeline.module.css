@@ -240,3 +240,19 @@ button.actualBtn:hover { color: var(--fg); }
 /* 일행이 갈라진 일정의 사람 · 합류/분리 */
 .whoTag, .turnTag { flex: none; margin-left: 6px; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--r-pill); font-size: 0.75rem; line-height: 1.4; color: var(--muted); }
 .turnTag { border-color: transparent; background: var(--active); color: var(--fg); font-weight: 700; }
+
+/* 폰 시제품(아이폰 느낌): 흰 묶음 안의 큰 글씨 줄. 날짜는 색 띠 대신 굵은 글씨와 가는 선 */
+@media (max-width: 600px) {
+  .row { -webkit-tap-highlight-color: transparent; }
+  .title { font-size: 17px; }
+  .title.transport { font-size: 16px; font-weight: 600; }
+  .time { font-size: 15px; }
+  .line, .moveLine { border-top-color: transparent; flex-basis: 10px; margin-right: 4px; }
+  .memoLine, .trVehicle, .count, .noPoint { font-size: 14px; }
+  .moveRow .moveBy, .moveRow .time, .moveFare { font-size: calc(14px * var(--memo-scale, 1)); }
+  .dateBtn { font-size: 17px; }
+  .row.dateRow, .row.dateRow.rowOn { left: 0; right: 0; background: none; }
+  .row.dateRow::before { content: ''; position: absolute; top: 0; left: 8px; right: -8px; height: 0.5px; background: var(--line); }
+  .row.dateRow.rowOn .dateBtn { color: var(--accent); }
+  .rowSel { box-shadow: none; }
+}

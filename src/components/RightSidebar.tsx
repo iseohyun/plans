@@ -12,7 +12,7 @@ import { checkUpdate, type UpdateResult } from '../services/update';
 import { showToast } from '../services/toast';
 import { PANEL_W_MAX, PANEL_W_MIN, type PlanView, type RailSide } from '../services/settings';
 
-export type SidePage = 'login' | 'about' | 'opensource' | 'help' | 'qna' | 'guides' | 'settings';
+export type SidePage = 'login' | 'about' | 'opensource' | 'help' | 'qna' | 'guides' | 'taste' | 'settings';
 export type PanelTab = 'list' | 'login' | 'info';
 
 interface Props {
@@ -499,6 +499,9 @@ export function RightSidebar(p: Props) {
                 )}
                 {/* 로그인 플랫폼 아래 구분선(<hr>) 뒤에 추가 서비스 배치 (Common GUI rail-bottom) */}
                 <hr className={styles.panelHr} />
+                <button type="button" className={styles.loginBtn} aria-current={p.page === 'taste' ? 'page' : undefined} onClick={() => p.onPage('taste')}>
+                  내 성향
+                </button>
                 <button type="button" className={styles.loginBtn} aria-current={p.page === 'guides' ? 'page' : undefined} onClick={() => p.onPage('guides')}>
                   AI 입력 가이드
                 </button>

@@ -1,3 +1,4 @@
+import { BP } from '../constants/breakpoints';
 import { callNative, isNative } from './native';
 import { createContext, useContext } from 'react';
 import { CUSTOM_VARS, HEX_RE, SKY, deriveTheme, fitSea, type CustomTheme, type SeaContext } from './themeColors';
@@ -376,7 +377,7 @@ function applyCustomTheme(c: CustomTheme | null) {
  * iOS 홈 화면 앱: 위 막대는 투명(black-translucent)이라 헤더가 그 밑까지 깔리고, 여백은 CSS의 safe-area가 맡는다.
  */
 export function syncSystemBars() {
-  const color = getComputedStyle(document.documentElement).getPropertyValue('--sunken').trim();
+  const color = getComputedStyle(document.documentElement).getPropertyValue(window.matchMedia(`(max-width: ${BP.phone}px)`).matches ? '--bg' : '--sunken').trim();
   if (!color) return;
   if (isNative && /^#[0-9a-f]{6}$/i.test(color)) void callNative('bars', { color }).catch(() => {});
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
@@ -432,7 +433,9 @@ export function applyLook(
   else st.removeProperty('--accent');
   st.setProperty('--lane', s.laneColor === 'muted' ? 'var(--muted)' : `var(--${s.laneColor})`);
   st.setProperty('--lane-opacity', s.laneColor === 'muted' ? '0.35' : '0.7');
-  st.setProperty('--font-body', FONTS.find((f) => f.id === s.font)?.stack ?? FONTS[0].stack);
+  // 모바일 시제품: 글꼴을 따로 고르지 않았으면 폰의 기본 글꼴(ios.css)
+  if (s.font === DEFAULTS.font && window.matchMedia(`(max-width: ${BP.phone}px)`).matches) st.removeProperty('--font-body');
+  else st.setProperty('--font-body', FONTS.find((f) => f.id === s.font)?.stack ?? FONTS[0].stack);
   st.setProperty('--text-scale', String(s.textScale));
   st.setProperty('--memo-opacity', String(s.memoOpacity));
   st.setProperty('--memo-scale', String(s.memoScale));

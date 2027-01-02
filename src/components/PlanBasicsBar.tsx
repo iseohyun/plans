@@ -2,7 +2,9 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { BASICS_MAX, travelOf } from '../services/planBasics';
 import { describeError, refreshPlansFromDrive } from '../services/planStore';
 import { SURVEY_PARTS, waitText, type PlanSurvey } from '../services/planSurvey';
+import { loadTaste } from '../services/taste';
 import { useByosSyncState } from '../services/hooks';
+import { useAxis } from '../services/axis';
 import { Icon } from './Icon';
 import { SurveySheet } from './SurveySheet';
 import page from './Page.module.css';
@@ -29,6 +31,9 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey, openSur
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sync = useByosSyncState();
+  /** 폰에서는 접어 두고 한 줄 요약만 보인다 */
+  const phone = useAxis() === 'mobile';
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     if (openSurvey) setAsking(true);
   }, [openSurvey]);
@@ -65,10 +70,35 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey, openSur
     }
   };
 
+  /** 성향을 적기 전에 만든 플랜: 빈 문진표를 한 번에 채운다 */
+  const taste = onSaveSurvey && !survey ? loadTaste() : undefined;
+  const fill = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onSaveSurvey!(taste);
+    } catch (err) {
+      setError(`문진표를 저장하지 못했습니다: ${describeError(err)}`);
+    }
+    setBusy(false);
+  };
+
+  const folded = phone && !open;
+  const gist = text.split('\n')[0] || picked.map((p) => survey![p.id]!.join(', ')).join(', ') || '비어 있음';
   return (
     <section className={styles.bar} aria-label="플랜 기본정보">
-      <div className={styles.top}>
-        <h3 className={styles.title}>기본정보</h3>
+      {phone && (
+        <button type="button" className={styles.foldRow} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <b>기본정보</b>
+          <span className={styles.gist} translate="no">{folded ? gist : ''}</span>
+          {unsent && <span className={styles.alert} role="img" aria-label="올리지 못한 내용 있음">!</span>}
+          <Icon name="chevr" />
+        </button>
+      )}
+      {asking && onSaveSurvey && <SurveySheet survey={survey} onSave={onSaveSurvey} onClose={() => { setAsking(false); onSurveyClosed?.(); }} />}
+      {!folded && <div className={styles.inner}>
+      <div className={styles.top} hidden={phone && (editing || !onSave)}>
+        {!phone && <h3 className={styles.title}>기본정보</h3>}
         {onSave && !editing && (
           <button type="button" className="cg-icon-btn" title="기본정보 고치기" aria-label="기본정보 고치기" onClick={() => setDraft(text)}><Icon name="edit" /></button>
         )}
@@ -95,10 +125,10 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey, openSur
           {wait && <div><dt>대기</dt><dd>{waitText(wait)}</dd></div>}
         </dl>
       )}
+      {taste && <button type="button" className={`${page.btn} ${styles.ask}`} disabled={busy} onClick={() => void fill()}>내 성향 넣기</button>}
       {onSaveSurvey && (
         <button type="button" className={`${page.btn} ${styles.ask}`} onClick={() => setAsking(true)}>{picked.length || wait ? '문진표 고치기' : '문진표로 고르기'}</button>
       )}
-      {asking && onSaveSurvey && <SurveySheet survey={survey} onSave={onSaveSurvey} onClose={() => { setAsking(false); onSurveyClosed?.(); }} />}
       {companions}
       {onSave && unsent && (
         <p className={styles.unsent} role="status">
@@ -107,6 +137,7 @@ export function PlanBasicsBar({ text = '', survey, onSave, onSaveSurvey, openSur
         </p>
       )}
       {error && <p className={page.error} role="alert">{error}</p>}
+      </div>}
     </section>
   );
 }

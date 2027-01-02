@@ -1,0 +1,25 @@
+/* 더보기(시제품): 아이폰 설정처럼 회색 바탕 위의 흰 묶음 */
+.more { display: grid; gap: 22px; padding: 0 8px 16px; }
+.account, .row {
+  width: 100%; display: flex; align-items: center; gap: 14px; border: 0; background: transparent;
+  color: var(--fg); font: inherit; font-size: 17px; text-align: left; cursor: pointer; transition: background 0.3s ease; -webkit-tap-highlight-color: transparent;
+}
+.account { padding: 12px 12px 12px 16px; border-radius: 12px; background: var(--surface); }
+.row { min-height: 50px; padding: 0 12px 0 16px; }
+.row > svg { flex: none; color: var(--accent); }
+.account:active, .row:active { background: var(--active); transition: none; }
+.avatar {
+  flex: none; width: 56px; height: 56px; border-radius: var(--r-pill); object-fit: cover;
+  display: grid; place-items: center; background: var(--sunken); color: var(--muted);
+}
+.who { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.who b { font-size: 19px; font-weight: 600; }
+.who b, .who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who small, .end small { font-size: 14px; color: var(--muted); }
+.text { flex: 1; min-width: 0; }
+.end { flex: none; display: inline-flex; color: var(--muted); }
+.end svg { width: 17px; height: 17px; opacity: 0.6; }
+.group { list-style: none; margin: 0; padding: 0; overflow: hidden; border-radius: 12px; background: var(--surface); }
+.group > li + li { position: relative; }
+.group > li + li::before { content: ''; position: absolute; top: 0; left: 50px; right: 0; height: 0.5px; background: var(--line); }
+.head { margin: 0 16px -15px; font-size: 14px; font-weight: 400; color: var(--muted); }

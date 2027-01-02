@@ -1,5 +1,5 @@
 .drawer {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: calc(var(--z-backdrop) - 10); box-sizing: border-box;
+  position: fixed; left: 0; right: 0; bottom: var(--bottom-nav-h, 0px); z-index: calc(var(--z-backdrop) - 10); box-sizing: border-box;
   display: flex; flex-direction: column; margin: 0 auto; width: min(100%, 640px);
   background: var(--sunken); color: var(--fg); border-top: 1px solid var(--line);
   border-top-left-radius: var(--r-lg); border-top-right-radius: var(--r-lg); box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.18);

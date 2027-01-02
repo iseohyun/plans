@@ -7,6 +7,7 @@ import './styles/shell.css';
 import './styles/theme-icon.css';
 import './styles/map.css';
 import './styles/app-tokens.css';
+import './styles/ios.css';
 import './styles/base.css';
 import App from './App';
 import { AppLoginPage } from './components/AppLoginPage';

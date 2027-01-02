@@ -50,7 +50,7 @@
 .cardInfo { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .cardTitleRow { display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; }
 /* 이름 뒤의 평점 막대: 자리가 모자라면 다음 줄로 */
-.cardTitleRow > :last-child { flex: 1 0 170px; max-width: 240px; font-weight: 400; }
+.cardTitleRow > :last-child { flex: 1 1 170px; min-width: 0; max-width: 240px; font-weight: 400; }
 .recChip {
   padding: 0 6px; border-radius: var(--r-pill); font-size: 0.7rem; font-weight: 700;
   background: color-mix(in srgb, var(--alert) 15%, transparent); color: var(--alert);
@@ -61,7 +61,7 @@
 }
 .dist { font-size: 0.74rem; color: var(--accent); font-variant-numeric: tabular-nums; }
 .travelRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.875rem; color: var(--muted); }
-/* 「…」 말풍선: 확정 · 편집 · 삭제. 단추 왼쪽에 뜬다 */
+/* 「…」 말풍선: 편집 · 삭제. 단추 왼쪽에 뜬다 */
 .moreWrap { position: relative; }
 .moreBubble {
   position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); z-index: 2; display: flex; gap: 4px; padding: 4px;

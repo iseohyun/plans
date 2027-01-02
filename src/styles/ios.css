@@ -1,0 +1,26 @@
+/* 모바일(600px 이하) 시제품의 아이폰 느낌. 표준이 정해지면 Common GUI로 옮긴다.
+   회색 바탕 위의 흰 묶음, 머리카락 선, 큰 제목, 비치는 하단 메뉴. 색은 중립 테마(시스템 · 밝게 · 어둡게)에서만 바꾸고 다른 테마는 그대로 둔다 */
+@media (max-width: 600px) {
+  :root {
+    --font-body: -apple-system, 'Apple SD Gothic Neo', Pretendard, system-ui, 'Noto Sans KR', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+    --header-h: 52px; --r-md: 10px; --r-lg: 14px;
+  }
+  :root:not([data-skin]):not([data-theme="dark"]), :root[data-skin="light"] {
+    --bg: #f2f2f7; --surface: #ffffff; --sunken: #e9e9ee; --line: #d8d8dd; --fg: #000000; --muted: #6a6a70; --active: #e3e3e8;
+  }
+  :root[data-theme="dark"]:not([data-skin]), :root[data-skin="dark"] {
+    --bg: #000000; --surface: #1c1c1e; --sunken: #2a2a2d; --line: #38383a; --fg: #ffffff; --muted: #98989f; --active: #3a3a3c;
+  }
+  .cg-header { background: var(--bg); border-bottom-color: transparent; padding-inline: 12px; }
+  .cg-icon-btn { width: 36px; height: 36px; border-radius: var(--r-pill); }
+  .cg-icon-btn svg { width: 22px; height: 22px; }
+  .cg-icon-btn:active { opacity: 0.4; }
+  /* 하단 메뉴가 본문 위에 비쳐 떠 있으므로 그 높이만큼만 비운다 */
+  .cg-main { padding-bottom: var(--bottom-nav-h, env(safe-area-inset-bottom, 0px)); scroll-padding-bottom: var(--bottom-nav-h, 0px); scrollbar-width: none; }
+  .cg-main::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 600px) and (prefers-color-scheme: dark) {
+  :root:not([data-skin]):not([data-theme="light"]) {
+    --bg: #000000; --surface: #1c1c1e; --sunken: #2a2a2d; --line: #38383a; --fg: #ffffff; --muted: #98989f; --active: #3a3a3c;
+  }
+}

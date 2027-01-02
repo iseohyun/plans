@@ -94,6 +94,8 @@ function shareEntry(e: PlanEntry, scope: ShareScope): PlanEntry {
   return {
     ...pick(e, ENTRY_BASE),
     ...(scope.memo ? pick(e, ENTRY_MEMO) : {}),
+    // 후보의 메모도 같은 범위를 따른다(Plan A와 바꾸면 일정 메모가 후보로 간다)
+    ...(!scope.memo && e.alternatives ? { alternatives: e.alternatives.map(({ memo: _memo, ...a }) => a) } : {}),
     ...(e.transport ? { transport: shareTransport(e.transport, scope) } : {}),
     id: e.id,
     name: e.name,

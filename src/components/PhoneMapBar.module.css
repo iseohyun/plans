@@ -1,0 +1,9 @@
+/* 지도 아래 손잡이(폰, 시제품) */
+.bar { position: relative; height: 28px; }
+.grip { height: 100%; margin-right: 44px; padding-left: 44px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; outline: 0; -webkit-tap-highlight-color: transparent; }
+.grip i { width: 40px; height: 5px; border-radius: 3px; background: var(--muted); opacity: 0.45; transition: opacity 0.15s, width 0.15s; }
+.grip:active i, .grip:focus-visible i { width: 56px; opacity: 1; }
+.pin { position: absolute; top: -4px; right: 0; width: 44px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); -webkit-tap-highlight-color: transparent; }
+.pin svg { width: 19px; height: 19px; }
+.pin[aria-pressed='true'] { color: var(--accent); }
+.pin[aria-pressed='true'] svg { fill: currentColor; }

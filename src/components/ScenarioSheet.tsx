@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icon';
 import { creditOf, searchPlace, type GeoResult } from '../services/geocode';
@@ -318,10 +318,11 @@ export function ScenarioSheet({
   const ratingLists = [entry, ...alts].map(ratingsOf);
   const shownSite = siteIn(ratingSite, ratingLists);
   /** 카드 아래 줄: 주차와 지도 앱 아이콘 */
-  const renderFoot = (p: PlanEntry | PlanAlternative, i: number, label: string) => (
+  const renderFoot = (p: PlanEntry | PlanAlternative, i: number, label: string, act?: ReactNode) => (
     <div className={s.cardFoot}>
       <ParkingNote place={p} overseas={isOverseasTarget(mapTargetOf(p))} />
       <MapAppButton target={mapTargetOf(p)} label={label} onOpen={() => onOpenApp(i - 1)} />
+      {act}
     </div>
   );
 
@@ -560,19 +561,6 @@ export function ScenarioSheet({
                             <button
                               type="button"
                               className="cg-icon-btn"
-                              title="이 후보로 확정 (Plan A와 교체)"
-                              aria-label={`${label} 확정`}
-                              disabled={busy}
-                              onClick={() => {
-                                setMoreId(null);
-                                void onPromoteAlt(idx);
-                              }}
-                            >
-                              <Icon name="check" />
-                            </button>
-                            <button
-                              type="button"
-                              className="cg-icon-btn"
                               title="편집"
                               aria-label={`${label} 편집`}
                               onClick={() => {
@@ -599,7 +587,11 @@ export function ScenarioSheet({
                       </div>
                     )}
                   </div>
-                  {renderFoot(alt, idx + 1, label)}
+                  {renderFoot(alt, idx + 1, label, !readOnly && (
+                    <button type="button" className={s.addBtn} data-no-hold title="Plan A와 교체" aria-label={`${label} Plan A와 교체`} disabled={busy} onClick={() => void run(() => onPromoteAlt(idx))}>
+                      A와 교체
+                    </button>
+                  ))}
                 </li>
               );
             })}

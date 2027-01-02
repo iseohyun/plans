@@ -206,3 +206,6 @@
   display: block; width: 100%; max-width: 360px; height: auto;
   border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden;
 }
+
+/* 모바일에는 레일이 없다(하단 메뉴 시제품) */
+@media (max-width: 600px) { .railItem { display: none; } }

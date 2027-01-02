@@ -1,6 +1,8 @@
 /* 플랜 맨 위의 기본정보 */
-.bar { display: grid; gap: 6px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
-.top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bar { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.inner { display: grid; gap: 6px; }
+.top[hidden] { display: none; }
+.top:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .title { margin: 0; font-size: 0.95rem; }
 .text { margin: 0; font-size: 0.95rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .note { margin: 0; font-size: 0.875rem; color: var(--muted); }
@@ -24,3 +26,17 @@
 .ask { justify-self: start; font-size: 0.9rem; }
 .unsent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 0.875rem; color: var(--danger); }
 .unsent span { flex: 1 1 14em; word-break: keep-all; }
+
+/* 폰: 접은 한 줄 */
+.foldRow { width: 100%; min-height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px; text-align: left; -webkit-tap-highlight-color: transparent; }
+.foldRow:active { background: var(--active); }
+.foldRow b { flex: none; font-weight: 400; }
+.foldRow > svg { flex: none; width: 17px; height: 17px; color: var(--muted); opacity: 0.6; transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
+.foldRow[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.gist { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 16px; color: var(--muted); }
+.alert { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--danger); color: var(--on-danger); font-size: 15px; font-weight: 800; line-height: 1; }
+@media (max-width: 600px) {
+  .bar { padding: 0; border-bottom: 0; }
+  .inner { gap: 10px; padding: 2px 16px 16px; }
+  .top:not([hidden]) { justify-content: flex-end; margin-top: -8px; }
+}

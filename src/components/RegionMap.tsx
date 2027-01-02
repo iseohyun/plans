@@ -7,7 +7,7 @@ import { dayFramePoints } from './playFrame';
 import { asksToMove, useMapLock, type LockedGesture } from './mapLock';
 import { LockToast, refocusRemote } from './MapLockParts';
 import { MapRemote, type MapReview } from './MapRemote';
-import { useMyLocation } from './useMyLocation';
+import { useMyLocation, type MyLocation } from './useMyLocation';
 import { RideTrackButton, RideTrackNote, useRideTrack } from './RideTrackParts';
 import {
   buildFocusedStepParts,
@@ -221,6 +221,8 @@ interface Props {
   highlightPin?: { lat: number; lng: number; seq: number } | null;
   /** 검토 중인 일정의 모든 후보: 기호(A · B …)와 이름표 */
   candidates?: CandidatePin[];
+  /** 후보를 견주는 동안 찍어 둘 내 위치 */
+  here?: MyLocation | null;
   /** 지도에서 후보를 눌렀을 때 */
   onCandidate?: (altIndex: number) => void;
   /** 후보를 견주는 동안 리모컨에 더하는 단추 */
@@ -428,6 +430,7 @@ export function RegionMap({
   focusBounds,
   highlightPin,
   candidates,
+  here = null,
   onCandidate,
   review,
   focusedMove,
@@ -1650,7 +1653,7 @@ export function RegionMap({
   const focusTaken: Box[] = [];
   const linePx = LINE_PX * mapFontScale;
   shapesRef.current = shapes;
-  const myAt = ride.fix ?? myLoc.loc;
+  const myAt = ride.fix ?? myLoc.loc ?? here;
   const myLocPt = myAt ? shapes.pt([myAt.lng, myAt.lat]) : null;
 
   return wrap(

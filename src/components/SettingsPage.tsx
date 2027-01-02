@@ -195,7 +195,7 @@ export function SettingsPage({
               <Seg label="글꼴" value={settings.font} onChange={(font) => onChange({ font })} options={FONTS} />
             </div>
           </div>
-          <div className={styles.item}>
+          <div className={`${styles.item} ${styles.railItem}`}>
             <span className={styles.itemLabel}>레일 위치</span>
             <div className={styles.itemControls}>
               <Seg label="레일 위치" value={settings.railSide} onChange={(railSide) => onChange({ railSide })} options={RAIL_SIDES} />

@@ -1,3 +1,4 @@
+import { BP } from '../constants/breakpoints';
 import { TitleText } from './TitleText';
 import { todayStr } from '../types/plan';
 import { useSettings } from '../services/settings';
@@ -29,17 +30,19 @@ import styles from './PlanTimeline.module.css';
 
 /** 줄 높이와 갈래 간격(px). 글자 줄과 왼쪽 그래프가 같은 값을 써서 점이 줄 가운데에 온다. */
 const HEAD_H = 6;
-const DATE_H = 34;
-const ENTRY_H = 40;
+/** 폰(시제품)은 손가락으로 누르기 쉽게 줄을 높인다 */
+const PHONE = typeof window !== 'undefined' && window.matchMedia(`(max-width: ${BP.phone}px)`).matches;
+const DATE_H = PHONE ? 44 : 34;
+const ENTRY_H = PHONE ? 48 : 40;
 /** 일정의 후보(Plan B ~) 한 줄 */
 const ALT_H = 28;
 /** 평점이나 주차를 적어 둔 후보는 둘째 줄이 있다 */
 const ALT_H2 = 48;
 const altHeight = (a: PlanAlternative) => (ratingsOf(a).length || parkingLine(a) ? ALT_H2 : ALT_H);
 /** 일정 사이 이동 요약 줄(「21분 3호선」) */
-const MOVE_H = 22;
+const MOVE_H = PHONE ? 30 : 22;
 /** 정거장 · 비용을 아는 이동은 이름 아래 둘째 줄에 적는다(폰에서 이름이 잘리지 않게) */
-const moveHeight = (m: Move) => (rideFacts(m) ? 40 : MOVE_H);
+const moveHeight = (m: Move) => (rideFacts(m) ? (PHONE ? 44 : 40) : MOVE_H);
 /** 계획에 없던 실제 머문 곳 한 줄 */
 const ACT_H = 24;
 /** 머문 곳 이름을 적는 줄 */

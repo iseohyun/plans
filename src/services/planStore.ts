@@ -3,7 +3,7 @@ import { withAnswer, type Companion } from './companions';
 import type { PlanSurvey } from './planSurvey';
 import { changePartyMove, peopleOf, withoutPerson } from './party';
 import type { Feed } from './feed';
-import { addFollowUp } from './planCandidates';
+import { addFollowUp, swapWithMain } from './planCandidates';
 import { cancelEntry, restoreEntry } from './entryCancel';
 import { dragRow, moveVisits, type DropSlot } from './entryDrag';
 import { addVisit, entryToStay } from './entryToStay';
@@ -68,6 +68,7 @@ import { auth, connectGoogleDrive, getDriveAccessToken } from './firebase';
 import { onByosSettingsDirty } from './byosSettings';
 import { refreshPendingCount } from './byosStorage';
 import { showToast } from './toast';
+import { loadTaste } from './taste';
 import type { ByosEnvelope, ByosPlanData, ByosShareScope } from './byos';
 
 /**
@@ -321,7 +322,9 @@ export function subscribePlans(_uid: string | null, onData: (plans: Plan[]) => v
 
 export async function createPlan(_uid: string, title: string): Promise<string> {
   const id = sanitizeByosId(`plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
-  await writePlanRow({ id, title: title.trim() || '(제목 없음)', entries: [], stays: [], rev: 1 }, null, { bumpRev: false });
+  // 내 성향을 문진표로 물려받는다
+  const basics = basicsOf('', loadTaste());
+  await writePlanRow({ id, title: title.trim() || '(제목 없음)', entries: [], stays: [], rev: 1, ...(basics ? { basics } : {}) }, null, { bumpRev: false });
   return id;
 }
 
@@ -474,6 +477,12 @@ export async function insertFollowUp(uid: string, planId: string, entryId: strin
     return next;
   });
   return added!;
+}
+
+/** 후보 하나를 Plan A와 맞바꾼다. 저장된 최신 값에서 바꾼다 */
+export function swapAlternative(uid: string, planId: string, entryId: string, altId: string) {
+  const id = newId();
+  return mutateEntries(uid, planId, (entries) => swapWithMain(entries, entryId, altId, id));
 }
 
 /** 참여 취소(on) · 다시 참여. 맞닿은 이동도 함께 고친다 */
@@ -746,7 +755,7 @@ export async function createPlanFromFeed(_uid: string, title: string, url: strin
   const entries = merged.entries.slice().sort(compareEntries);
   const stays = merged.stays.slice().sort(compareStays);
   checkLimits(entries, stays);
-  const id = await createPlanFromData(_uid, { title, entries, stays, source: merged.source });
+  const id = await createPlanFromData(_uid, { title, entries, stays, basics: basicsOf('', loadTaste()), source: merged.source });
   const at = merged.source.importedAt;
   const sdoc: SourceDoc = { url, checkedAt: at, reach: 'ok', log: withLog([], at, merged.source.version, merged.lines) };
   await localPutKv(sourceKey(id), sdoc);

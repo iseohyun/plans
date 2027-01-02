@@ -22,6 +22,12 @@ interface Props {
   titleMeta?: string;
   /** 모바일(600px 이하)에서 서랍을 여는 메뉴 아이콘(.cg-menu-btn). shell.css가 601px 이상에서 숨기고 data-side="right"일 때 오른쪽 끝으로 옮긴다 */
   onMenu?: () => void;
+  /** 주면(모바일 「더보기」에 딸린 화면) 제목 왼쪽에 뒤로 가기 */
+  onBack?: () => void;
+  /** 주면(모바일 목록) 오른쪽 끝에 새로 만들기 + */
+  onNew?: () => void;
+  /** 하단 메뉴 칸의 첫 화면(목록 · 더보기): 제목을 크게 쓴다 */
+  bigTitle?: boolean;
   theme: Theme;
   onTheme: (t: Theme) => void;
   /** 현재 화면 설정 맨 아래 「설정 페이지로 →」 */
@@ -107,13 +113,15 @@ const HANDOFF_DONE: Record<Handoff['file'], string> = {
  * 헤더의 「…」. 모바일에서는 초기화와 켜고 끄는 단추도 여기에 모은다. 켜진 것은 채운 모양이고, 눌러도 열어 두어 바뀐 상태가 바로 보인다.
  * 「AI에게 건네기」는 복사하고 닫는다
  */
-function MoreMenu({ toggles, travel, plan, onReset, onEditTip, onManage }: {
+function MoreMenu({ toggles, travel, plan, onReset, onEditTip, onManage, onScreen }: {
   toggles: HeaderToggle[];
   travel: Props['travelToggle'];
   plan?: Plan;
   onReset?: () => void;
   onEditTip?: () => void;
   onManage?: () => void;
+  /** 모바일: 헤더에서 뺀 톱니(현재 화면 설정) */
+  onScreen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -194,6 +202,12 @@ function MoreMenu({ toggles, travel, plan, onReset, onEditTip, onManage }: {
               AI에게 건네기
             </button>
           )}
+          {onScreen && (
+            <button type="button" className={styles.moreItem} onClick={() => { setOpen(false); onScreen(); }}>
+              <Icon name="gear" />
+              이 화면 설정
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -229,6 +243,9 @@ export function HeaderBar({
   title,
   titleMeta,
   onMenu,
+  onBack,
+  onNew,
+  bigTitle = false,
   theme,
   onTheme,
   onSettingsPage,
@@ -296,12 +313,17 @@ export function HeaderBar({
         </button>
       )}
       <div className={styles.left}>
+        {onBack && (
+          <button className={styles.back} title="더보기로" aria-label="더보기로" onClick={onBack}>
+            <Icon name="chevl" size={24} />
+          </button>
+        )}
         {onHome && (
           <button className={styles.homeBtn} title="전체 일정 보기" aria-label="전체 일정 보기" onClick={onHome}>
             <img src="/favicon.svg" alt="" width={26} height={26} />
           </button>
         )}
-        <span className={styles.title} title={titleMeta ? `${title} (${titleMeta})` : title}>{title}</span>
+        <span className={`${styles.title} ${bigTitle ? styles.big : ''} ${onBack ? styles.center : ''}`} title={titleMeta ? `${title} (${titleMeta})` : title}>{title}</span>
         {titleMeta && (
           <span className={styles.titleMeta} title={`(${titleMeta})`}>({titleMeta})</span>
         )}
@@ -325,8 +347,7 @@ export function HeaderBar({
         )}
         {mobile && (onResetView || edit || handoffPlan || toggles.length > 1) ? (
           <span className={styles.moreWrap}>
-            <MoreMenu toggles={toggles} travel={travelToggle} plan={handoffPlan} onReset={onResetView} onManage={edit?.onManage} onEditTip={edit?.hidden ? () => setTipOpen(true) : undefined} />
-            {edit?.hidden && tipOpen && <EditTip hidden onHidden={edit.onHidden} onClose={closeTip} />}
+            <MoreMenu toggles={toggles} travel={travelToggle} plan={handoffPlan} onReset={onResetView} onManage={edit?.onManage} onScreen={() => setSettingsOpen(true)} />
           </span>
         ) : (
           <>
@@ -339,12 +360,12 @@ export function HeaderBar({
           {(handoffPlan || edit) && <MoreMenu toggles={[]} travel={undefined} plan={handoffPlan} onManage={edit?.onManage} />}
           </>
         )}
-        {edit && !(mobile && edit.hidden) && (
+        {edit && !mobile && (
           <span className={styles.moreWrap}>
             <button className={`cg-icon-btn ${tipOpen ? styles.iconOn : ''}`} title="편집" aria-label="편집" aria-expanded={tipOpen} onClick={() => setTipOpen((v) => !v)}>
               <Icon name="edit" />
             </button>
-            {tipOpen && <EditTip hidden={edit.hidden} onHidden={mobile ? edit.onHidden : undefined} onClose={closeTip} />}
+            {tipOpen && <EditTip hidden={edit.hidden} onClose={closeTip} />}
           </span>
         )}
         {showShare && (
@@ -358,7 +379,7 @@ export function HeaderBar({
             <Icon name="share" />
           </button>
         )}
-        {hideSettingsIcon ? (
+        {hideSettingsIcon || (mobile && !!edit) ? (
           onSettingsBack && (
             <button
               className={`cg-icon-btn ${styles.backUndoBtn}`}
@@ -378,6 +399,11 @@ export function HeaderBar({
             onClick={() => setSettingsOpen((v) => !v)}
           >
             <Icon name="gear" />
+          </button>
+        )}
+        {onNew && (
+          <button className={styles.add} title="새 일정" aria-label="새 일정" onClick={onNew}>
+            <Icon name="plus" />
           </button>
         )}
       </div>

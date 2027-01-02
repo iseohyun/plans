@@ -1,5 +1,7 @@
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { loadFavoriteStays, saveFavoriteStays } from './stayHistory';
+import { surveyOf, type PlanSurvey } from './planSurvey';
+import { loadTaste, storeTaste } from './taste';
 
 /**
  * SH BYOS 앱별 설정 · 개인 프리셋(즐겨찾기 숙소) 동기화 메타 관리.
@@ -18,6 +20,8 @@ export interface ByosSettingsMeta {
   updatedAt: string;
   settingsUpdatedAt: string;
   favoriteStaysUpdatedAt: string;
+  /** 내 성향을 고친 때. 한 번도 안 적었으면 빈 글 */
+  tasteUpdatedAt: string;
   dirty: boolean;
   remoteFileId?: string;
   remoteModifiedTime?: string;
@@ -40,11 +44,15 @@ export interface ByosSettingsEnvelope {
     settingsUpdatedAt: string;
     favoriteStays: string[];
     favoriteStaysUpdatedAt: string;
+    /** 내 성향(문진표와 같은 꼴). null이면 모두 지운 것. 옛 판이 올린 파일에는 없다 */
+    taste?: PlanSurvey | null;
+    tasteUpdatedAt?: string;
   };
 }
 
 const settingsSyncListeners = new Set<(s: Settings) => void>();
 const favsSyncListeners = new Set<(favs: Set<string>) => void>();
+const tasteSyncListeners = new Set<(t: PlanSurvey | undefined) => void>();
 const dirtyListeners = new Set<() => void>();
 
 export function onByosSettingsSynced(cb: (s: Settings) => void) {
@@ -55,6 +63,11 @@ export function onByosSettingsSynced(cb: (s: Settings) => void) {
 export function onByosFavoritesSynced(cb: (favs: Set<string>) => void) {
   favsSyncListeners.add(cb);
   return () => { favsSyncListeners.delete(cb); };
+}
+
+export function onByosTasteSynced(cb: (t: PlanSurvey | undefined) => void) {
+  tasteSyncListeners.add(cb);
+  return () => { tasteSyncListeners.delete(cb); };
 }
 
 export function onByosSettingsDirty(cb: () => void) {
@@ -73,6 +86,7 @@ export function loadByosSettingsMeta(): ByosSettingsMeta {
         updatedAt: typeof p.updatedAt === 'string' ? p.updatedAt : '',
         settingsUpdatedAt: typeof p.settingsUpdatedAt === 'string' ? p.settingsUpdatedAt : '',
         favoriteStaysUpdatedAt: typeof p.favoriteStaysUpdatedAt === 'string' ? p.favoriteStaysUpdatedAt : '',
+        tasteUpdatedAt: typeof p.tasteUpdatedAt === 'string' ? p.tasteUpdatedAt : '',
         dirty: !!p.dirty,
         remoteFileId: typeof p.remoteFileId === 'string' ? p.remoteFileId : undefined,
         remoteModifiedTime: typeof p.remoteModifiedTime === 'string' ? p.remoteModifiedTime : undefined,
@@ -81,7 +95,7 @@ export function loadByosSettingsMeta(): ByosSettingsMeta {
   } catch {
     // 무시
   }
-  return { rev: 0, updatedAt: '', settingsUpdatedAt: '', favoriteStaysUpdatedAt: '', dirty: false };
+  return { rev: 0, updatedAt: '', settingsUpdatedAt: '', favoriteStaysUpdatedAt: '', tasteUpdatedAt: '', dirty: false };
 }
 
 export function saveByosSettingsMeta(meta: ByosSettingsMeta): void {
@@ -126,6 +140,14 @@ export function markByosFavoritesChanged(): void {
   dirtyListeners.forEach((fn) => fn());
 }
 
+/** 사용자가 내 성향을 고쳤을 때 호출 */
+export function markByosTasteChanged(): void {
+  const prev = loadByosSettingsMeta();
+  const now = new Date().toISOString();
+  saveByosSettingsMeta({ ...prev, rev: prev.rev + 1, createdAt: prev.createdAt || now, updatedAt: now, tasteUpdatedAt: now, dirty: true });
+  dirtyListeners.forEach((fn) => fn());
+}
+
 /** 현재 로컬 설정 · 즐겨찾기 숙소를 BYOS 표준 봉투로 직렬화 */
 export function buildByosSettingsDoc(metaOverride?: Partial<ByosSettingsMeta>): ByosSettingsEnvelope {
   const meta = { ...loadByosSettingsMeta(), ...metaOverride };
@@ -147,6 +169,7 @@ export function buildByosSettingsDoc(metaOverride?: Partial<ByosSettingsMeta>): 
       settingsUpdatedAt: meta.settingsUpdatedAt || now,
       favoriteStays: [...loadFavoriteStays()],
       favoriteStaysUpdatedAt: meta.favoriteStaysUpdatedAt || now,
+      ...(meta.tasteUpdatedAt ? { taste: loadTaste() ?? null, tasteUpdatedAt: meta.tasteUpdatedAt } : {}),
     },
   };
 }
@@ -203,6 +226,19 @@ export function mergeRemoteByosSettings(
     needsPush = true;
   }
 
+  // 3) 내 성향 비교. 옛 판이 올려 성향이 빠진 파일이면 이 기기의 것을 다시 올린다
+  const tCmp = compareIso(remote.data?.tasteUpdatedAt, localMeta.tasteUpdatedAt);
+  let nextTasteAt = localMeta.tasteUpdatedAt;
+  if (tCmp > 0) {
+    const taste = surveyOf(remote.data.taste);
+    storeTaste(taste);
+    nextTasteAt = remote.data.tasteUpdatedAt!;
+    pulled = true;
+    tasteSyncListeners.forEach((fn) => fn(taste));
+  } else if (tCmp < 0) {
+    needsPush = true;
+  }
+
   const maxRev = Math.max(localMeta.rev, remote.meta?.rev ?? 1);
   const latestAt =
     compareIso(nextSettingsAt, nextFavsAt) >= 0
@@ -215,6 +251,7 @@ export function mergeRemoteByosSettings(
     updatedAt: latestAt,
     settingsUpdatedAt: nextSettingsAt,
     favoriteStaysUpdatedAt: nextFavsAt,
+    tasteUpdatedAt: nextTasteAt,
     dirty: needsPush,
     remoteFileId,
     remoteModifiedTime,

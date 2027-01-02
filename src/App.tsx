@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { RightSidebar, type PanelTab, type SidePage } from './components/RightSidebar';
+import { MobileNav, type NavSlot } from './components/MobileNav';
+import { MobilePlanList } from './components/MobilePlanList';
+import { MorePage } from './components/MorePage';
+import { TastePage } from './components/TastePage';
+import { GestureTour, tourFor, type TourId } from './components/GestureTour';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RegionMap } from './components/RegionMap';
 import { OverseasMap } from './components/OverseasMap';
@@ -35,7 +40,7 @@ import { PROVINCES_GEO, SEOUL_GU_GEO } from './services/geo';
 import { travelOf } from './services/planBasics';
 import { loadJapaneseFont } from './services/fonts';
 import { isJapanRegion } from './constants/regions';
-import { compareEntries, defaultPlan, formatPlanHeaderMeta, hasPlanB, type EntryRow } from './types/plan';
+import { compareEntries, defaultPlan, formatPlanHeaderMeta, hasPlanB, planRange, todayStr, type EntryRow } from './types/plan';
 import { useAxis } from './services/axis';
 import { useDrawerSwipe } from './services/drawerSwipe';
 import { showToast } from './services/toast';
@@ -50,9 +55,15 @@ import page from './components/Page.module.css';
 import styles from './App.module.css';
 
 /** home: 지도(왼쪽 위) · 플랜 목록(오른쪽 위) · 히스토리(아래)를 한 화면에. share: 공유받은 플랜(#s/열쇠). ask: 부탁받은 문진표(#ask/열쇠) */
-type PageId = 'home' | SidePage | 'plan' | 'share' | 'ask';
-const PAGES: PageId[] = ['home', 'login', 'about', 'opensource', 'help', 'qna', 'guides', 'settings', 'plan'];
+type PageId = 'home' | 'more' | 'record' | SidePage | 'plan' | 'share' | 'ask';
+const PAGES: PageId[] = ['home', 'more', 'record', 'login', 'about', 'opensource', 'help', 'qna', 'guides', 'taste', 'settings', 'plan'];
 const OLD_TABS = ['map', 'history', 'list'];
+/** 모바일 목록이 이보다 많으면(한 화면을 넘으면) 헤더에 찾기를 둔다 */
+const LIST_SEARCH_FROM = 10;
+/** 하단 메뉴의 「일정」에 쓰는, 이 기기에서 마지막에 연 플랜 */
+const LAST_PLAN_KEY = 'plans_last_plan';
+/** 하단 메뉴에서 「더보기」에 딸린 화면 */
+const MORE_PAGES: PageId[] = ['more', 'record', 'login', 'about', 'opensource', 'help', 'qna', 'guides', 'taste', 'settings'];
 
 interface Route {
   page: PageId;
@@ -136,7 +147,7 @@ export default function App() {
     markByosSettingsChanged();
   }, []);
 
-  const go = (p: 'home' | SidePage, sel: ViewSel = route.sel) => {
+  const go = (p: 'home' | 'more' | 'record' | SidePage, sel: ViewSel = route.sel) => {
     const hash = `#${p}${sel.kind === 'all' ? '' : `/${selId(sel)}`}`;
     if (location.hash !== hash) location.hash = hash;
     else setRoute({ page: p, sel, planId: '' });
@@ -227,17 +238,57 @@ export default function App() {
 
   // 화면 좌·우 가장자리 스와이프로 서랍(모바일) · 덮개 패널(반쪽) 여닫기 (Common GUI drawer-resize-swipe)
   useDrawerSwipe({
-    axis,
+    // 시제품: 모바일에는 옆 서랍이 없으므로 가장자리 밀기를 받지 않는다
+    axis: axis === 'mobile' ? 'full' : axis,
     railSide: settings.railSide,
-    open: axis === 'mobile' ? drawerOpen : halfPanel,
+    open: halfPanel,
     onOpen: useCallback(() => {
-      if (axis === 'mobile') setDrawerOpen(true);
-      else if (axis === 'half') setHalfPanel(true);
+      if (axis === 'half') setHalfPanel(true);
     }, [axis]),
     onClose: closeOverlays,
   });
 
-  const onHomeDash = route.page === 'home';
+  // 하단 메뉴(시제품, 모바일): 일정 · 목록 · 더보기
+  const mobile = axis === 'mobile';
+  /** 목록에서 찾는 말 */
+  const [listQuery, setListQuery] = useState('');
+  const [lastPlanId, setLastPlanId] = useState(() => localStorage.getItem(LAST_PLAN_KEY));
+  /** 앱을 켠 뒤에 연 일정. 이것이 있으면 첫 칸은 늘 이 일정이다 */
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const openedId = currentPlan?.id;
+  useEffect(() => {
+    if (!openedId) return;
+    localStorage.setItem(LAST_PLAN_KEY, openedId);
+    setLastPlanId(openedId);
+    setPickedId(openedId);
+  }, [openedId]);
+  // 첫 칸의 일정: 켠 뒤에 연 것 → 오늘 진행 중인 것 → 지난번에 본 것 → 가장 가까운 것
+  const nearest = defaultPlan(activePlans);
+  const nearRange = nearest && planRange(nearest);
+  const today = todayStr();
+  const ongoing = nearRange && nearRange.start <= today && today <= nearRange.end ? nearest : null;
+  const nowPlan = plans.find((p) => p.id === pickedId) ?? ongoing ?? activePlans.find((p) => p.id === lastPlanId) ?? nearest;
+  const navSlot: NavSlot | null =
+    route.page === 'plan' && route.planId !== 'new' ? 'current' : route.page === 'home' || route.page === 'plan' ? 'list' : MORE_PAGES.includes(route.page) ? 'more' : null;
+  const pickSlot = (slot: NavSlot) => {
+    if (slot === navSlot && (slot === 'current' || route.page === (slot === 'list' ? 'home' : 'more'))) mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    else if (slot === 'more') go('more');
+    else if (slot === 'current' && nowPlan) openPlan(nowPlan.id);
+    else {
+      go('home', { kind: 'all' });
+      if (slot === 'current') showToast('아직 일정이 없습니다');
+    }
+  };
+
+  /** 「따라 해 보기」: 목록 · 일정에 처음 들어왔을 때 한 번, 더보기에서 언제든 */
+  const [tour, setTour] = useState<TourId | null>(null);
+  const tourPage: TourId | null = !mobile || !loaded || askPrefetch ? null : route.page === 'home' ? 'list' : currentPlan && !route.survey ? 'plan' : null;
+  useEffect(() => {
+    if (tourPage && tourFor(tourPage)) setTour(tourPage);
+  }, [tourPage]);
+
+  // 모바일에서는 지도 · 기록(잔디)을 「더보기」의 따로 둔 화면으로 옮기고, 목록은 고르는 일만 한다
+  const onHomeDash = mobile ? route.page === 'record' : route.page === 'home' || route.page === 'record';
   const pinSizes = usePinSizes(mainRef, mapBoxRef, onHomeDash && stacked && settings.mapPinned);
   const toggleMapPin = () => {
     const on = !settings.mapPinned;
@@ -253,6 +304,9 @@ export default function App() {
 
   /** 헤더 제목 (보조 페이지 포함 — 본문 내 중복 타이틀을 제거하고 헤더에 표시, Common GUI no-dup-page-title) */
   const headerTitle = (() => {
+    if (route.page === 'more') return '더보기';
+    if (route.page === 'record') return '다녀온 곳 지도 · 기록';
+    if (route.page === 'home' && mobile) return '목록';
     if (route.page === 'settings') return '전체 설정';
     if (route.page === 'login') return user ? '계정' : '로그인';
     if (route.page === 'about') return '사이트 소개';
@@ -260,6 +314,7 @@ export default function App() {
     if (route.page === 'help') return '도움말 · 단축키';
     if (route.page === 'qna') return 'QnA';
     if (route.page === 'guides') return 'AI 입력 가이드';
+    if (route.page === 'taste') return '내 성향';
     if (route.page === 'share') return sharedTitle || 'Plans';
     if (route.page === 'ask') return '여행 문진표';
     if (route.page === 'plan') return route.planId === 'new' ? '새 플랜' : currentPlan?.title || 'Plans';
@@ -278,12 +333,14 @@ export default function App() {
   })();
 
   const body = () => {
+    if (route.page === 'more') return <MorePage user={user} onPage={(p) => go(p)} onTour={() => setTour('all')} />;
     if (route.page === 'login') return <LoginPage user={user} onDone={() => go('home')} />;
     if (route.page === 'about') return <AboutPage />;
     if (route.page === 'opensource') return <OpenSourcePage />;
     if (route.page === 'help') return <HelpPage />;
     if (route.page === 'qna') return <QnaPage />;
     if (route.page === 'guides') return <GuidesPage />;
+    if (route.page === 'taste') return <TastePage />;
     if (route.page === 'settings') {
       return (
         <SettingsPage
@@ -308,11 +365,25 @@ export default function App() {
         />
       );
     }
+    if (mobile && route.page === 'home') {
+      return (
+        <MobilePlanList plans={plans} currentId={nowPlan?.id} uid={user?.uid ?? null} query={plans.length > LIST_SEARCH_FROM ? listQuery : null} onQuery={setListQuery} onOpen={openPlan} />
+      );
+    }
     const readError = error && <p className={page.error}>일정을 읽지 못했습니다: {error}</p>;
     if (route.page === 'plan') {
       return (
         <>
           {readError}
+          {mobile && currentPlan?.actual && (
+            <div className={styles.viewSeg} role="group" aria-label="보기">
+              {(['plan', 'actual'] as const).map((v) => (
+                <button key={v} type="button" aria-pressed={settings.planView === v} onClick={() => patchSettings({ planView: v })}>
+                  {v === 'plan' ? '계획' : '실제'}
+                </button>
+              ))}
+            </div>
+          )}
           <PlanPage
             uid={activeUid}
             plans={plans}
@@ -347,10 +418,10 @@ export default function App() {
           style={pinSizes ? ({ '--pin-main-h': `${pinSizes.main}px`, '--pin-map-h': `${pinSizes.map}px` } as CSSProperties) : undefined}
         >
           <section ref={mapBoxRef} className={styles.dashMap} aria-label="지도">
-            <MapTab sel={route.sel} rows={visible} onSel={(s) => go('home', s)} openId={openId} />
+            <MapTab sel={route.sel} rows={visible} onSel={(s) => go(mobile ? 'record' : 'home', s)} openId={openId} />
             <PrefetchNow state={prefetch} progress={prefetchProgress} />
           </section>
-          <section className={styles.dashList} aria-label="플랜 목록">
+          {!mobile && <section className={styles.dashList} aria-label="플랜 목록">
             <PlanList
               plans={activePlans}
               sel={route.sel}
@@ -358,7 +429,7 @@ export default function App() {
               onToggle={(id) => setOpenId((cur) => (cur === id ? null : id))}
               onOpen={(id) => openPlan(id)}
             />
-          </section>
+          </section>}
           <section className={styles.dashHistory} aria-label="히스토리">
             <HistoryGraph years={route.sel.kind === 'year' ? [route.sel.year] : [...YEARS]} rows={visible} />
           </section>
@@ -386,6 +457,7 @@ export default function App() {
     route.page === 'help' ||
     route.page === 'qna' ||
     route.page === 'guides' ||
+    route.page === 'taste' ||
     route.page === 'settings'
       ? route.page
       : null;
@@ -404,7 +476,7 @@ export default function App() {
             data-panel={panelOpen ? 'open' : undefined}
             data-drawer={drawerOpen ? 'open' : undefined}
           >
-            <RightSidebar
+            {!mobile && <RightSidebar
               panelOpen={panelOpen}
               panelTab={panelTab}
               panelWidth={settings.panelWidth}
@@ -440,12 +512,14 @@ export default function App() {
                 closeOverlays();
                 patchSettings({ planView });
               }}
-            />
+            />}
             <div className={`cg-column ${styles.column}`}>
               <HeaderBar
                 title={headerTitle}
                 titleMeta={headerTitleMeta}
-                onMenu={() => setDrawerOpen((v) => !v)}
+                onBack={mobile && MORE_PAGES.includes(route.page) && route.page !== 'more' ? () => go('more') : undefined}
+                onNew={mobile && route.page === 'home' ? () => openPlan('new') : undefined}
+                bigTitle={mobile && (route.page === 'home' || route.page === 'more')}
                 theme={settings.theme}
                 onTheme={(theme) => patchSettings({ theme })}
                 screenSettings={screenSettings}
@@ -515,22 +589,22 @@ export default function App() {
                         plan: currentPlan,
                         shares: shares.filter((x) => x.planId === currentPlan.id),
                         owner: user ? { name: user.displayName ?? undefined, email: user.email ?? undefined } : null,
-                        onRequestLogin: () => selectPanelTab('login'),
+                        onRequestLogin: () => (mobile ? go('login') : selectPanelTab('login')),
                       }
                     : undefined
                 }
                 onHome={
-                  route.page === 'plan'
+                  route.page === 'plan' && !mobile
                     ? () => {
                         closeOverlays();
                         go('home');
                       }
                     : undefined
                 }
-                mapPin={onHomeDash && stacked ? { on: settings.mapPinned, onToggle: toggleMapPin } : undefined}
-                hideSettingsIcon={route.page === 'settings'}
+                mapPin={onHomeDash && stacked && !mobile ? { on: settings.mapPinned, onToggle: toggleMapPin } : undefined}
+                hideSettingsIcon={route.page === 'settings' || route.page === 'more' || (mobile && route.page === 'home')}
                 onSettingsBack={
-                  route.page === 'settings' && prevNonSettingsHashRef.current !== null ? settingsBack : undefined
+                  route.page === 'settings' && !mobile && prevNonSettingsHashRef.current !== null ? settingsBack : undefined
                 }
               />
               <main ref={mainRef} className={`cg-main ${styles.main}`}>
@@ -538,8 +612,10 @@ export default function App() {
                   <ErrorBoundary>{body()}</ErrorBoundary>
                 </div>
               </main>
+              {mobile && route.page !== 'ask' && <MobileNav active={navSlot} onPick={pickSlot} />}
             </div>
           </div>
+          {tour && mobile && <GestureTour key={tour} id={tour} onClose={() => setTour(null)} />}
           {askPrefetch && prefetch && (
             <PrefetchAsk
               pendingGz={prefetch.pending.gz}
